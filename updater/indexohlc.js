@@ -5,7 +5,7 @@ const UA = { headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)
 const num = x => { const v = parseFloat(String(x ?? '').replace(/,/g, '')); return Number.isFinite(v) ? v : NaN; };
 const ad = s => { const [y, m, d] = String(s).trim().split('/'); return `${+y + 1911}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`; }; // 民國 → 西元
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-async function get(url) { for (let k = 0; k < 3; k++) { try { const r = await fetch(url, UA); return await r.json(); } catch (e) { await sleep(4000 * (k + 1)); } } return null; }
+async function get(url) { for (let k = 0; k < 3; k++) { try { const r = await fetch(url, { ...UA, signal: AbortSignal.timeout(20000) }); return await r.json(); } catch (e) { await sleep(4000 * (k + 1)); } } return null; }
 async function month(ym) {
   const q = ym.replace('-', '') + '01';
   const a = await get(`https://www.twse.com.tw/rwd/zh/indicesReport/MI_5MINS_HIST?date=${q}&response=json`); await sleep(2500);

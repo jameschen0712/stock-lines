@@ -137,3 +137,4 @@ tr.dim{opacity:.5}
 .vtbox{background:#161127;border:1px solid #6d28d9;border-radius:14px;padding:18px 18px 14px;width:min(440px,100%);max-height:90vh;overflow:auto;box-shadow:0 20px 60px rgba(0,0,0,.5)}
 .vtbox h3{margin:0 0 10px;color:#ede9fe}.vtbody p{margin:6px 0}.vtconf td:first-child{color:var(--muted);white-space:nowrap;width:5.5em}
 .vtbtns{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}.vtbtns [data-x="1"]{background:#7c3aed;color:#fff}.vtbtns .danger{background:#dc2626!important}
+.dangerlink{color:#f87171!important;border-color:#7f1d1d!important}

@@ -29,12 +29,12 @@ export async function onRequestGet({ request, env, waitUntil }) {
     const url = new URL(request.url);
     if (url.searchParams.get('all')) {
       const adm = await D.get(`vt_admins?select=user_id&user_id=eq.${u.id}`); if (!adm.length) return json({ error: '只有管理者可以看' }, 403);
-      const accts = await D.get('vt_accounts?select=*&active=eq.true&order=started_at');
+      const accts = await D.get('vt_accounts?select=*&order=started_at');
       const eq = accts.length ? await D.get(`vt_equity?select=account_id,d,total,ix&account_id=in.(${accts.map(a => a.id).join(',')})&order=d.desc`) : [];
       const ords = accts.length ? await D.get(`vt_orders?select=account_id,status,side,signal,pnl&account_id=in.(${accts.map(a => a.id).join(',')})&status=eq.filled`) : [];
       const T = await Y.quotes(['t00']);
       return json({ rows: accts.map(a => { const e = eq.find(x => x.account_id === a.id); const O = ords.filter(o => o.account_id === a.id); const sells = O.filter(o => o.side === 'sell');
-        return { email: a.email, season: a.season, start_cash: +a.start_cash, started_at: a.started_at, total: e ? +e.total : +a.cash, asOf: e ? e.d : null, ret: (e ? +e.total : +a.cash) / +a.start_cash - 1, ixRet: a.start_ix && T.t00 ? T.t00.price / +a.start_ix - 1 : null, trades: O.length, closed: sells.length, wins: sells.filter(o => +o.pnl > 0).length, sys: O.filter(o => o.side === 'buy' && (o.signal === 'swing' || o.signal === 'short')).length }; }) });
+        return { id: a.id, active: a.active, ended_at: a.ended_at, email: a.email, season: a.season, start_cash: +a.start_cash, started_at: a.started_at, total: e ? +e.total : +a.cash, asOf: e ? e.d : null, ret: (e ? +e.total : +a.cash) / +a.start_cash - 1, ixRet: a.start_ix && T.t00 ? T.t00.price / +a.start_ix - 1 : null, trades: O.length, closed: sells.length, wins: sells.filter(o => +o.pnl > 0).length, sys: O.filter(o => o.side === 'buy' && (o.signal === 'swing' || o.signal === 'short')).length }; }) });
     }
     // 速度：能平行的都平行；病歷卡（最慢）另外用 ?pulse=1 載入，頁面先出來
     const PLANSEL = 'd,market:data->market,buys:data->buys,watch:data->watch,rules:data->rules,strong:data->strong,swing:data->swing';
@@ -52,6 +52,8 @@ export async function onRequestGet({ request, env, waitUntil }) {
       try { return json({ pulse: await checkup(pos.map(p => ({ code: p.code, shares: +p.shares, buy_price: +p.cost / +p.shares, buy_date: p.first_buy })), [], { stats, plan: planRow, chips: false, peers: false }) }); }
       catch (e) { return json({ pulse: { error: e.message } }); }
     }
+    // 各期結束時的資產：每一期最後一筆資產紀錄
+    if (seasons.length) { const ids = seasons.filter(x => !x.active).map(x => x.id); if (ids.length) { const E = await D.get(`vt_equity?select=account_id,d,total&account_id=in.(${ids.join(',')})&order=d.desc`).catch(() => []); for (const x of seasons) { const e = E.find(y => y.account_id === x.id); if (e) { x.end_total = +e.total; x.end_d = e.d; } else if (!x.active) x.end_total = +x.cash; } } }
     if (!acct) return json({ account: null, seasons, now, admin: adm.length > 0 });
     const [pos, orders, equity] = await Promise.all([
       D.get(`vt_positions?select=*&account_id=eq.${acct.id}&order=first_buy`),
@@ -77,6 +79,8 @@ export async function onRequestPost({ request, env }) {
     if (b.action === 'open') {
       const cash = Math.round(+b.start_cash); if (!(cash >= (b.import_real ? 0 : 10000) && cash <= 100000000)) return json({ error: '起始資金請在 1 萬到 1 億之間' }, 400);
       const old = await D.get(`vt_accounts?select=id,season&user_id=eq.${u.id}&order=season.desc&limit=1`);
+      const cur = await activeAcct(D, u.id);
+      if (cur) { try { const P0 = await D.get(`vt_positions?select=code,shares,cost&account_id=eq.${cur.id}`); const Q0 = await Y.quotes(['t00', ...P0.map(p => p.code)]); const v = P0.reduce((a, p) => a + ((Q0[p.code] && Q0[p.code].price) || +p.cost / +p.shares) * +p.shares, 0); await D.upsert('vt_equity', [{ account_id: cur.id, user_id: u.id, d: now.date, cash: Math.round(+cur.cash), value: Math.round(v), total: Math.round(+cur.cash + v), ix: Q0.t00 && Q0.t00.price }], 'account_id,d'); } catch (e) {} } // 結束前記下最後的資產
       if (old.length) { await D.patch(`vt_accounts?user_id=eq.${u.id}&active=eq.true`, { active: false, ended_at: new Date().toISOString() }); await D.patch(`vt_orders?user_id=eq.${u.id}&status=eq.pending`, { status: 'cancelled', reason: '開新的一期，舊的預約單取消' }); }
       // 帶入真實持股：把目前還沒賣的持股複製一份（成本照真實買價）
       let held = [];
@@ -93,6 +97,13 @@ export async function onRequestPost({ request, env }) {
       const [a] = await D.insert('vt_accounts', [{ user_id: u.id, email: u.email, season: old.length ? old[0].season + 1 : 1, start_cash: Math.round(cash + costSum), cash, start_ix: startIx }]);
       if (held.length) await D.insert('vt_positions', held.map(h => ({ account_id: a.id, user_id: u.id, code: h.code, name: (T[h.code] && T[h.code].name) || h.name, shares: h.shares, cost: Math.round(h.cost), first_buy: h.first_buy, signal: 'real' })));
       return json({ ok: true, account: a, imported: held.length });
+    }
+    if (b.action === 'delete_season') {
+      // 只有管理者可以刪：打錯的期別整期刪掉（交易、持股、資產紀錄一起刪），不列入統計
+      const adm = await D.get(`vt_admins?select=user_id&user_id=eq.${u.id}`); if (!adm.length) return json({ error: '只有管理者可以刪除' }, 403);
+      const id = +b.id; const a = (await D.get(`vt_accounts?select=id,user_id,season,active&id=eq.${id}`))[0]; if (!a) return json({ error: '找不到這一期' }, 404);
+      await D.del(`vt_accounts?id=eq.${id}`);
+      return json({ ok: true, deleted: a });
     }
     const acct = await activeAcct(D, u.id); if (!acct) return json({ error: '還沒有模擬帳戶，請先開始' }, 400);
     if (b.action === 'cancel') {

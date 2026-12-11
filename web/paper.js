@@ -22,6 +22,12 @@
     });
   }
 
+  document.addEventListener('click', async e => {
+    const b = e.target.closest('[data-delseason]'); if (!b) return;
+    if (!await ask('刪除這一期？', `<p>要刪除 <b>${esc(b.dataset.label)}</b>。</p><p>這一期的交易、持股和資產紀錄會<b>全部刪除，無法復原</b>，也不會再列入統計。</p>`, '永久刪除', true)) return;
+    try { await api('POST', { action: 'delete_season', id: +b.dataset.delseason }); ADMIN = null; load(true); } catch (err) { alert(err.message); }
+  });
+
   async function boot() { const { data } = await sb.auth.getSession(); if (!data.session) { $('#login').classList.remove('hidden'); return; } $('#login').classList.add('hidden'); $('#app').classList.remove('hidden'); start(); }
   $('#loginForm').addEventListener('submit', async e => { e.preventDefault(); const { error } = await sb.auth.signInWithPassword({ email: (v => v.includes('@') ? v : v + '@gumai.tw')($('#email').value.trim()), password: $('#password').value }); if (error) { $('#loginErr').textContent = '帳號或密碼不正確'; return; } boot(); });
   $('#logout').addEventListener('click', async () => { await sb.auth.signOut(); location.reload(); });
@@ -122,7 +128,8 @@
       <section class="block"><h2>交易紀錄</h2>${done.length || (S.orders || []).some(o => o.status === 'cancelled') ? `<div class="scroll"><table class="tbl"><tr><th>時間</th><th>股票</th><th>買賣</th><th>股數</th><th>成交價</th><th>費用</th><th>損益</th><th>當時</th><th>備註／說明</th></tr>${(S.orders || []).filter(o => o.status !== 'pending').map(o => { const s = o.side === 'buy' ? (SIG[o.signal || 'none'] || SIG.none) : null;
         return `<tr class="${o.status === 'cancelled' ? 'dim' : ''}"><td>${esc(new Date(o.filled_at || o.created_at).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false }).slice(0, -3))}</td><td>${esc(o.name)} ${esc(o.code)}</td><td>${o.status === 'cancelled' ? '取消' : o.side === 'buy' ? '<b class="upc">買</b>' : '<b class="dnc">賣</b>'}</td><td>${fmt(+o.shares, 0)}</td><td>${o.price ? fmt(+o.price) : '—'}</td><td>${o.fee != null ? fmt(+o.fee + +(o.tax || 0), 0) : '—'}</td><td class="${cls(+o.pnl)}">${o.pnl != null ? fmt(+o.pnl, 0) : ''}</td><td>${s ? `<span class="tag" style="background:${s[1]};color:#fff">${s[0]}</span>` : ''}</td><td class="muted">${esc([o.note, o.reason].filter(Boolean).join('｜'))}</td></tr>`; }).join('')}</table></div>` : '<p class="muted">還沒有交易。</p>'}</section>
 
-      <section class="block"><h2>各期紀錄</h2><div class="scroll"><table class="tbl"><tr><th>期別</th><th>開始</th><th>結束</th><th>起始資金</th><th></th></tr>${(S.seasons || []).map(x => `<tr><td>第 ${x.season} 期</td><td>${esc(String(x.started_at).slice(0, 10))}</td><td>${x.ended_at ? esc(String(x.ended_at).slice(0, 10)) : '進行中'}</td><td>${fmt(+x.start_cash, 0)}</td><td>${x.active ? '' : ''}</td></tr>`).join('')}</table></div>
+      <section class="block"><h2>各期紀錄</h2><div class="scroll"><table class="tbl"><tr><th>期別</th><th>開始</th><th>結束</th><th>起始資金</th><th>結束資金</th><th>報酬</th>${S.admin ? '<th></th>' : ''}</tr>${(S.seasons || []).map(x => { const end = x.active ? total : x.end_total; const r = Number.isFinite(end) ? end / +x.start_cash - 1 : NaN;
+        return `<tr><td>第 ${x.season} 期</td><td>${esc(String(x.started_at).slice(0, 10))}</td><td>${x.ended_at ? esc(String(x.ended_at).slice(0, 10)) : '進行中'}</td><td>${fmt(+x.start_cash, 0)}</td><td>${Number.isFinite(end) ? fmt(end, 0) + (x.active ? '<span class="muted small">（目前）</span>' : '') : '—'}</td><td class="${cls(r)}">${pct(r, 2)}</td>${S.admin ? `<td><button class="ghost small dangerlink" data-delseason="${x.id}" data-label="自己的第 ${x.season} 期">刪除</button></td>` : ''}</tr>`; }).join('')}</table></div>
         <button id="newseason" class="ghost small">開新的一期</button></section>
       ${adminHtml()}`;
     bind(); drawEq(); if (T.code) showInfo();
@@ -193,8 +200,8 @@
 
   function adminHtml() {
     if (!ADMIN || !ADMIN.rows) return S && S.admin ? '<section class="block" id="adminBox"><h2>學員成績（只有管理者看得到）</h2><p class="muted small">讀取中…</p></section>' : '';
-    const R = ADMIN.rows.slice().sort((a, b) => b.ret - a.ret);
-    return `<section class="block" id="adminBox"><h2>學員成績（只有管理者看得到）</h2>${R.length ? `<div class="scroll"><table class="tbl"><tr><th>學員</th><th>期別</th><th>開始</th><th>起始資金</th><th>總資產</th><th>報酬</th><th>同期加權</th><th>交易</th><th>已賣出賺錢</th><th>照系統買點買</th></tr>${R.map(r => `<tr><td>${esc(r.email)}</td><td>${r.season}</td><td>${esc(String(r.started_at).slice(0, 10))}</td><td>${fmt(r.start_cash, 0)}</td><td>${fmt(r.total, 0)}</td><td class="${cls(r.ret)}">${pct(r.ret, 2)}</td><td>${pct(r.ixRet, 2)}</td><td>${r.trades}</td><td>${r.closed ? `${r.wins}/${r.closed}` : '—'}</td><td>${r.sys}</td></tr>`).join('')}</table></div>` : '<p class="muted">還沒有學員開始模擬投資。</p>'}</section>`;
+    const R = ADMIN.rows.slice().sort((a, b) => (b.active - a.active) || b.ret - a.ret);
+    return `<section class="block" id="adminBox"><h2>學員成績（只有管理者看得到）</h2>${R.length ? `<div class="scroll"><table class="tbl"><tr><th>學員</th><th>期別</th><th>開始</th><th>起始資金</th><th>總資產</th><th>報酬</th><th>同期加權</th><th>交易</th><th>已賣出賺錢</th><th>照系統買點買</th><th></th></tr>${R.map(r => `<tr class="${r.active ? '' : 'dim'}"><td>${esc(r.email)}</td><td>${r.season}${r.active ? '' : '（已結束）'}</td><td>${esc(String(r.started_at).slice(0, 10))}</td><td>${fmt(r.start_cash, 0)}</td><td>${fmt(r.total, 0)}</td><td class="${cls(r.ret)}">${pct(r.ret, 2)}</td><td>${pct(r.ixRet, 2)}</td><td>${r.trades}</td><td>${r.closed ? `${r.wins}/${r.closed}` : '—'}</td><td>${r.sys}</td><td><button class="ghost small dangerlink" data-delseason="${r.id}" data-label="${esc(r.email)} 的第 ${r.season} 期">刪除</button></td></tr>`).join('')}</table></div><p class="muted small">打錯或測試用的期別可以刪除，刪掉後交易紀錄一起消失，不列入統計。灰色是已結束的期別。</p>` : '<p class="muted">還沒有學員開始模擬投資。</p>'}</section>`;
   }
 
   function bind() {

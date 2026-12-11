@@ -4,7 +4,7 @@
 // 輸入：stocks [{code,name,market}]，rowsByCode {code: [{d,o,h,l,c,v,ref}] 依日期排序，未還原}，index [{d,c}]
 // 輸出：{ d, market, rules, buys:[...], watch:[...], strong:[...], r20cut }
 
-const SellSig = require('../web/sellsig.js');
+const SellSig = require('../shared/sellsig.js');
 const RULES = {
   A: { name: '強勢股急殺', tp: 0.05, maxDays: 20,
        how: '近一個月漲幅排在前 20% 的強勢股，收盤卻跌到 26 日均線下 10% 以上',
@@ -20,7 +20,7 @@ const MIN_VALUE = 5e7, PANIC_N = 30;
 
 const sma = (a, n) => { const o = new Array(a.length).fill(NaN); let s = 0; for (let i = 0; i < a.length; i++) { s += a[i]; if (i >= n) s -= a[i - n]; if (i >= n - 1) o[i] = s / n; } return o; };
 
-// 減法還原（和網頁 lines.js 相同）；除權息日若沒有參考價，用開盤缺口估計配息
+// 減法還原（和 shared/calc.js 相同）；除權息日若沒有參考價，用開盤缺口估計配息
 function adjust(rows) {
   const n = rows.length, gap = new Array(n).fill(0);
   for (let i = 1; i < n; i++) {

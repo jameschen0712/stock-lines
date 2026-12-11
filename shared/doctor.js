@@ -4,7 +4,8 @@
 // 重要：這裡的「建議」都是條件式的參考價位與解讀，不是回測過的賣出規則，也不是投資建議。
 // 回測過的只有買進規則 A／B／P（見 research/winrate）。
 
-import '../web/sellsig.js';
+import './sellsig.js';
+import { fcCell } from './forecast.js';
 const SellSig = globalThis.SellSig;
 
 export const STATE_NAMES = ['多頭強', '多頭整理', '空頭反彈', '空頭'];
@@ -21,7 +22,7 @@ export const pct = (v, d = 1) => Number.isFinite(v) ? (v >= 0 ? '+' : '') + (v *
 const p0 = v => Number.isFinite(v) ? Math.round(v * 100) + '%' : '—';
 const zhang = v => Number.isFinite(v) ? (v >= 0 ? '買超 ' : '賣超 ') + Math.abs(Math.round(v)).toLocaleString() + ' 張' : '—';
 
-// ---------- 三條線（和網站 web/lines.js 同一套公式） ----------
+// ---------- 三條線（和 shared/calc.js 同一套公式） ----------
 export function lines(bars) {
   const C = bars.map(r => r.c);
   const m26 = sma(C, 26), m72 = sma(C, 72);
@@ -110,6 +111,7 @@ export function diagnose({ q, bars, ix, taiex, inst, cred, peers, hold, plan, st
   const ind = { m20, m60, m240, m20up: m20 > m20_5, hi250, lo250, lo20, lo60, hi20, prevLow, prevHigh, atr, atrPct: atr / price, vol20,
     ret5: ret(5), ret20: ret(20), ret60: ret(60), ixRet5: ixRet(5), ixRet20: ixRet(20), ixRet60: ixRet(60),
     state: st, stateName: STATE_NAMES[st] || '—', mom: L.mom[n], trend: L.trend[n], flow: L.flow[n], lastSig, marketAbove60: above };
+  ind.fc = fcCell(st, L.mom[n], above !== false);
 
   const odds = cell ? { n: cell.n, up5: cell.up5, med5: cell.med5, up20: cell.up20, med20: cell.med20, lo20: cell.r20q[0], hi20: cell.r20q[4], ddMed: cell.dd20q[2], ddBad: cell.dd20q[0],
     text: `歷史上和現在相似的情況（${STATE_NAMES[st]}、動能 ${pct(L.mom[n])}、加權${above ? '在' : '在'} 60 日線${above ? '上' : '下'}）共 ${cell.n.toLocaleString()} 次，20 個交易日後上漲機率 ${p0(cell.up20)}，中位數 ${pct(cell.med20)}。` } : null;
@@ -246,7 +248,7 @@ export function diagnose({ q, bars, ix, taiex, inst, cred, peers, hold, plan, st
   if (H && hold.target && price >= hold.target) alerts.push(`到達目標價 ${fmt(hold.target)}`);
   if (H && hold.alert && q.low != null && q.high != null && live && q.low <= hold.alert && q.high >= hold.alert) alerts.push(`碰到提醒價 ${fmt(hold.alert)}`);
 
-  // 賣點（web/sellsig.js；回測有效的才變成建議，常見但沒用的只標示）
+  // 賣點（shared/sellsig.js；回測有效的才變成建議，常見但沒用的只標示）
   let sells = []; try { sells = SellSig.detect(C, B.map(r => r.o), B.map(r => r.v), n, L.sig[n] === 'sell'); } catch (e) {}
   if (H && SellSig.good(sells).length) alerts.push(`出現賣點：${SellSig.good(sells).map(t => SellSig.TYPES[t].name).join('、')}`);
 

@@ -14,7 +14,7 @@
   const fee = a => Math.max(20, Math.round(a * 0.001425)), tax = a => Math.round(a * 0.003);
   const TY = { w: ['波段買點', '#ff1f1f', 1, '回測：下午 1 點買、抱 40 個交易日，85% 賺錢、平均 +23%'], s: ['短線買點', '#fb923c', 1, '回測：隔天開盤買、漲 3～5% 賣，勝率 95% 以上'], t: ['三線翻多', '#64748b', 0, '回測和隨便買差不多'], f: ['短線翻多', '#64748b', 0, '回測和隨便買差不多'], b: ['帶量突破', '#64748b', 0, '回測和隨便買差不多'], p: ['多頭拉回轉強', '#64748b', 0, '回測和隨便買差不多'] };
   const SLET = { T: 'top', F: 'fade', H: 'hot', d: 'flipdn', m: 'brk20', l: 'low20' };
-  const sellsOf = (code, d) => { const M = dayData(d); const x = M && M.x && (M.x[d] || []).find(y => y[0] === code); if (x) return [...x[3]].map(k => SLET[k]); const b = barAt(code, d); if (!b || !window.SellSig || b.rows.length < 61) return []; const r = b.rows; return SellSig.detect(r.map(z => z.c), r.map(z => z.o), r.map(z => z.v || 0), r.length - 1, false); };
+  const sellsOf = (code, d) => { const M = dayData(d); const x = M && M.x && (M.x[d] || []).find(y => y[0] === code); if (x) return [...x[3]].map(k => SLET[k]); return []; };
   const SDL = { buy: '<b class="upc">買</b>', sell: '<b class="dnc">賣</b>', short: '<b class="dnc">放空</b>', cover: '<b class="upc">回補</b>' }, SDT = { buy: '買', sell: '賣', short: '放空', cover: '回補' };
   const SIGN = { w: '波段買點', s: '短線買點', o: '其他買點', n: '自己判斷', x: '放空' };
 
@@ -353,24 +353,18 @@
     cv.classList.remove('hidden'); info.textContent = `${NAMES[code] || code} 讀取中…`; $('#kq').value = code; navRefresh();
     if (!quiet) $('#tChart').scrollIntoView({ behavior: 'smooth', block: 'start' });
     try {
-      const from = new Date(Date.parse(d) - 420 * 864e5).toISOString().slice(0, 10);
-      const [{ data: px, error }, { data: ix }] = await Promise.all([
-        sb.from('prices').select('d,o,h,l,c,v,ref').eq('code', code).gte('d', from).lte('d', d).order('d').limit(1000),
-        sb.from('index_daily').select('d,c').gte('d', from).lte('d', d).order('d').limit(1000)]);
-      if (error) throw error; if (!px || px.length < 30) throw new Error('這段期間資料不足');
+      const J = await LinesAPI(sb, code, { tf: 'd', until: d, n: 300 }); // 伺服器只用到這天為止的資料
+      if (!J.rows || J.rows.length < 30) throw new Error('這段期間資料不足');
       if (OPEN !== code) return;
-      const raw = px.map(r => ({ d: r.d, o: +r.o, h: +r.h, l: +r.l, c: +r.c, v: +r.v, ref: r.ref == null ? null : +r.ref }));
-      const rows = Lines.adjust(raw), L = Lines.compute(rows); const IXm = Object.fromEntries((ix || []).map(x => [x.d, +x.c]));
+      const rows = J.rows, L = J.L, IDX = J.idx.map(v => v ?? undefined); const raw = rows.map(r => ({ d: r.d, o: r.ro, h: r.rh, l: r.rl, c: r.rc, v: r.v }));
       const swing = {}, rules = {}; for (const M of Object.values(MON)) for (const dd of M.days) { if (dd > d) continue; for (const [c, r] of M.w[dd] || []) if (c === code) swing[dd] = { r, ret: null }; for (const [c, r] of M.b[dd] || []) if (c === code) rules[dd] = { r }; }
       const ST = ['多頭強', '多頭整理', '空頭反彈', '空頭'];
       const canvas = cv.cloneNode(); cv.replaceWith(canvas); // 換一檔就換新的畫布，避免舊的事件
       KC = new Chart(canvas, i => { const x = rows[i]; title.textContent = `${R.blind ? blindLbl(x.d) : x.d}　開 ${fmt(x.raw ? x.raw.o : x.o)} 高 ${fmt(x.raw ? x.raw.h : x.h)} 低 ${fmt(x.raw ? x.raw.l : x.l)} 收 ${fmt(x.raw ? x.raw.c : x.c)}　${ST[L.state[i]] || ''}　動能 ${(L.mom[i] * 100).toFixed(1)}%${swing[x.d] ? '　▲ 波段買點' : rules[x.d] ? '　△ 短線買點' : ''}`; });
-      KC.set({ rows, L, idx: rows.map(x => IXm[x.d]), rules, swing, blind: !!R.blind, sells: window.SellSig ? SellSig.series(rows, L) : null });
-      if (window.Forecast && $('#kfc')) Forecast.mount($('#kfc'), () => Forecast.fromLines(rows, L, rows.map(x => IXm[x.d])), raw.at(-1).c, 'rpFcN', async (which, n) => { // 只用到今天為止的資料
-        const base = { rows, L, idx: rows.map(x => IXm[x.d]), rules, swing, blind: !!R.blind, sells: window.SellSig ? SellSig.series(rows, L) : null };
-        if (!which) { KC.set(base); return; } await Forecast.loadPaths(); const k = rows.length - 1; const ix = base.idx.filter(Number.isFinite); const ab = ix.length >= 60 ? ix.at(-1) > ix.slice(-60).reduce((x, y) => x + y, 0) / 60 : true;
-        const key = Forecast.pathKey(L.state[k], L.mom[k], ab); const G = key ? Forecast.ghost(rows, key, which, n) : []; if (!G.length) return; const all = rows.concat(G);
-        KC.set({ ...base, rows: all, L: Lines.compute(all), idx: all.map(r => r.ghost ? undefined : IXm[r.d]), ghostFrom: rows.length }); KC.n = Math.min(all.length, Math.max(KC.n, n * 3)); KC.end = all.length; KC.draw(); });
+      const base = { rows, L, idx: IDX, rules, swing, blind: !!R.blind, sells: J.sells }; KC.set(base);
+      if (window.Forecast && $('#kfc')) Forecast.mount($('#kfc'), J.fc, raw.at(-1).c, 'rpFcN', async (which, n) => { // 只用到今天為止的資料
+        if (!which) { KC.set(base); return; } const G = await LinesAPI(sb, code, { tf: 'd', until: d, n: 300, sim: which, simn: n }).catch(() => null); if (!G || G.ghostFrom == null || OPEN !== code) return;
+        KC.set({ ...base, rows: G.rows, L: G.L, idx: G.idx.map(v => v ?? undefined), ghostFrom: G.ghostFrom }); KC.n = Math.min(G.rows.length, Math.max(KC.n, n * 3)); KC.end = G.rows.length; KC.draw(); });
       const last = raw.at(-1), prev = raw.at(-2), v0 = last.c * last.v / 1e6, v20 = raw.slice(-20).reduce((a, r) => a + r.c * r.v, 0) / 20 / 1e6;
       const ma = n => raw.length >= n ? raw.slice(-n).reduce((a, r) => a + r.c, 0) / n : NaN; const chg = prev ? last.c / prev.c - 1 : NaN;
       const sg = ((dayData(d).s[d] || []).find(x => x[0] === code) || [, , , ''])[3]; const p = R.pos[code];

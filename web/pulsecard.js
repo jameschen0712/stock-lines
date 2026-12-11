@@ -1,6 +1,5 @@
 // 把脈卡片的畫面（今日操作頁和個股把脈頁共用）
 (function (G) {
-  if (G.Forecast) G.Forecast.load(); // 先載入歷史相似情況的統計，病歷卡才顯示得出來
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const fmt = (v, d) => Number.isFinite(v) ? v.toLocaleString('zh-TW', { minimumFractionDigits: d ?? (Math.abs(v) >= 1000 ? 0 : 2), maximumFractionDigits: d ?? (Math.abs(v) >= 1000 ? 0 : 2) }) : '—';
   const pct = (v, d = 1) => Number.isFinite(v) ? (v >= 0 ? '+' : '') + (v * 100).toFixed(d) + '%' : '—';
@@ -16,7 +15,7 @@
           <span class="px ${cls(c.chg)}">${fmt(c.price)}</span><span class="${cls(c.chg)}">${pct(c.chg, 2)}</span></div>
         ${(c.sells || []).length && window.SellSig ? `<p class="sl">${c.sells.map(t => { const T = SellSig.TYPES[t]; return `<span class="tag ${T.good ? 'sgood' : 'sgray'}" title="${esc(T.stat)}">▼ ${esc(T.name)}</span>`; }).join(' ')}${SellSig.good(c.sells).length ? '' : '<span class="muted small"> 常見賣點，回測和繼續抱差不多，只當參考</span>'}</p>` : ''}
         <p class="hd">${esc(c.head)}</p>
-        ${window.Forecast && c.ind ? (t => t ? `<p class="fcline small">📈 ${esc(t)}。<span class="muted">（歷史統計，不是預測）</span></p>` : '')(Forecast.text(Forecast.cell(c.ind.state, c.ind.mom, c.ind.marketAbove60), c.price, 20)) : ''}
+        ${window.Forecast && c.ind ? (t => t ? `<p class="fcline small">📈 ${esc(t)}。<span class="muted">（歷史統計，不是預測）</span></p>` : '')(Forecast.text(c.ind.fc, c.price, 20)) : ''}
         ${n ? `<p class="nw"><b>盤中：</b>${esc(n.text)}</p>` : ''}
         <div class="meta">${c.hold ? `<span>損益 <b class="${cls(H.pnl)}">${pct(H.pnlPct)}</b>（${fmt(H.pnl, 0)}）</span><span>占 ${p0(H.weight)}</span>` : ''}<span>${esc(c.ind.stateName)}</span>${ch && ch.read[0] ? `<span>${esc(ch.read[0].replace(/（.*?）/, ''))}</span>` : ''}</div>
         <div class="lv">${lv.map(l => `<span class="${l.price < c.price ? 'below' : 'above'}"><i>${esc(l.label)}</i>${fmt(l.price)}</span>`).join('')}</div>

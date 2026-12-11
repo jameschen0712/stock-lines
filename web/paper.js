@@ -192,12 +192,12 @@
       if (!PLANS) { const { data, error } = await withTimeout(sb.from('daily_plan').select('d,signals:data->signals,market:data->market,r20cut:data->r20cut,panicN:data->panicN').order('d', { ascending: false }).limit(2), 20000, '讀取買點'); if (error) throw error; PLANS = data || []; }
       const P = PLANS.find(p => p.d < t.date), todayPlan = PLANS.find(p => p.d === t.date);
       const trading = t.dow > 0 && t.dow < 6 && t.hm >= '09:00' && !todayPlan;
-      if (trading && P && !P.state) { const { data } = await withTimeout(sb.from('daily_plan').select('state:data->state').eq('d', P.d).limit(1), 20000, '讀取盤中資料').catch(() => ({ data: null })); P.state = data && data[0] ? data[0].state : null; } // 盤中即時才需要（比較大）
-      if (Date.now() - BQAT > 100e3) { const codes = ['t00', ...new Set([...(trading && P && P.state ? Object.keys(P.state) : []), ...((todayPlan || PLANS[0] || {}).signals || []).map(s => s.code)])];
+      const LV = trading ? await withTimeout(authFetch(sb, '/api/live').then(r => r.json()), 25000, '盤中買點').catch(() => null) : null; // 盤中買點由伺服器算
+      if (Date.now() - BQAT > 100e3) { const codes = ['t00', ...new Set([...(LV && LV.list ? LV.list.map(x => x.code) : []), ...((todayPlan || PLANS[0] || {}).signals || []).map(s => s.code)])];
         const r = await withTimeout(authFetch(sb, '/api/quotes?codes=' + codes.slice(0, 1200).join(',')), 25000, '即時報價'); if (!r.ok) throw new Error('即時報價 ' + r.status); BQ = (await r.json()).quotes || {}; BQAT = Date.now(); }
       let list = [], when = '';
-      if (trading && P && P.state && window.LiveSig && BQ.t00 && BQ.t00.date === t.date.replace(/-/g, '')) {
-        const L = LiveSig.liveSignals(P, BQ, t.hm > '13:30' ? '13:30' : t.hm, BQ.t00.price); list = L.list.map(x => ({ ...x, types: [...x.types] })); when = t.hm < '13:31' ? `盤中即時 ${t.hm}` : '今天收盤';
+      if (trading && LV && LV.live && LV.date === t.date) {
+        list = LV.list.map(x => ({ ...x, price: (BQ[x.code] && BQ[x.code].price) || x.price })); when = t.hm < '13:31' ? `盤中即時 ${t.hm}` : '今天收盤';
       } else { const P1 = todayPlan || PLANS[0]; if (P1) { list = (P1.signals || []).map(s => ({ code: s.code, name: s.name, price: s.close, prev: s.close / (1 + s.chg), val20: s.val20, types: s.types.slice() })); when = `${P1.d} 收盤`; } }
       const total = +S.account.cash + (S.positions || []).reduce((a, p) => a + pv(p, ((S.quotes || {})[p.code] || {}).price), 0);
       const per = Math.max(10000, Math.min(total * 0.1, 100000));

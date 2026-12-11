@@ -10,7 +10,7 @@ import { getUser } from '../../shared/edgeauth.js';
 import { vdb, taipei, marketOpen, fill, processPending, signalOf, snapshot, fee, posValue, keepRatio, KEEP } from '../../shared/vtrade.js';
 import { checkup } from '../../shared/gather.js';
 import stats from '../../web/data/stats.json';
-import '../../web/livesig.js';
+import '../../shared/livesig.js';
 
 const URL_ = 'https://diifvlgkysbikxqkvnxc.supabase.co';
 const json = (o, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });

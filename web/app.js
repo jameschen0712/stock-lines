@@ -80,20 +80,12 @@
   function tfBar() { const b = $('#tfbar'); if (!b) return; b.innerHTML = TFS.map(([k, t]) => `<button class="ghost small ${TF === k ? 'on' : ''}" data-tf="${k}">${t}</button>`).join('') + `<span class="muted small">${TF === 'd' ? '日 K' : TF === 'w' ? '週 K（每根是一週）' : '分 K（' + { '1m': '只有今天', '5m': '約最近 8 個交易日', '15m': '約最近 1 個月', '30m': '約最近 2 個月', '60m': '約最近 3 個多月' }[TF] + '）'}；三條線用同樣算法套在這個週期上，買賣點標記只看日 K</span>`;
     b.querySelectorAll('[data-tf]').forEach(x => x.onclick = () => { TF = x.dataset.tf; try { localStorage.setItem('tf', TF); } catch (e) {} if (cur) open(cur.s); }); }
   // 日 K（已還原）合成週 K
-  function weekly(rows) { const out = []; let w = null, key = '';
-    for (const r of rows) { const t = new Date(r.d + 'T00:00:00Z'); const mon = new Date(t - ((t.getUTCDay() + 6) % 7) * 864e5).toISOString().slice(0, 10);
-      if (mon !== key) { if (w) out.push(w); key = mon; w = { ...r, ref: null }; } else { w.h = Math.max(w.h, r.h); w.l = Math.min(w.l, r.l); w.rh = Math.max(w.rh, r.rh); w.rl = Math.min(w.rl, r.rl); w.c = r.c; w.rc = r.rc; w.v += r.v; w.d = r.d; } }
-    if (w) out.push(w); return out; }
   async function openTF(s) {
     $('#sugg').classList.add('hidden'); $('#q').value = ''; $('#q').blur(); $('#loading').classList.remove('hidden'); tfBar();
     try {
-      let rows, idx;
-      if (TF === 'w') { const raw = (await api.prices(s.code)).map(r => ({ d: r.d, o: +r.o, h: +r.h, l: +r.l, c: +r.c, v: +r.v, ref: r.ref == null ? null : +r.ref })); rows = weekly(Lines.adjust(raw)); idx = rows.map(r => INDEX[r.d]); }
-      else { const r = await authFetch(sb, `/api/chart?code=${encodeURIComponent(s.code)}&tf=${TF}`); const j = await r.json(); if (!r.ok) throw new Error(j.error || r.status);
-        const IX = Object.fromEntries((j.index || []).map(x => [x.d + ' ' + x.hm, x.c]));
-        rows = (j.bars || []).map(b => ({ d: b.d + ' ' + b.hm, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v, ref: null, ro: b.o, rh: b.h, rl: b.l, rc: b.c, adj: 0 })); idx = rows.map(r => IX[r.d]); }
-      if (rows.length < 30) { $('#title').innerHTML = `<span class="nm">${s.name}</span><span class="cd">${s.code}</span><span class="muted">這個週期資料不足（${rows.length} 根）</span>`; return; }
-      const L = Lines.compute(rows); cur = { s, rows, L, rules: {}, swing: {}, sells: null }; chart.set({ rows, L, idx, rules: {}, swing: {}, tf: TF });
+      const J = await LinesAPI(sb, s.code, { tf: TF }); if (J.error || !J.rows) throw new Error(J.error || '資料不足');
+      const rows = J.rows, idx = J.idx.map(v => v ?? undefined);
+      const L = J.L; cur = { s, rows, L, rules: {}, swing: {}, sells: null }; chart.set({ rows, L, idx, rules: {}, swing: {}, tf: TF });
       if ($('#fc')) $('#fc').innerHTML = TF === 'w' ? '' : '';
       const last = rows.at(-1), prev = rows.at(-2), ch = last.rc - prev.rc, pct = ch / prev.rc * 100;
       $('#title').innerHTML = `<span class="nm">${s.name}</span><span class="cd">${s.code}　${(TFS.find(x => x[0] === TF) || [])[1]} K</span><span class="px ${ch >= 0 ? 'upc' : 'dnc'}">${fmt(last.rc)}</span><span class="${ch >= 0 ? 'upc' : 'dnc'}">${ch >= 0 ? '▲' : '▼'} ${fmt(Math.abs(ch))} (${pct.toFixed(2)}%，和前一根比)</span><span class="muted small">${last.d}</span>`;
@@ -107,15 +99,14 @@
     if (!s) return; $('#sugg').classList.add('hidden'); $('#q').value = ''; $('#q').blur();
     $('#loading').classList.remove('hidden');
     try {
-      const raw = (await api.prices(s.code)).map(r => ({ d: r.d, o: +r.o, h: +r.h, l: +r.l, c: +r.c, v: +r.v, ref: r.ref == null ? null : +r.ref }));
-      if (raw.length < 30) { $('#title').innerHTML = `<span class="nm">${s.name}</span><span class="cd">${s.code}</span><span class="muted">資料不足</span>`; return; }
-      const rows = Lines.adjust(raw); const L = Lines.compute(rows); const idx = rows.map(r => INDEX[r.d]); tfBar();
-      const rules = await ruleSignals(s.code); const swing = {}; for (const [d, r, ret] of ((SIGS && SIGS.w) || {})[s.code] || []) swing[d] = { r, ret }; const sells = window.SellSig ? SellSig.series(rows, L) : null; cur = { s, rows, L, rules, swing, sells }; chart.set({ rows, L, idx, rules, swing, sells });
-      if (window.Forecast && $('#fc')) { if (s.market === 'IDX') $('#fc').innerHTML = ''; else Forecast.mount($('#fc'), () => Forecast.fromLines(rows, L, idx), rows.at(-1).rc ?? rows.at(-1).c, 'fcN', async (which, n) => {
+      const J = await LinesAPI(sb, s.code, { tf: 'd' });
+      if (!J.rows) { $('#title').innerHTML = `<span class="nm">${s.name}</span><span class="cd">${s.code}</span><span class="muted">資料不足</span>`; return; }
+      const rows = J.rows, L = J.L; const idx = J.idx.map(v => v ?? undefined); tfBar();
+      const rules = await ruleSignals(s.code); const swing = {}; for (const [d, r, ret] of ((SIGS && SIGS.w) || {})[s.code] || []) swing[d] = { r, ret }; const sells = J.sells; cur = { s, rows, L, rules, swing, sells }; chart.set({ rows, L, idx, rules, swing, sells });
+      if (window.Forecast && $('#fc')) { if (s.market === 'IDX') $('#fc').innerHTML = ''; else Forecast.mount($('#fc'), J.fc, rows.at(-1).rc ?? rows.at(-1).c, 'fcN', async (which, n) => {
         if (!which) { chart.set({ rows, L, idx, rules, swing, sells }); return; }
-        await Forecast.loadPaths(); const k = rows.length - 1; let ab = true; const ix = idx.filter(Number.isFinite); if (ix.length >= 60) ab = ix.at(-1) > ix.slice(-60).reduce((x, y) => x + y, 0) / 60;
-        const key = Forecast.pathKey(L.state[k], L.mom[k], ab); const G = key ? Forecast.ghost(rows, key, which, n) : []; if (!G.length) return;
-        const all = rows.concat(G); const L2 = Lines.compute(all); chart.set({ rows: all, L: L2, idx: all.map(r => r.ghost ? undefined : INDEX[r.d]), rules, swing, sells, ghostFrom: rows.length }); chart.n = Math.min(all.length, Math.max(chart.n, n * 3)); chart.end = all.length; chart.draw(); }); }
+        const G = await LinesAPI(sb, s.code, { tf: 'd', sim: which, simn: n }).catch(() => null); if (!G || G.ghostFrom == null) return;
+        chart.set({ rows: G.rows, L: G.L, idx: G.idx.map(v => v ?? undefined), rules, swing, sells, ghostFrom: G.ghostFrom }); chart.n = Math.min(G.rows.length, Math.max(chart.n, n * 3)); chart.end = G.rows.length; chart.draw(); }); }
       const last = rows.at(-1), prev = rows.at(-2), ch = last.rc - (last.ref ?? prev.rc), pct = ch / (last.ref ?? prev.rc) * 100;
       $('#title').innerHTML = `<span class="nm">${s.name}</span><span class="cd">${s.code}　${s.market === 'IDX' ? '指數' : s.market === 'TWSE' ? '上市' : '上櫃'}</span><span class="px ${ch >= 0 ? 'upc' : 'dnc'}">${fmt(last.rc)}</span><span class="${ch >= 0 ? 'upc' : 'dnc'}">${ch >= 0 ? '▲' : '▼'} ${fmt(Math.abs(ch))} (${pct.toFixed(2)}%)</span><span class="muted small">${last.d}</span>${s.market === 'IDX' ? '' : `<a class="btnlink vtlink" href="paper.html?buy=${s.code}">模擬買進</a><a class="btnlink ghostlink" href="paper.html?short=${s.code}">模擬放空</a>`}`;
       { const k = L.state.findIndex(v => v != null); const n = document.getElementById('warm') || Object.assign(document.createElement('p'), { id: 'warm', className: 'muted small warm' }); $('#info').after(n);

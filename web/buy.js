@@ -16,25 +16,8 @@
   $('#loginForm').addEventListener('submit', async e => { e.preventDefault(); const { error } = await sb.auth.signInWithPassword({ email: (v => v.includes('@') ? v : v + '@gumai.tw')($('#email').value.trim()), password: $('#password').value }); if (error) { $('#loginErr').textContent = '帳號或密碼不正確'; return; } boot(); });
   $('#logout').addEventListener('click', async () => { await sb.auth.signOut(); location.reload(); });
 
-  let PLANS = [], PLAN = null, Q = {}, QAT = '';
+  let PLANS = [], PLAN = null, Q = {}, QAT = '', LIVE = null;
   const quotes = async codes => { const r = await authFetch(sb, '/api/quotes?codes=' + codes.join(',')); if (!r.ok) throw new Error('即時行情 ' + r.status); return r.json(); };
-
-  // 盤中即時：用昨天收盤的觀察名單＋現價判斷（和今日操作頁同一套）
-  function live() {
-    if (!PLAN) return null; const ix = Q.t00 && Q.t00.price; const hits = []; const panic = [];
-    for (const w of PLAN.watch || []) {
-      const q = Q[w.code]; if (!q || !q.traded || !q.price) continue;
-      const p = q.price, S25 = w.pMom * 25.1 / 0.9, mom = p / ((S25 + p) / 26) - 1, r20 = p / w.base20 - 1;
-      if (!(p < w.pMom)) continue;
-      const base = { code: w.code, name: w.name, price: p, prev: w.prevClose, mom, r20, val20: w.val20 };
-      if (r20 >= PLAN.r20cut) hits.push({ ...base, rule: 'A', why: `現價比 26 日均線低 ${(-mom * 100).toFixed(1)}%，近 20 個交易日漲跌 ${(r20 * 100).toFixed(1)}% 仍在前 20%（強勢股急殺）。` });
-      if (ix && ix < PLAN.market.thrNext && q.low > w.prevHigh) hits.push({ ...base, rule: 'B', why: `現價比 26 日均線低 ${(-mom * 100).toFixed(1)}%，大盤在季線下，今天最低 ${fmt(q.low)} 仍高於昨天最高 ${fmt(w.prevHigh)}（超跌跳空）。` });
-      if (q.open && p / q.open - 1 > 0.04 && p > w.prevClose) panic.push({ ...base, rule: 'P', why: `比 26 日均線低 ${(-mom * 100).toFixed(1)}%，從開盤拉上 ${pct(p / q.open - 1)}。` });
-    }
-    if (panic.length >= PLAN.panicN) panic.sort((a, b) => b.val20 - a.val20).slice(0, 10).forEach(x => hits.push({ ...x, why: `全市場已有 ${panic.length} 檔超跌後拉長紅（恐慌反轉日）。` + x.why }));
-    return { hits, panicCount: panic.length };
-  }
-  const _merge = list => { const m = {}; for (const h of list) { const k = h.code; if (!m[k]) m[k] = { ...h, rules: '' , whys: [] }; m[k].rules += h.rule || h.rules || ''; m[k].whys.push(h.why); } return Object.values(m); };
 
   function card(x) {
     const chg = x.prev ? x.price / x.prev - 1 : NaN; const sw = x.types.has('swing'), sh = x.types.has('short');
@@ -70,9 +53,9 @@
     const put = (code, name, extra) => { const x = m[code] || (m[code] = { code, name, types: new Set(), whys: [], when: extra.when }); Object.assign(x, { ...extra, types: x.types, whys: x.whys }); return x; };
     let liveInfo = null;
     const trading = t.dow > 0 && t.dow < 6 && t.hm >= '09:00';
-    if (!todayPlan && trading && PLAN && PLAN.state && Q.t00 && Q.t00.date === t.date.replace(/-/g, '')) {
+    if (!todayPlan && trading && LIVE && LIVE.live && LIVE.date === t.date) {
       // 盤中（或收盤後、今天的計畫還沒算好）：用昨天收盤的狀態＋現價，隨時算出今天的買點
-      const L = LiveSig.liveSignals(PLAN, Q, t.hm > '13:30' ? '13:30' : t.hm, Q.t00 && Q.t00.price); liveInfo = L;
+      const L = LIVE; liveInfo = L;
       for (const h of L.list) { const x = put(h.code, h.name, { price: h.price, prev: h.prev, val20: h.val20, mom: h.mom, above60: h.above60, trendUp: h.trendUp, when: t.hm < '13:31' ? '盤中' : '今天' }); x.live = true; h.types.forEach(k => x.types.add(k)); x.whys.push(...h.whys); }
     } else {
       const P1 = todayPlan || P0;
@@ -148,9 +131,11 @@
 
   async function load(force) {
     try {
-      if (!PLANS.length || force) { const { data, error } = await sb.from('daily_plan').select('d,data').order('d', { ascending: false }).limit(10); if (error) throw error; PLANS = (data || []).map(r => ({ d: r.d, ...r.data })); }
+      if (!PLANS.length || force) { const { data, error } = await sb.from('daily_plan').select('d,generated:data->generated,market:data->market,rules:data->rules,r20cut:data->r20cut,panicN:data->panicN,buys:data->buys,watch:data->watch,strong:data->strong,swing:data->swing,signals:data->signals,sells:data->sells').order('d', { ascending: false }).limit(10); if (error) throw error; PLANS = data || []; }
       const t = now(); const P = PLANS.find(p => p.d < t.date);
-      const codes = ['t00', ...new Set([...(P && P.state ? Object.keys(P.state) : []), ...(P ? P.watch.map(w => w.code) : []), ...PLANS.flatMap(p => (p.swing || []).map(s => s.code)), ...(PLANS[0] ? PLANS[0].buys.map(b => b.code) : []), ...(PLANS[0] ? (PLANS[0].signals || []).map(s => s.code) : []), ...(PLANS[0] ? (PLANS[0].sells || []).map(s => s.code) : [])])];
+      const trading = t.dow > 0 && t.dow < 6 && t.hm >= '09:00' && !PLANS.find(p => p.d === t.date);
+      LIVE = trading ? await authFetch(sb, '/api/live').then(r => r.json()).catch(() => null) : null; // 盤中買點由伺服器算
+      const codes = ['t00', ...new Set([...(LIVE && LIVE.list ? LIVE.list.map(x => x.code) : []), ...PLANS.flatMap(p => (p.swing || []).map(s => s.code)), ...(PLANS[0] ? PLANS[0].buys.map(b => b.code) : []), ...(PLANS[0] ? (PLANS[0].signals || []).map(s => s.code) : []), ...(PLANS[0] ? (PLANS[0].sells || []).map(s => s.code) : [])])];
       const r = await quotes(codes.slice(0, 1200)); Q = r.quotes || {}; QAT = r.at ? new Date(r.at).toLocaleTimeString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false }) : '';
     } catch (e) { $('#status').innerHTML = `<span class="err">讀取失敗：${esc(e.message || e)}</span>`; }
     render();

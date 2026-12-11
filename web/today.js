@@ -45,7 +45,7 @@
     tgStatus: async () => LS.get('demo_tg', { linked: false }),
     tgCode: async code => LS.set('demo_tg', { linked: false, code }),
   } : {
-    plan: async () => { const { data, error } = await sb.from('daily_plan').select('d,data').order('d', { ascending: false }).limit(1); if (error) throw error; return data[0] ? data[0].data : null; },
+    plan: async () => { const { data, error } = await sb.from('daily_plan').select('d,generated:data->generated,market:data->market,rules:data->rules,r20cut:data->r20cut,panicN:data->panicN,buys:data->buys,strong:data->strong,swing:data->swing,signals:data->signals,sells:data->sells').order('d', { ascending: false }).limit(1); if (error) throw error; return data[0] || null; }, // 觀察名單和內部狀態不給網頁（盤中檢查在伺服器）
     dates: async () => { const { data, error } = await sb.from('index_daily').select('d').order('d', { ascending: false }).limit(80); if (error) throw error; return data.map(r => r.d).reverse(); },
     stocks: () => cachedStocks(() => all(() => sb.from('stocks').select('code,name,market').order('code'))),
     quotes: async codes => { const r = await authFetch(sb, '/api/quotes?codes=' + codes.join(',')); if (!r.ok) throw new Error('即時行情 ' + r.status); return r.json(); },
@@ -96,7 +96,7 @@
   });
 
   // ---------- 狀態 ----------
-  let PULSE = null, PERR = '', PAT = 0, PLAN = null, DATES = [], NAMES = {}, POS = [], CAP = 1000000, Q = {}, QAT = null, QERR = '', timer = null, HIST = {}, RECENT = [];
+  let PULSE = null, PERR = '', PAT = 0, PLAN = null, DATES = [], NAMES = {}, POS = [], CAP = 1000000, Q = {}, QAT = null, QERR = '', timer = null, HIST = {}, RECENT = [], LIVEW = null, LIVEN = 0;
   const RULE = r => (PLAN && PLAN.rules[r]) || { name: '自己買的', tp: null, maxDays: null };
 
   function phase(now) {
@@ -235,15 +235,11 @@
   // ---------- 持股健檢：用三條線描述現況（不是回測過的賣出規則） ----------
   const STN = [['多頭強', '#ef4444'], ['多頭整理', '#f59e0b'], ['空頭反彈', '#38bdf8'], ['空頭', '#22c55e']];
   function healthOf(code, now, ph) {
-    const raw = HIST[code]; if (!raw || raw.length < 80) return null;
-    // 歷史資料還沒補到最近（例如回補中）就不要算，免得把今天的價格接在很久以前的資料後面
-    if ((Date.parse(now.date) - Date.parse(raw.at(-1).d)) / 86400e3 > 10) return { stale: raw.at(-1).d };
-    let rows = raw.map(r => ({ d: r.d, o: +r.o, h: +r.h, l: +r.l, c: +r.c, v: +r.v, ref: r.ref == null ? null : +r.ref }));
-    const q = Q[code];
-    if (q && q.traded && q.price && q.date === now.date.replace(/-/g, '') && rows.at(-1).d < now.date && ph.k !== 'pre')
-      rows.push({ d: now.date, o: q.open || q.price, h: q.high || q.price, l: q.low || q.price, c: q.price, v: (q.vol || 0) * 1000, ref: q.prev || null });
-    const R = Lines.adjust(rows), L = Lines.compute(R), n = R.length - 1;
-    const C = R.map(r => r.c), m60 = Lines.sma(C, 60)[n], m20 = Lines.sma(C, 20)[n];
+    const J = HIST[code]; if (!J || !J.rows || J.rows.length < 80) return null; // 三條線由伺服器算好（含今天盤中）
+    const R = J.rows, L = J.L, n = R.length - 1, rows = R;
+    if ((Date.parse(now.date) - Date.parse(R[n].d)) / 86400e3 > 10) return { stale: R[n].d };
+    const avg = (k) => R.slice(-k).reduce((a, r) => a + r.c, 0) / k;
+    const C = R.map(r => r.c), m60 = avg(60), m20 = avg(20);
     let lastSig = -1; for (let i = n; i >= Math.max(0, n - 60); i--) if (L.sig[i]) { lastSig = i; break; }
     const live = rows.at(-1).d === now.date && !DATES.includes(now.date);
     return { st: L.state[n], trend: L.trend[n], trend5: L.trend[n - 5], mom: L.mom[n], flow: L.flow[n], c: C[n], m20, m60,
@@ -251,7 +247,7 @@
   }
   function healthHtml(p, now, ph) {
     const h = healthOf(p.code, now, ph);
-    if (!h) return `<p class="muted small">健檢：${HIST[p.code] ? '歷史資料不足 80 個交易日' : '讀取歷史資料中…'}</p>`;
+    if (!h) return `<p class="muted small">健檢：${HIST[p.code] ? (HIST[p.code].rows ? '歷史資料不足 80 個交易日' : '暫時讀不到走勢') : '讀取歷史資料中…'}</p>`;
     if (h.stale) return `<p class="muted small">健檢：歷史股價還在補（目前補到 ${esc(h.stale)}），補完就會出現。</p>`;
     const warn = [], good = [];
     if (h.st != null) (h.st >= 2 ? warn : good).push(`狀態 ${STN[h.st][0]}`);
@@ -270,8 +266,8 @@
     </div>`;
   }
   async function loadHistories() {
-    const codes = [...new Set(POS.filter(p => !p.sell_date).map(p => p.code))].filter(c => !HIST[c]);
-    await Promise.all(codes.map(async c => { try { HIST[c] = await api.history(c); } catch (e) { HIST[c] = []; } }));
+    const codes = [...new Set(POS.filter(p => !p.sell_date).map(p => p.code))].filter(c => !HIST[c] || Date.now() - (HIST[c].at || 0) > 180e3);
+    await Promise.all(codes.map(async c => { try { HIST[c] = { ...(await LinesAPI(sb, c, { tf: 'd', n: 200 })), at: Date.now() }; } catch (e) { HIST[c] = HIST[c] && HIST[c].rows ? HIST[c] : { at: Date.now() }; } }));
     render();
   }
 
@@ -367,25 +363,18 @@
   }
 
   // 盤中即時檢查預備名單：價格跌破 pMom 代表動能 < −10%
+  // 盤中檢查觀察名單：伺服器算（/api/live），這裡只拿結果
   function evalWatch(ph, role) {
-    if (!PLAN || role !== 'today' || !(ph.k === 'open' || ph.k === 'post') || !Object.keys(Q).length) return null;
-    const idx = Q.t00 && Q.t00.price; const hits = []; const panic = [];
-    for (const w of PLAN.watch) {
-      const q = Q[w.code]; if (!q || !q.traded || !q.price) continue;
-      const p = q.price, S25 = w.pMom * 25.1 / 0.9, mom = p / ((S25 + p) / 26) - 1, r20 = p / w.base20 - 1;
-      if (!(p < w.pMom)) continue;
-      const base = { w, q, p, mom, r20 };
-      if (r20 >= PLAN.r20cut) hits.push({ ...base, rule: 'A', repeat: !!w.todayA, why: `現價 ${fmt(p)}，比 26 日均線低 ${(-mom * 100).toFixed(1)}%；近 20 個交易日仍漲 ${(r20 * 100).toFixed(1)}%（前 20% 門檻約 ${(PLAN.r20cut * 100).toFixed(1)}%）。` });
-      if (idx && idx < PLAN.market.thrNext && q.low > w.prevHigh && !w.todayB) hits.push({ ...base, rule: 'B', why: `現價 ${fmt(p)}，比 26 日均線低 ${(-mom * 100).toFixed(1)}%；加權 ${fmt(idx, 0)} 在 60 日線（約 ${fmt(PLAN.market.thrNext, 0)}）下；今天最低 ${fmt(q.low)} 仍高於昨天最高 ${fmt(w.prevHigh)}。` });
-      if (q.open && p / q.open - 1 > 0.04 && p > w.prevClose && !w.todayP) panic.push({ ...base, rule: 'P', why: `現價 ${fmt(p)}，比 26 日均線低 ${(-mom * 100).toFixed(1)}%；從開盤 ${fmt(q.open)} 拉上 ${pct(p / q.open - 1)}。` });
-    }
-    const isPanic = panic.length >= PLAN.panicN;
-    if (isPanic) panic.sort((a, b) => b.w.val20 - a.w.val20).slice(0, 10).forEach(x => hits.push({ ...x, why: `全市場已有 ${panic.length} 檔同時超跌又拉長紅（門檻 ${PLAN.panicN}）。` + x.why }));
-    return { hits, panicCount: panic.length, isPanic };
+    if (!PLAN || role !== 'today' || !(ph.k === 'open' || ph.k === 'post')) return null;
+    return LIVEW && LIVEW.plan === PLAN.d ? LIVEW.watch : null;
+  }
+  async function loadLive() {
+    if (demo || !sb) return; const ph = phase(taipeiNow()); if (!(ph.k === 'open' || ph.k === 'post')) return;
+    try { const r = await authFetch(sb, '/api/live'); const j = await r.json(); if (r.ok && j.watch) { LIVEW = j; LIVEN = j.watchN || 0; } } catch (e) {}
   }
   function renderWatch(live, ph, role) {
     const el = $('#watch');
-    if (!live) { $('#watchCount').textContent = ''; el.innerHTML = `<p class="muted">${role === 'tomorrow' ? '今天已收盤，明天盤中會在這裡即時檢查。' : ph.k === 'pre' ? '開盤後開始即時檢查（' + (PLAN ? PLAN.watch.length : 0) + ' 檔在觀察名單內）。' : ph.k === 'closed' ? '今天休市。' : '等待即時行情…'}</p>`; return; }
+    if (!live) { $('#watchCount').textContent = ''; el.innerHTML = `<p class="muted">${role === 'tomorrow' ? '今天已收盤，明天盤中會在這裡即時檢查。' : ph.k === 'pre' ? '開盤後開始即時檢查（' + (LIVEN || '') + (LIVEN ? ' 檔在觀察名單內' : '') + '）。' : ph.k === 'closed' ? '今天休市。' : '等待即時行情…'}</p>`; return; }
     const held = new Set(POS.filter(p => !p.sell_date).map(p => p.code));
     const seen = {}; const list = [];
     for (const h of live.hits.sort((a, b) => PRIORITY[a.rule] - PRIORITY[b.rule] || b.w.val20 - a.w.val20)) { if (seen[h.w.code]) { seen[h.w.code].also.push(h); continue; } const x = { ...h, also: [] }; seen[h.w.code] = x; list.push(x); }
@@ -402,7 +391,7 @@
         <p class="why"><b>目前條件：</b>${esc(h.why)}${h.also.map(x => ' ' + esc(x.why)).join('')}</p>
         <p class="muted small">${esc(rule.how)}。${esc(rule.stats)}。</p>
       </article>`;
-    }).join('') : `<p class="muted">目前沒有股票符合（觀察 ${PLAN.watch.length} 檔，恐慌計數 ${live.panicCount} / ${PLAN.panicN}）。</p>`;
+    }).join('') : `<p class="muted">目前沒有股票符合（觀察 ${live.watchN || LIVEN} 檔，恐慌計數 ${live.panicCount} / ${PLAN.panicN}）。</p>`;
   }
 
   function renderClosed() {
@@ -493,7 +482,8 @@
 
   async function reloadPos() { POS = (await api.positions()).map(p => ({ ...p, buy_price: +p.buy_price, sell_price: p.sell_price == null ? null : +p.sell_price })); render(); loadHistories(); }
   async function load(force) {
-    const codes = ['t00', 'o00', ...new Set([...(PLAN ? PLAN.buys.map(b => b.code) : []), ...POS.filter(p => !p.sell_date).map(p => p.code), ...(PLAN ? PLAN.watch.map(w => w.code) : []), ...RECENT.flatMap(d => (d.buys || []).map(b => b.code))])].slice(0, 600);
+    await loadLive();
+    const codes = ['t00', 'o00', ...new Set([...(PLAN ? PLAN.buys.map(b => b.code) : []), ...POS.filter(p => !p.sell_date).map(p => p.code), ...(LIVEW && LIVEW.hits ? LIVEW.hits.map(h => h.w.code) : []), ...RECENT.flatMap(d => (d.buys || []).map(b => b.code))])].slice(0, 600);
     try { const r = await api.quotes(codes); Q = r.quotes || {}; QAT = r.at ? new Date(r.at).toLocaleTimeString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false }) : null; QERR = r.failed ? `部分行情抓取失敗（${r.failed} 批）` : ''; }
     catch (e) { QERR = '即時行情讀取失敗：' + (e.message || e); }
     render();
@@ -503,11 +493,11 @@
     try {
       const [plan, dates, stocks, cap] = await Promise.all([api.plan(), api.dates(), api.stocks().catch(() => []), api.capital()]);
       PLAN = plan; DATES = dates; CAP = cap; stocks.forEach(s => NAMES[s.code] = s.name);
-      if (PLAN) [...PLAN.buys, ...PLAN.watch].forEach(s => NAMES[s.code] = NAMES[s.code] || s.name);
+      if (PLAN) [...PLAN.buys, ...(PLAN.watch || [])].forEach(s => NAMES[s.code] = NAMES[s.code] || s.name);
       RECENT = await api.recentPlans().catch(() => []);
       await reloadPos(); loadPulse(); await load(); renderTg();
       // 盤中每 60 秒更新一次
-      timer = setInterval(() => { const ph = phase(taipeiNow()); if (ph.k === 'open' && !document.hidden) { load(); loadPulse(); } }, 60000);
+      timer = setInterval(() => { const ph = phase(taipeiNow()); if (ph.k === 'open' && !document.hidden) { load(); loadPulse(); loadHistories(); } }, 60000);
       document.addEventListener('visibilitychange', () => { if (!document.hidden && phase(taipeiNow()).k === 'open') load(); });
     } catch (e) { $('#status').innerHTML = `<span class="err">讀取失敗：${esc(e.message || e)}</span>`; }
   }

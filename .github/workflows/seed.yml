@@ -1,0 +1,16 @@
+name: 寫入預先算好的計畫（手動）
+on:
+  workflow_dispatch:
+    inputs:
+      file: { description: '計畫檔', default: 'tools/seed/plan_2026-12-10.json' }
+jobs:
+  seed:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - run: node tools/seed_plan.js "${{ inputs.file }}"
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}

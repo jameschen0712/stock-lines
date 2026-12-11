@@ -13,6 +13,7 @@
   function Chart(canvas, onPick) {
     this.cv = canvas; this.ctx = canvas.getContext('2d'); this.onPick = onPick;
     this.data = null; this.n = 120; this.end = 0; this.pick = null;
+    canvas.addEventListener('contextmenu', e => e.preventDefault()); canvas.addEventListener('selectstart', e => e.preventDefault());
     this._bind(); new ResizeObserver(() => this.draw()).observe(canvas);
   }
 

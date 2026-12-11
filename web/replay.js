@@ -471,7 +471,7 @@
         <div><span class="muted small">最大回落</span><b class="dnc">${pct(X.mdd, 1)}</b><span class="muted small">從最高點跌最多</span></div></div>
       ${X.sysRet != null ? `<p class="rpsys">📊 同一段期間<b>完全照系統波段買點</b>操作：<b class="${cls(X.sysRet)}">${pct(X.sysRet, 2)}</b>（你 ${pct(X.ret, 2)}，${X.ret >= X.sysRet ? '你比較好 👍' : '照系統比較好'}）</p>` : ''}
       <div id="eqc" class="eqc"></div><p class="muted small">紫線：你的總資產；灰虛線：同樣的錢放大盤。</p>
-      <p class="small ${X.saved === false ? 'err' : 'muted'}">${X.saved === false ? `成績沒有存到伺服器（${esc(String(X.saveErr || ''))}），只存在這台裝置。` : '成績已存檔，管理者看得到。'}</p>
+      <p class="small ${X.saved === false ? 'err' : 'muted'}">${X.saved === false ? `成績還沒存到伺服器，只存在這台裝置。<button id="resave" class="small">重新存檔</button>` : '成績已存檔，管理者看得到。'}</p>
       <p class="rptip">💡 ${esc(tip)}</p>
       ${X.blind ? `<p class="rpsys">🔓 盲測揭曉：這段其實是 <b>${esc(X.from)} ～ ${esc(X.to)}</b></p>` : ''}
       ${(X.review || []).length ? `<h3>老師講評</h3><div class="rvw">${X.review.map(x => `<div class="adv a-yellow"><div class="at"><b>${esc(x.t)}</b></div><p class="small">${esc(x.why)}</p></div>`).join('')}</div>` : ''}
@@ -485,6 +485,7 @@
           const base = o.px * o.sh + (o.fee || 0); res = `<b class="${cls(pl)}">${fmt(pl, 0)}</b>（${pct(pl / base)}，${tail}）`; }
         return `<tr><td>${esc(o.d)}</td><td>${esc(o.name)}</td><td>${o.side === 'buy' ? '<b class="upc">買</b>' : '<b class="dnc">賣</b>'}${o.side === 'buy' ? `<span class="muted small"> ${SIGN[o.sig] || ''}</span>` : ''}</td><td>${fmt(o.px)}</td><td>${res}</td><td class="muted">${esc(o.note || '')}</td></tr>`; }).join('')}</table></div><p class="muted small">回頭看「當時的想法」和結果：哪些判斷是對的、哪些是衝動？下次下單時寫下理由，回顧會更有用。</p>` : ''}
       <p><button id="again" class="rpgo">再練一次 ▶</button></p></section>`;
+    const rs = $('#resave'); if (rs) rs.onclick = async () => { rs.disabled = true; rs.textContent = '存檔中…'; try { await apiPost({ action: 'replay_save', id: R.srvId || null, result: { ...R.result, blind: R.blind, challenge: R.challenge, orders: R.orders } }); R.result.saved = true; save(); renderResult(); } catch (e) { rs.disabled = false; rs.textContent = '重新存檔'; alert('存檔失敗：' + e.message); } };
     drawEq(); $('#again').onclick = async () => { if (!await ask('再練一次？', '<p>這次的成績已經存好了，會回到開始畫面。</p>', '再練一次')) return; localStorage.removeItem('rp:cur'); R = null; renderSetup(); window.scrollTo({ top: 0 }); };
   }
   function drawEq() {

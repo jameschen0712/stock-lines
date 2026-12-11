@@ -267,3 +267,5 @@ alter table public.vt_challenges enable row level security;
 alter table public.vt_replays    enable row level security;
 revoke all on public.vt_challenges from anon, authenticated;
 revoke all on public.vt_replays    from anon, authenticated;
+grant select, insert, update, delete on public.vt_replays, public.vt_challenges to service_role;
+grant usage, select on all sequences in schema public to service_role;

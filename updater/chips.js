@@ -80,5 +80,5 @@ async function run(mode, from) {
     await sleep(1500); }
   console.log('籌碼完成', n, '天');
 }
-module.exports = { run, day };
+module.exports = { run, day, parseInst, parseMargin };
 if (require.main === module) { const [mode, arg] = process.argv.slice(2); (mode === 'probe' ? probe(arg || '2024-01-02') : run(mode, arg)).catch(e => { console.error(e); process.exit(1); }); }

@@ -40,7 +40,8 @@ async function twse(ymd) {
   if (out.prices.some(p => p.x)) {
     await new Promise(r => setTimeout(r, 1500));
     const ymd8 = ymd.replace(/-/g, '');
-    const t = await getJSON(`https://www.twse.com.tw/rwd/zh/exRight/TWT49U?startDate=${ymd8}&endDate=${ymd8}&response=json`).catch(() => null);
+    // 只試一次：這個頁面常被證交所擋，擋到時改由 plan.js 用開盤缺口估計配息
+    const t = await getJSON(`https://www.twse.com.tw/rwd/zh/exRight/TWT49U?startDate=${ymd8}&endDate=${ymd8}&response=json`, 1).catch(() => null);
     const refs = {};
     (t && t.data || []).forEach(r => { refs[String(r[1]).trim()] = num(r[4]); });
     out.prices.forEach(p => { if (p.x && refs[p.code] > 0) p.ref = refs[p.code]; });

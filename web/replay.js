@@ -339,7 +339,9 @@
   }
 
   function step(dir) { const L = navList(); if (!L.length) return; let k = L.indexOf(OPEN); k = k < 0 ? (dir > 0 ? 0 : L.length - 1) : (k + dir + L.length) % L.length; showK(L[k], true); }
-  function navRefresh() { const p = $('#kpos'); if (!p) return; const L = navList(); const k = L.indexOf(OPEN); p.textContent = L.length ? `${k >= 0 ? k + 1 : '–'} / ${L.length}` : '（沒有股票）'; const sel = $('#ksrc'); if (sel) sel.value = NAVSRC;
+  function navRefresh() { let nb = document.getElementById('rpbar2'); if (!nb) { nb = document.createElement('div'); nb.id = 'rpbar2'; nb.className = 'navbar hidden'; nb.innerHTML = '<button class="ghost" data-nb="-1">◀ 上一檔</button><span><b id="rpbn"></b><br><span id="rpbp" class="muted small"></span></span><button data-nb="1">下一檔 ▶</button>'; document.body.appendChild(nb); nb.onclick = e => { const b = e.target.closest('[data-nb]'); if (b) step(+b.dataset.nb); }; }
+    const L0 = navList(); nb.classList.toggle('hidden', !OPEN || !R || R.done || !L0.length); const k0 = L0.indexOf(OPEN); document.getElementById('rpbn').textContent = OPEN ? `${NAMES[OPEN] || ''} ${OPEN}` : ''; document.getElementById('rpbp').textContent = L0.length ? `${k0 >= 0 ? k0 + 1 : '–'} / ${L0.length}` : '';
+    const p = $('#kpos'); if (!p) return; const L = navList(); const k = L.indexOf(OPEN); p.textContent = L.length ? `${k >= 0 ? k + 1 : '–'} / ${L.length}` : '（沒有股票）'; const sel = $('#ksrc'); if (sel) sel.value = NAVSRC;
     document.querySelectorAll('tr.kon').forEach(t => t.classList.remove('kon')); const box = NAVSRC === 'pos' ? '#tPos' : NAVSRC === 'watch' ? '#tWatch' : NAVSRC === 'sell' ? '#tSell' : NAVSRC === 'pick' ? '#tPick' : '#blist'; const a = document.querySelector(`${box} [data-k="${CSS.escape(OPEN || '')}"]`); if (a) a.closest('tr').classList.add('kon'); }
   document.addEventListener('keydown', e => { if (!R || R.done || /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName) || document.querySelector('.vtmodal,.tuov')) return; if (e.key === 'ArrowRight') { e.preventDefault(); step(1); } else if (e.key === 'ArrowLeft') { e.preventDefault(); step(-1); } });
   // 個股走勢：只畫到今天（和「個股走勢」頁同一套圖：K 線、三條線、買點標記）

@@ -47,18 +47,20 @@
   };
   // 上方的走勢檢視：照目前排序上一檔／下一檔
   let ORDER = [], VIEW = null;
-  function posRefresh() { const k = ORDER.indexOf(VIEW); $('#wvpos').textContent = ORDER.length ? `${k + 1} / ${ORDER.length}` : ''; document.querySelectorAll('.buyc').forEach(c => c.classList.toggle('open', c.dataset.code === VIEW)); }
-  function view(code) {
+  function posRefresh() { const k = ORDER.indexOf(VIEW); $('#wvpos').textContent = $('#wvbpos').textContent = ORDER.length ? `${k + 1} / ${ORDER.length}` : ''; const w = W.find(x => x.code === VIEW); $('#wvbname').textContent = w ? `${w.name || ''} ${w.code}` : ''; document.querySelectorAll('.buyc').forEach(c => c.classList.toggle('open', c.dataset.code === VIEW)); }
+  function view(code, fromNav) {
     VIEW = code; const box = $('#wview'); box.classList.remove('hidden');
     const w = W.find(x => x.code === code) || {}; const q = Q[code] || {}; const chg = q.price && q.prev ? q.price / q.prev - 1 : NaN;
     $('#wvname').innerHTML = `<b>${esc(w.name || q.name || code)}</b> <span class="cd">${esc(code)}</span> <span class="${cls(chg)}">${fmt(q.price)}（${pct(chg, 2)}）</span>`;
     $('#wvbtns').innerHTML = `<a class="btnlink" href="chart.html#${esc(code)}">完整走勢</a><a class="btnlink ghostlink" href="pulse.html#${esc(code)}">把脈</a><a class="btnlink vtlink" href="paper.html?buy=${esc(code)}">模擬買進</a>`;
     const m = box.querySelector('.mini'); const old = m.querySelector('canvas'); const cv = old.cloneNode(); old.replaceWith(cv); m.querySelector('.mtitle').textContent = '讀取中…';
-    MiniChart(sb, code, m, PLANS); posRefresh(); box.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    MiniChart(sb, code, m, PLANS); posRefresh(); if (!fromNav) box.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    $('#wvbar').classList.remove('hidden');
   }
-  const step = d => { if (!ORDER.length) return; let k = ORDER.indexOf(VIEW); k = k < 0 ? 0 : (k + d + ORDER.length) % ORDER.length; view(ORDER[k]); };
+  const step = d => { if (!ORDER.length) return; let k = ORDER.indexOf(VIEW); k = k < 0 ? 0 : (k + d + ORDER.length) % ORDER.length; view(ORDER[k], true); };
   document.addEventListener('keydown', e => { if (!VIEW || /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) return; if (e.key === 'ArrowRight') { e.preventDefault(); step(1); } else if (e.key === 'ArrowLeft') { e.preventDefault(); step(-1); } });
-  setTimeout(() => { $('#wvprev').onclick = () => step(-1); $('#wvnext').onclick = () => step(1); $('#wvclose').onclick = () => { VIEW = null; $('#wview').classList.add('hidden'); posRefresh(); }; }, 0);
+  setTimeout(() => { $('#wvprev').onclick = () => step(-1); $('#wvnext').onclick = () => step(1); $('#wvclose').onclick = () => { VIEW = null; $('#wview').classList.add('hidden'); $('#wvbar').classList.add('hidden'); posRefresh(); };
+    $('#wvbp').onclick = () => step(-1); $('#wvbn').onclick = () => step(1); }, 0);
 
   function render() {
     const t = now();

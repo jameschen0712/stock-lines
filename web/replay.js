@@ -213,7 +213,8 @@
           : '<p class="muted">還沒有持股。從下面的「今日買點」挑一檔按「買進」，或在搜尋框輸入代號。</p>'}
       </section>
       <section class="block" id="tBuy"><h2>今日買點 <span class="muted small">${esc(dl(d))} 收盤</span></h2>
-        <div class="bltypes" id="tTypes">${Object.entries(TY).map(([k, t]) => `<label class="tchip ${BF.includes(k) ? 'on' : ''}" style="--c:${t[1]}" title="${esc(t[3])}"><input type="checkbox" data-bt="${k}" ${BF.includes(k) ? 'checked' : ''}>${t[0]}${t[2] ? '<i>回測有效</i>' : ''}</label>`).join('')}</div>
+        <div class="bltypes" id="tTypes">${Object.entries(TY).map(([k, t]) => { const n = (M.s[d] || []).filter(x => x[3].includes(k)).length; return `<label class="tchip ${BF.includes(k) ? 'on' : ''}" style="--c:${t[1]}" title="${esc(t[3])}"><input type="checkbox" data-bt="${k}" ${BF.includes(k) ? 'checked' : ''}>${t[0]}<b>${n}</b>${t[2] ? '<i>回測有效</i>' : ''}</label>`; }).join('')}</div>
+        <p class="muted small">按一下切換要不要顯示；有顏色的是目前會列出的。旁邊的數字是今天這種買點有幾檔。${(M.s[d] || []).some(x => /[ws]/.test(x[3])) ? '' : '<b>今天沒有波段或短線買點</b>（練習期間大約每 9 個交易日才出現一次），可以看灰色買點練習判斷，或按「下一天」。'}</p>
         <div class="rpctl"><label>排序 <select id="oSort" class="sel"><option value="rank" ${SORT === 'rank' ? 'selected' : ''}>有效買點優先</option><option value="val" ${SORT === 'val' ? 'selected' : ''}>今天成交值大到小</option><option value="chg" ${SORT === 'chg' ? 'selected' : ''}>今天漲幅大到小</option><option value="sec" ${SORT === 'sec' ? 'selected' : ''}>依族群排在一起</option></select></label>
           <label>族群 <select id="oSec" class="sel"></select></label>
           <label>成交值至少 <select id="oVmin" class="sel">${[[0, '不限'], [100, '1 億'], [500, '5 億'], [1000, '10 億']].map(([v, t]) => `<option value="${v}" ${VMIN === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label></div>

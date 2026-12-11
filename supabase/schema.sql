@@ -91,3 +91,27 @@ grant select, insert, update on public.settings to authenticated;
 grant usage on schema public to service_role, authenticated;
 grant all on all tables in schema public to service_role;
 grant usage, select on all sequences in schema public to service_role, authenticated;
+
+-- ===== 把脈與提醒（2026-12-11 加入）=====
+alter table public.positions add column if not exists stop_price   numeric;  -- 自訂停損價
+alter table public.positions add column if not exists target_price numeric;  -- 自訂目標價
+alter table public.positions add column if not exists alert_price  numeric;  -- 自訂提醒價（碰到就通知）
+alter table public.settings  add column if not exists tg_chat_id   text;     -- Telegram 綁定後由提醒程式寫入
+alter table public.settings  add column if not exists tg_link_code text;     -- 綁定用的一次性代碼
+alter table public.settings  add column if not exists notify       boolean not null default true;
+-- 已送出的提醒（同一件事一天只通知一次），只有提醒程式（service_role）能讀寫
+create table if not exists public.alerts_sent (
+  user_id uuid not null references auth.users(id) on delete cascade,
+  key     text not null,
+  d       date not null,
+  msg     text,
+  created_at timestamptz default now(),
+  primary key (user_id, key, d)
+);
+alter table public.alerts_sent enable row level security;
+drop policy if exists "own alerts" on public.alerts_sent;
+create policy "own alerts" on public.alerts_sent for select to authenticated using (user_id = auth.uid());
+revoke all on public.alerts_sent from anon;
+grant select on public.alerts_sent to authenticated;
+grant all on public.alerts_sent to service_role;
+grant all on all tables in schema public to service_role;

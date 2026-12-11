@@ -29,7 +29,9 @@
     if (C[k] < lo && C[k - 1] >= lo1) out.push('low20');
     return out;
   }
-  const X = { TYPES, detect, good: t => t.filter(x => TYPES[x] && TYPES[x].good) };
+  // 整段 K 線的賣點（只留回測有效的），給圖上標記用：rows 為 Lines.adjust 後的資料、L 為 Lines.compute 結果
+  function series(rows, L) { const C = rows.map(r => r.c), O = rows.map(r => r.o), V = rows.map(r => r.v), m = {}; for (let k = 60; k < rows.length; k++) { const t = detect(C, O, V, k, false).filter(x => TYPES[x].good); if (t.length) m[rows[k].d] = t; } return m; }
+  const X = { TYPES, detect, series, good: t => t.filter(x => TYPES[x] && TYPES[x].good) };
   if (typeof module !== 'undefined' && module.exports) module.exports = X;
   G.SellSig = X;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

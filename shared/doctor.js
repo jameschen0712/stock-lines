@@ -4,6 +4,9 @@
 // 重要：這裡的「建議」都是條件式的參考價位與解讀，不是回測過的賣出規則，也不是投資建議。
 // 回測過的只有買進規則 A／B／P（見 research/winrate）。
 
+import '../web/sellsig.js';
+const SellSig = globalThis.SellSig;
+
 export const STATE_NAMES = ['多頭強', '多頭整理', '空頭反彈', '空頭'];
 
 // ---------- 小工具 ----------
@@ -243,7 +246,12 @@ export function diagnose({ q, bars, ix, taiex, inst, cred, peers, hold, plan, st
   if (H && hold.target && price >= hold.target) alerts.push(`到達目標價 ${fmt(hold.target)}`);
   if (H && hold.alert && q.low != null && q.high != null && live && q.low <= hold.alert && q.high >= hold.alert) alerts.push(`碰到提醒價 ${fmt(hold.alert)}`);
 
+  // 賣點（web/sellsig.js；回測有效的才變成建議，常見但沒用的只標示）
+  let sells = []; try { sells = SellSig.detect(C, B.map(r => r.o), B.map(r => r.v), n, L.sig[n] === 'sell'); } catch (e) {}
+  if (H && SellSig.good(sells).length) alerts.push(`出現賣點：${SellSig.good(sells).map(t => SellSig.TYPES[t].name).join('、')}`);
+
   return {
+    sells,
     code: q.code, name: q.name, symbol: q.symbol, exchange: q.exchange, sectorId: q.sectorId, sectorName: q.sectorName,
     price, prev, chg, live, asOf: live ? `${today} ${q.hm}` : B[n].d,
     ind, odds, chips, hold: H, levels, now: nowRead, light, lightName, score, factors, head, plan: plan_, alerts,
@@ -297,6 +305,18 @@ export function advise(cards, market, plan, cap = MENTOR_CAP) {
     const deep = I.hi250 && c.price < 0.6 * I.hi250;
     const weak = c.light === 'red' || (I.state === 3 && c.price < I.m60 && I.ixRet20 > I.ret20);
     const sellAt = belowM20 ? `反彈到 ${fmt(rnd(m20))}（20 日線）附近分批賣` : '已經在 20 日線之上，可以直接分批賣';
+    const gs = SellSig.good(c.sells || []);
+    if (gs.length) {
+      let sh = Math.floor(H.shares / 2); if (sh >= 1000) sh = Math.floor(sh / 1000) * 1000; if (sh < 1) sh = H.shares;
+      const T = SellSig.TYPES; const nm = gs.map(t => T[t].name).join('、'); const gain = c.price / H.cost - 1;
+      items.push({ kind: 'sellsig', level: gs.includes('top') || gs.includes('fade') ? 'red' : 'yellow', code: c.code, name: c.name, sh, price: c.price,
+        title: `${c.name} 出現賣點：${nm}`,
+        action: `今天賣一半（${lotsTxt(sh)}，約 ${fmt(Math.round(sh * c.price))} 元）${gain > 0 ? '，先鎖住獲利' : ''}；剩下的設防守價 ${fmt(rnd(Math.min(c.price * 0.92, I.m20)))}，跌破再賣。`,
+        why: gs.map(t => `${T[t].name}：${T[t].stat}`).join('。') + '。這是風險變高的訊號，不是一定會跌；所以建議先賣一半，而不是全部賣掉。',
+        history: '回測：常見的賣點（三線翻空、跌破 20 日線）之後的報酬和繼續抱差不多；只有這幾種「高檔爆量長黑、過熱後轉弱、過熱」之後大跌的機率明顯變高。',
+        ifWrong: '如果賣掉後繼續漲，你還有一半在手上；如果之後大跌，你已經先收回一半。' });
+      continue;
+    }
     if (w > cap + 0.02) {
       const sh = Math.floor((w - cap) * total / c.price);
       items.push({ kind: 'trim', level: w > 0.5 ? 'red' : 'yellow', code: c.code, name: c.name,

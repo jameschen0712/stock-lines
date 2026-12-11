@@ -209,6 +209,7 @@
     const card = code => (P.cards || []).find(c => c.code === code);
     const today = x => { const c = card(x.code); const px = c && c.price;
       if (x.kind === 'trim') { const sh = x.sh >= 1000 ? Math.floor(x.sh / 1000) * 1000 : x.sh; return px && x.price && px >= x.price * 0.995 ? `今天賣 ${fmt(sh, 0)} 股，比重降到 ${Math.round(A.cap * 100)}% 以下` : `今天先不動，漲到 ${fmt(x.price)} 再賣 ${fmt(sh, 0)} 股`; }
+      if (x.kind === 'sellsig') return `出現賣點，今天賣一半（${fmt(x.sh, 0)} 股）`;
       if (x.kind === 'switch') return '今天可以賣出，換到強勢股';
       if (x.kind === 'switch-wait') return '今天續抱，不殺低換股';
       return '今天不用動'; };

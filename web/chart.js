@@ -90,6 +90,14 @@
       const sg = RS[rows[i].d]; if (!sg || SW[rows[i].d]) continue; const x = X(i), sz = Math.max(4, Math.min(6, bw * 0.4)), y = Y(rows[i].l) + 12 + (L.sig[i] === 'buy' ? 6 : 0);
       g.beginPath(); g.moveTo(x, y); g.lineTo(x - sz, y + sz * 1.6); g.lineTo(x + sz, y + sz * 1.6); g.closePath(); g.strokeStyle = '#fb923c'; g.lineWidth = 1.5; g.stroke();
     }
+    // 賣點（回測有效的風險警示）：綠色倒三角＋「賣」，在 K 線上方
+    const SL = this.data.sells; if (SL) for (let i = a; i < b; i++) {
+      const t = SL[rows[i].d]; if (!t) continue; const x = X(i), sz = Math.max(7, Math.min(11, bw * 0.7)), y = Y(rows[i].h) - 10 - (L.sig[i] === 'sell' ? 6 : 0);
+      g.beginPath(); g.moveTo(x, y); g.lineTo(x - sz, y - sz * 1.6); g.lineTo(x + sz, y - sz * 1.6); g.closePath();
+      g.fillStyle = '#16a34a'; g.strokeStyle = '#fff'; g.lineWidth = 1.2; g.fill(); g.stroke();
+      g.fillStyle = '#fff'; g.font = `bold ${Math.round(sz * 0.85)}px system-ui`; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText('賣', x, y - sz * 1.05); g.textAlign = 'left'; g.textBaseline = 'alphabetic';
+    }
     // 上班族波段買點（13:00 尾盤買、抱 40 個交易日）：大紅實心三角形＋「波」
     for (let i = a; i < b; i++) {
       const sg = SW[rows[i].d]; if (!sg) continue; const x = X(i), sz = Math.max(8, Math.min(12, bw * 0.75)), y = Y(rows[i].l) + 12 + (L.sig[i] === 'buy' ? 6 : 0);

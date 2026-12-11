@@ -165,3 +165,4 @@ tr.dim{opacity:.5}
 .rvw .adv{margin-bottom:6px}
 .knav{display:inline-flex;gap:6px;align-items:center;margin-left:auto}.khint{margin:2px 0 6px}tr.kon td{background:#0b2a36}
 .tchip.on::before{content:'✓';font-weight:700;color:var(--text);margin-right:2px}.tchip:not(.on){opacity:.6}
+.tag.sgood{background:#15803d;color:#fff}.tag.sgray{background:#334155;color:#cbd5e1}.pc .sl{margin:4px 0}

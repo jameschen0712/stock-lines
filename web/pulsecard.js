@@ -13,6 +13,7 @@
       return `<article class="pc" style="border-left-color:${L[1]}">
         <div class="row1"><a class="nm" href="pulse.html#${esc(c.code)}">${esc(c.name)} <span class="cd">${esc(c.code)}</span></a><span class="tag" style="background:${L[1]};color:#fff">${L[0]}</span>
           <span class="px ${cls(c.chg)}">${fmt(c.price)}</span><span class="${cls(c.chg)}">${pct(c.chg, 2)}</span></div>
+        ${(c.sells || []).length && window.SellSig ? `<p class="sl">${c.sells.map(t => { const T = SellSig.TYPES[t]; return `<span class="tag ${T.good ? 'sgood' : 'sgray'}" title="${esc(T.stat)}">▼ ${esc(T.name)}</span>`; }).join(' ')}${SellSig.good(c.sells).length ? '' : '<span class="muted small"> 常見賣點，回測和繼續抱差不多，只當參考</span>'}</p>` : ''}
         <p class="hd">${esc(c.head)}</p>
         ${n ? `<p class="nw"><b>盤中：</b>${esc(n.text)}</p>` : ''}
         <div class="meta">${c.hold ? `<span>損益 <b class="${cls(H.pnl)}">${pct(H.pnlPct)}</b>（${fmt(H.pnl, 0)}）</span><span>占 ${p0(H.weight)}</span>` : ''}<span>${esc(c.ind.stateName)}</span>${ch && ch.read[0] ? `<span>${esc(ch.read[0].replace(/（.*?）/, ''))}</span>` : ''}</div>

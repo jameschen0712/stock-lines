@@ -36,12 +36,30 @@ export async function onRequestGet({ request, env, waitUntil }) {
       return json({ rows: accts.map(a => { const e = eq.find(x => x.account_id === a.id); const O = ords.filter(o => o.account_id === a.id); const sells = O.filter(o => o.side === 'sell');
         return { id: a.id, active: a.active, ended_at: a.ended_at, email: a.email, season: a.season, start_cash: +a.start_cash, started_at: a.started_at, total: e ? +e.total : +a.cash, asOf: e ? e.d : null, ret: (e ? +e.total : +a.cash) / +a.start_cash - 1, ixRet: a.start_ix && T.t00 ? T.t00.price / +a.start_ix - 1 : null, trades: O.length, closed: sells.length, wins: sells.filter(o => +o.pnl > 0).length, sys: O.filter(o => o.side === 'buy' && (o.signal === 'swing' || o.signal === 'short')).length }; }) });
     }
+    // ---- 歷史練習 ----
+    const isAdm = async () => (await D.get(`vt_admins?select=user_id&user_id=eq.${u.id}`).catch(() => [])).length > 0;
+    const RPCOLS = 'id,email,status,challenge_id,blind,from_d,to_d,n,cash0,total,ret,ix_ret,mdd,sys_ret,trades,sells,wins,by_sig,created_at,updated_at';
     if (url.searchParams.get('replays')) {
-      // 歷史練習成績：自己的；管理者加 all=1 看全部
-      const adm = await D.get(`vt_admins?select=user_id&user_id=eq.${u.id}`).catch(() => []);
-      const all = url.searchParams.get('replays') === 'all' && adm.length;
-      const rows = await D.get(`vt_replays?select=id,email,from_d,to_d,n,cash0,total,ret,ix_ret,mdd,sys_ret,trades,sells,wins,by_sig,created_at${url.searchParams.get('orders') ? ',orders' : ''}${all ? '' : `&user_id=eq.${u.id}`}&order=created_at.desc&limit=500`);
-      return json({ rows, admin: adm.length > 0 });
+      const admin = await isAdm(); const all = url.searchParams.get('replays') === 'all' && admin;
+      const rows = await D.get(`vt_replays?select=${RPCOLS}${all ? '' : `&user_id=eq.${u.id}`}&order=updated_at.desc&limit=500`);
+      return json({ rows, admin });
+    }
+    if (url.searchParams.get('replay')) { // 單筆（含每筆交易）：自己的或管理者
+      const r = (await D.get(`vt_replays?select=${RPCOLS},user_id,orders,review&id=eq.${+url.searchParams.get('replay')}`))[0];
+      if (!r || (r.user_id !== u.id && !(await isAdm()))) return json({ error: '找不到' }, 404);
+      return json({ row: r });
+    }
+    if (url.searchParams.get('playing')) { // 進行中的練習（換裝置接著練）
+      const r = (await D.get(`vt_replays?select=id,state,updated_at&user_id=eq.${u.id}&status=eq.playing&order=updated_at.desc&limit=1`))[0];
+      return json({ row: r || null });
+    }
+    if (url.searchParams.get('challenges')) {
+      const admin = await isAdm();
+      const ch = await D.get(`vt_challenges?select=*${admin ? '' : '&active=eq.true'}&order=created_at.desc&limit=100`);
+      const ids = ch.map(c => c.id); const done = ids.length ? await D.get(`vt_replays?select=id,user_id,email,challenge_id,ret,total,status&challenge_id=in.(${ids.join(',')})&status=eq.done`) : [];
+      const out = ch.map(c => { const R = done.filter(r => r.challenge_id === c.id).sort((x, y) => +y.ret - +x.ret); const k = R.findIndex(r => r.user_id === u.id);
+        return { ...c, players: R.length, myRank: k >= 0 ? k + 1 : null, myRet: k >= 0 ? +R[k].ret : null, board: admin ? R.map(r => ({ id: r.id, email: r.email, ret: +r.ret, total: +r.total })) : undefined }; });
+      return json({ rows: out, admin });
     }
     // 速度：能平行的都平行；病歷卡（最慢）另外用 ?pulse=1 載入，頁面先出來
     const PLANSEL = 'd,market:data->market,buys:data->buys,watch:data->watch,rules:data->rules,strong:data->strong,swing:data->swing';
@@ -105,15 +123,29 @@ export async function onRequestPost({ request, env }) {
       if (held.length) await D.insert('vt_positions', held.map(h => ({ account_id: a.id, user_id: u.id, code: h.code, name: (T[h.code] && T[h.code].name) || h.name, shares: h.shares, cost: Math.round(h.cost), first_buy: h.first_buy, signal: 'real' })));
       return json({ ok: true, account: a, imported: held.length });
     }
+    const isAdm = async () => (await D.get(`vt_admins?select=user_id&user_id=eq.${u.id}`).catch(() => [])).length > 0;
+    const num = v => Number.isFinite(+v) ? +v : null;
+    if (b.action === 'replay_progress') { // 進行中：存進度
+      const st = b.state || {}; const meta = { status: 'playing', blind: !!st.blind, challenge_id: st.challenge || null, from_d: st.days ? st.days[0] : null, to_d: st.days ? st.days[st.i] : null, n: st.days ? st.days.length : null, cash0: num(st.cash0), trades: st.orders ? st.orders.length : 0, state: st, updated_at: new Date().toISOString() };
+      if (b.id) { await D.patch(`vt_replays?id=eq.${+b.id}&user_id=eq.${u.id}`, meta); return json({ ok: true, id: +b.id }); }
+      const [row] = await D.insert('vt_replays', [{ user_id: u.id, email: u.email, ...meta }]); return json({ ok: true, id: row.id });
+    }
+    if (b.action === 'replay_abandon') { if (b.id) await D.del(`vt_replays?id=eq.${+b.id}&user_id=eq.${u.id}&status=eq.playing`); return json({ ok: true }); }
     if (b.action === 'replay_save') {
-      const r = b.result || {}; const num = v => Number.isFinite(+v) ? +v : null;
-      const [row] = await D.insert('vt_replays', [{ user_id: u.id, email: u.email, from_d: r.from, to_d: r.to, n: num(r.n), cash0: num(r.cash0), total: num(r.total), ret: num(r.ret), ix_ret: num(r.ixRet), mdd: num(r.mdd), sys_ret: num(r.sysRet), trades: num(r.trades), sells: num(r.sells), wins: num(r.wins), by_sig: r.bySig || null, orders: Array.isArray(r.orders) ? r.orders.slice(0, 2000) : null }]);
-      return json({ ok: true, id: row && row.id });
+      const r = b.result || {};
+      const rec = { status: 'done', blind: !!r.blind, challenge_id: r.challenge || null, from_d: r.from, to_d: r.to, n: num(r.n), cash0: num(r.cash0), total: num(r.total), ret: num(r.ret), ix_ret: num(r.ixRet), mdd: num(r.mdd), sys_ret: num(r.sysRet), trades: num(r.trades), sells: num(r.sells), wins: num(r.wins), by_sig: r.bySig || null, orders: Array.isArray(r.orders) ? r.orders.slice(0, 2000) : null, review: r.review || null, state: null, updated_at: new Date().toISOString() };
+      if (b.id) { await D.patch(`vt_replays?id=eq.${+b.id}&user_id=eq.${u.id}`, rec); return json({ ok: true, id: +b.id }); }
+      const [row] = await D.insert('vt_replays', [{ user_id: u.id, email: u.email, ...rec }]); return json({ ok: true, id: row && row.id });
     }
-    if (b.action === 'replay_delete') {
-      const adm = await D.get(`vt_admins?select=user_id&user_id=eq.${u.id}`); if (!adm.length) return json({ error: '只有管理者可以刪除' }, 403);
-      await D.del(`vt_replays?id=eq.${+b.id}`); return json({ ok: true });
+    if (b.action === 'replay_delete') { if (!await isAdm()) return json({ error: '只有管理者可以刪除' }, 403); await D.del(`vt_replays?id=eq.${+b.id}`); return json({ ok: true }); }
+    if (b.action === 'challenge_create') {
+      if (!await isAdm()) return json({ error: '只有管理者可以出題' }, 403);
+      const c = { title: String(b.title || '').slice(0, 60) || '練習挑戰', from_d: b.from_d, n: Math.max(5, Math.min(250, +b.n || 20)), cash0: Math.max(10000, +b.cash0 || 100000), blind: !!b.blind, created_by: u.id };
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(c.from_d || '')) return json({ error: '開始日期不對' }, 400);
+      const [row] = await D.insert('vt_challenges', [c]); return json({ ok: true, row });
     }
+    if (b.action === 'challenge_close') { if (!await isAdm()) return json({ error: '只有管理者可以' }, 403); await D.patch(`vt_challenges?id=eq.${+b.id}`, { active: !!b.active }); return json({ ok: true }); }
+    if (b.action === 'challenge_delete') { if (!await isAdm()) return json({ error: '只有管理者可以' }, 403); await D.del(`vt_challenges?id=eq.${+b.id}`); return json({ ok: true }); }
     if (b.action === 'delete_season') {
       // 只有管理者可以刪：打錯的期別整期刪掉（交易、持股、資產紀錄一起刪），不列入統計
       const adm = await D.get(`vt_admins?select=user_id&user_id=eq.${u.id}`); if (!adm.length) return json({ error: '只有管理者可以刪除' }, 403);

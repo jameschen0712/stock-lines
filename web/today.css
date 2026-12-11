@@ -158,3 +158,8 @@ tr.dim{opacity:.5}
 .rpchart canvas{width:100%;height:440px;display:block}.kinfo{line-height:1.8;margin-bottom:4px}.kinfo .kname{font-size:16px;color:var(--text)}.kbtn{margin-left:6px}
 .rpctl{display:flex;flex-wrap:wrap;gap:12px;margin:6px 0;color:var(--muted)}.rpsys{background:#0b2230;border:1px solid #155e75;border-radius:10px;padding:8px 12px}
 @media (max-width:700px){.rpchart canvas{height:360px}}
+.rpblind{display:flex;gap:6px;align-items:flex-start;color:var(--muted);line-height:1.6}.rpblind b{color:var(--text)}
+.chs{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:10px}.chc{display:flex;flex-direction:column;gap:6px;background:#1c1a0b;border:1px solid #a16207;border-radius:12px;padding:12px}.chc button{align-self:flex-start;background:#ca8a04;color:#111}
+.chform{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px}.chform input#cTitle{flex:1 1 260px;padding:8px}
+.qst{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:8px 0}.qst input{width:110px;padding:7px}
+.rvw .adv{margin-bottom:6px}

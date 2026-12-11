@@ -123,7 +123,7 @@
     // ---- 日期軸 ----
     g.fillStyle = C.axis; g.textAlign = 'center';
     let lastM = null;
-    for (let i = a; i < b; i++) { const m = rows[i].d.slice(0, 7); if (m !== lastM) { if (lastM) { const x = X(i) - bw / 2; g.fillText(+m.slice(5) === 1 ? m.slice(0, 4) : String(+m.slice(5)) + '月', x, lay.axisY + 15); g.fillStyle = C.grid; g.fillRect(x, lay.P.main[0], 1, lay.axisY - lay.P.main[0]); g.fillStyle = C.axis; } lastM = m; } }
+    if (!this.data.blind) for (let i = a; i < b; i++) { const m = rows[i].d.slice(0, 7); if (m !== lastM) { if (lastM) { const x = X(i) - bw / 2; g.fillText(+m.slice(5) === 1 ? m.slice(0, 4) : String(+m.slice(5)) + '月', x, lay.axisY + 15); g.fillStyle = C.grid; g.fillRect(x, lay.P.main[0], 1, lay.axisY - lay.P.main[0]); g.fillStyle = C.axis; } lastM = m; } }
 
     // ---- 十字線 ----
     if (this.pick != null && this.pick >= a && this.pick < b) {

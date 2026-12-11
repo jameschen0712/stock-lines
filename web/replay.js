@@ -37,8 +37,16 @@
   }
   const barAt = (code, D) => { const P = PX[code]; if (!P) return null; let b = null, p = null; for (const r of P.rows) { if (r.d > D) break; p = b; b = r; } return b ? { ...b, prev: p ? p.c : null, rows: P.rows.filter(r => r.d <= D) } : null; };
 
+  // ---------- 伺服器 ----------
+  async function tok() { const { data } = await sb.auth.getSession(); return data.session ? data.session.access_token : ''; }
+  async function apiGet(qs) { const r = await fetch('/api/paper' + qs, { headers: { Authorization: 'Bearer ' + await tok() } }); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || r.status); return j; }
+  async function apiPost(body) { const r = await fetch('/api/paper', { method: 'POST', headers: { Authorization: 'Bearer ' + await tok(), 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || r.status); return j; }
+  let SYNC = null;
+  function sync() { clearTimeout(SYNC); SYNC = setTimeout(async () => { if (!R || R.done) return; try { const j = await apiPost({ action: 'replay_progress', id: R.srvId || null, state: R }); if (j.id && R.srvId !== j.id) { R.srvId = j.id; LS.set('rp:cur', R); } } catch (e) {} }, 2500); }
+
   // ---------- 狀態 ----------
-  const save = () => LS.set('rp:cur', R);
+  const save = () => { LS.set('rp:cur', R); if (R && !R.done) sync(); };
+  const dl = d => { if (!R || !R.blind || R.done) return d; const k = R.days.indexOf(d); return k >= 0 ? `第 ${k + 1} 天` : '開始前'; }; // 盲測：不顯示日期
   const D = () => R.days[R.i];
   function valueAt() { let v = 0; for (const [c, p] of Object.entries(R.pos)) { const b = barAt(c, D()); v += (b ? b.c : p.cost / p.sh) * p.sh; } return v; }
   const ixAt = d => { const M = dayData(d); return M && M.m[d] ? M.m[d][0] : null; };
@@ -47,24 +55,26 @@
     try { IDX = await getJ('data/replay/index.json'); NAMES = await getJ('data/replay/names.json'); } catch (e) { $('#rp').innerHTML = `<p class="err block">練習資料讀取失敗：${esc(e.message)}</p>`; return; }
     $('#rpHelp').onclick = () => tour(R && !R.done ? DAY_TOUR : INTRO_TOUR);
     R = LS.get('rp:cur', null);
-    if (R && !R.done) { await month(D().slice(0, 7)); await loadPx(Object.keys(R.pos), D()); renderDay(); }
+    if (!R || R.done) { try { const j = await apiGet('?playing=1'); if (j.row && j.row.state && j.row.state.days) { R = { ...j.row.state, srvId: j.row.id }; LS.set('rp:cur', R); } } catch (e) {} } // 換裝置接著練
+    if (R && !R.done) { await month(D().slice(0, 7)); await loadPx([...new Set([...Object.keys(R.pos), ...(R.watch || [])])], D()); renderDay(); }
     else { renderSetup(); if (!LS.get('rp:introSeen', false)) { LS.set('rp:introSeen', true); tour(INTRO_TOUR); } }
   }
 
   // ---------- 開始畫面 ----------
   function renderSetup() {
     $('#rpInfo').textContent = '';
-    const H = LS.get('rp:hist', []); loadServerHist();
+    const H = LS.get('rp:hist', []); loadServerHist(); loadChallenges();
     const months = IDX.months;
     $('#rp').innerHTML = `<section class="block rpsetup"><h2>開始一段歷史練習</h2>
       <p>系統會帶你回到過去某一天。你每天看到的<b>買點、建議和 K 線都只到「那一天」為止</b>，就像真的在那天操作一樣。決定好了按「下一天」，一天一天過，到期後結算賺賠。</p>
       <div class="rpopt"><h3>1. 練習多久？</h3><div class="seg3" id="oLen">${[[20, '1 個月', '約 20 個交易日，適合第一次'], [60, '3 個月', '約 60 個交易日'], [120, '6 個月', '約 120 個交易日，可以練完整的波段']].map(([n, t, d], k) => `<button data-len="${n}" class="${k === 0 ? 'on' : ''}"><b>${t}</b><span>${d}</span></button>`).join('')}</div></div>
       <div class="rpopt"><h3>2. 從什麼時候開始？</h3><div class="seg3" id="oWhen"><button data-when="rand" class="on"><b>隨機（推薦）</b><span>不知道之後的行情，最像真的</span></button><button data-when="pick"><b>自己選月份</b><span>想練某段行情（例如大跌）</span></button></div>
         <select id="oMonth" class="sel hidden">${months.map(m => `<option value="${m}">${m.replace('-', ' 年 ')} 月</option>`).join('')}</select></div>
+      <div class="rpopt"><label class="rpblind"><input type="checkbox" id="oBlind"> <b>盲測模式</b>：隱藏日期（K 線也不顯示月份），避免想起當時的行情，結算時才揭曉</label></div>
       <div class="rpopt"><h3>3. 起始資金</h3><div class="seg3" id="oCap">${[[100000, '10 萬'], [500000, '50 萬'], [1000000, '100 萬']].map(([v, t], k) => `<button data-cap="${v}" class="${k === 0 ? 'on' : ''}"><b>${t}</b></button>`).join('')}</div></div>
       <button id="go" class="rpgo">開始練習 ▶</button> <button id="tut" class="ghost">先看新手教學</button>
       <p class="muted small">可以練習的期間：${esc(IDX.first)} ～ ${esc(IDX.last)}。</p></section>
-      <div id="srvHist"></div>
+      <div id="chBox"></div><div id="srvHist"></div>
       ${H.length ? `<section class="block" id="localHist"><h2>我的練習紀錄</h2><div class="scroll"><table class="tbl"><tr><th>結算日</th><th>期間</th><th>天數</th><th>起始資金</th><th>結束資金</th><th>報酬</th><th>同期大盤</th><th>交易</th></tr>${H.slice().reverse().map(h => `<tr><td>${esc(h.at.slice(0, 10))}</td><td>${esc(h.from)} ～ ${esc(h.to)}</td><td>${h.n}</td><td>${fmt(h.cash0, 0)}</td><td>${fmt(h.total, 0)}</td><td class="${cls(h.ret)}">${pct(h.ret, 2)}</td><td class="${cls(h.ixRet)}">${pct(h.ixRet, 2)}</td><td>${h.trades}</td></tr>`).join('')}</table></div></section>` : ''}`;
     const pickOne = (box, attr) => $(box).onclick = e => { const b = e.target.closest(`[data-${attr}]`); if (!b) return; $(box).querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); if (attr === 'when') $('#oMonth').classList.toggle('hidden', b.dataset.when !== 'pick'); };
     pickOne('#oLen', 'len'); pickOne('#oWhen', 'when'); pickOne('#oCap', 'cap');
@@ -77,24 +87,64 @@
         if (when === 'pick') { s = days.findIndex(d => d.startsWith($('#oMonth').value)); } else { s = Math.floor(Math.random() * Math.max(1, days.length - n)); }
         s = Math.max(0, Math.min(s, days.length - n)); const span = days.slice(s, s + n);
         if (!await ask('開始練習？', `<p>期間：<b>${span.length}</b> 個交易日${when === 'pick' ? `（${esc(span[0])} 開始）` : '（隨機，開始後才知道日期）'}。</p><p>起始資金：<b>${fmt(cap, 0)}</b> 元（虛擬）。</p>${LS.get('rp:cur', null) && !LS.get('rp:cur').done ? '<p class="err">你有一段還沒練完的練習，開始新的會把它放棄。</p>' : ''}`, '開始')) { $('#go').disabled = false; $('#go').textContent = '開始練習 ▶'; return; }
-        R = { id: Date.now(), days: span, i: 0, cash0: cap, cash: cap, pos: {}, orders: [], eq: [], tasks: LS.get('rp:tasksDone', false) ? null : { chart: 0, buy: 0, next: 0, sell: 0 }, done: false };
-        await month(span[0].slice(0, 7)); R.eq.push({ d: span[0], total: cap, ix: ixAt(span[0]) }); save(); renderDay();
-        if (!LS.get('rp:dayTourSeen', false)) { LS.set('rp:dayTourSeen', true); setTimeout(() => tour(DAY_TOUR), 300); }
+        await begin(span, cap, $('#oBlind').checked, null);
       } catch (e) { alert('開始失敗：' + e.message); $('#go').disabled = false; $('#go').textContent = '開始練習 ▶'; }
     };
   }
 
-  async function apiGet(qs) { const { data } = await sb.auth.getSession(); const r = await fetch('/api/paper' + qs, { headers: { Authorization: 'Bearer ' + (data.session ? data.session.access_token : '') } }); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || r.status); return j; }
   async function loadServerHist() {
     try {
       const me = await apiGet('?replays=1'); const box = $('#srvHist'); if (!box) return;
-      const row = (h, who) => `<tr><td>${who ? esc(h.email) + '</td><td>' : ''}${esc(String(h.created_at).slice(0, 10))}</td><td>${esc(h.from_d)} ～ ${esc(h.to_d)}</td><td>${h.n}</td><td>${fmt(+h.cash0, 0)}</td><td>${fmt(+h.total, 0)}</td><td class="${cls(+h.ret)}">${pct(+h.ret, 2)}</td><td class="${cls(+h.ix_ret)}">${pct(+h.ix_ret, 2)}</td><td class="${cls(+h.sys_ret)}">${h.sys_ret == null ? '—' : pct(+h.sys_ret, 2)}</td><td>${h.trades}</td><td>${h.sells ? `${h.wins}/${h.sells}` : '—'}</td>${who ? `<td><button class="ghost small dangerlink" data-delrp="${h.id}">刪除</button></td>` : ''}</tr>`;
-      const head = who => `<tr>${who ? '<th>學員</th>' : ''}<th>結算日</th><th>期間</th><th>天數</th><th>起始</th><th>結束</th><th>報酬</th><th>同期大盤</th><th>照系統做</th><th>交易</th><th>賣出賺錢</th>${who ? '<th></th>' : ''}</tr>`;
+      const row = (h, who) => `<tr><td>${who ? esc(h.email) + '</td><td>' : ''}${esc(String(h.created_at).slice(0, 10))}</td><td>${esc(h.from_d)} ～ ${esc(h.to_d)}</td><td>${h.n}</td><td>${fmt(+h.cash0, 0)}</td><td>${fmt(+h.total, 0)}</td><td class="${cls(+h.ret)}">${pct(+h.ret, 2)}</td><td class="${cls(+h.ix_ret)}">${pct(+h.ix_ret, 2)}</td><td class="${cls(+h.sys_ret)}">${h.sys_ret == null ? '—' : pct(+h.sys_ret, 2)}</td><td>${h.trades}</td><td>${h.sells ? `${h.wins}/${h.sells}` : '—'}</td><td><button class="ghost small" data-viewrp="${h.id}">看交易</button>${who ? ` <button class="ghost small dangerlink" data-delrp="${h.id}">刪除</button>` : ''}</td></tr>`;
+      const head = who => `<tr>${who ? '<th>學員</th>' : ''}<th>結算日</th><th>期間</th><th>天數</th><th>起始</th><th>結束</th><th>報酬</th><th>同期大盤</th><th>照系統做</th><th>交易</th><th>賣出賺錢</th><th></th></tr>`;
+      me.rows = me.rows.filter(h => h.status !== 'playing');
       let html = me.rows.length ? `<section class="block"><h2>我的練習紀錄</h2><div class="scroll"><table class="tbl">${head(false)}${me.rows.map(h => row(h, false)).join('')}</table></div></section>` : '';
-      if (me.admin) { const all = await apiGet('?replays=all'); html += `<section class="block"><h2>學員練習成績（只有管理者看得到）</h2>${all.rows.length ? `<div class="scroll"><table class="tbl">${head(true)}${all.rows.map(h => row(h, true)).join('')}</table></div><p class="muted small">打錯或測試的紀錄可以刪除。</p>` : '<p class="muted">還沒有人完成練習。</p>'}</section>`; }
+      if (me.admin) { const all = await apiGet('?replays=all'); const playing = all.rows.filter(h => h.status === 'playing'); all.rows = all.rows.filter(h => h.status !== 'playing');
+        if (playing.length) html += `<section class="block"><h2>學員練習中（只有管理者看得到）</h2><ul class="small">${playing.map(h => `<li>${esc(h.email)}：${esc(h.from_d)} 起共 ${h.n} 天，進行到 ${esc(h.to_d || '')}，已交易 ${h.trades} 筆（${esc(String(h.updated_at).slice(5, 16).replace('T', ' '))} 更新） <a href="#" data-viewrp="${h.id}">看交易</a></li>`).join('')}</ul></section>`; html += `<section class="block"><h2>學員練習成績（只有管理者看得到）</h2>${all.rows.length ? `<div class="scroll"><table class="tbl">${head(true)}${all.rows.map(h => row(h, true)).join('')}</table></div><p class="muted small">打錯或測試的紀錄可以刪除。</p>` : '<p class="muted">還沒有人完成練習。</p>'}</section>`; }
       box.innerHTML = html; if (me.rows.length) { const l = $('#localHist'); if (l) l.remove(); }
-      box.querySelectorAll('[data-delrp]').forEach(b => b.onclick = async () => { if (!await ask('刪除這筆練習紀錄？', '<p>刪除後無法復原，也不列入統計。</p>', '永久刪除', true)) return; try { const { data } = await sb.auth.getSession(); await fetch('/api/paper', { method: 'POST', headers: { Authorization: 'Bearer ' + data.session.access_token, 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'replay_delete', id: +b.dataset.delrp }) }); loadServerHist(); } catch (e) { alert(e.message); } });
+      box.querySelectorAll('[data-viewrp]').forEach(b => b.onclick = e => { e.preventDefault(); viewReplay(+b.dataset.viewrp); });
+      box.querySelectorAll('[data-delrp]').forEach(b => b.onclick = async () => { if (!await ask('刪除這筆練習紀錄？', '<p>刪除後無法復原，也不列入統計。</p>', '永久刪除', true)) return; try { await apiPost({ action: 'replay_delete', id: +b.dataset.delrp }); loadServerHist(); } catch (e) { alert(e.message); } });
     } catch (e) { /* 還沒建好資料表時，就只顯示這台裝置的紀錄 */ }
+  }
+
+  async function begin(span, cap, blind, challenge) {
+    const old = LS.get('rp:cur', null); if (old && !old.done && old.srvId) apiPost({ action: 'replay_abandon', id: old.srvId }).catch(() => {});
+    R = { id: Date.now(), days: span, i: 0, cash0: cap, cash: cap, pos: {}, orders: [], eq: [], watch: [], blind: !!blind, challenge: challenge || null, tasks: LS.get('rp:tasksDone', false) ? null : { chart: 0, buy: 0, next: 0, sell: 0 }, done: false };
+    await month(span[0].slice(0, 7)); R.eq.push({ d: span[0], total: cap, ix: ixAt(span[0]) }); save(); renderDay(); window.scrollTo({ top: 0 });
+    if (!LS.get('rp:dayTourSeen', false)) { LS.set('rp:dayTourSeen', true); setTimeout(() => tour(DAY_TOUR), 300); }
+  }
+
+  // ---------- 老師出題 ----------
+  async function loadChallenges() {
+    let j; try { j = await apiGet('?challenges=1'); } catch (e) { return; } const box = $('#chBox'); if (!box) return;
+    const act = j.rows.filter(c => c.active);
+    let html = act.length ? `<section class="block rpch"><h2>🏆 老師出的挑戰題</h2><div class="chs">${act.map(c => `<div class="chc"><b>${esc(c.title)}</b><span class="muted small">${c.n} 個交易日｜起始 ${fmt(+c.cash0, 0)}${c.blind ? '｜盲測' : ''}｜已有 ${c.players} 人完成</span>${c.myRank ? `<span class="small">你的成績 <b class="${cls(c.myRet)}">${pct(c.myRet, 2)}</b>，排第 <b>${c.myRank}</b> / ${c.players}</span>` : ''}<button class="small" data-ch="${c.id}">${c.myRank ? '再挑戰一次' : '開始挑戰'}</button></div>`).join('')}</div><p class="muted small">大家練同一段行情，結算後看自己排第幾。</p></section>` : '';
+    if (j.admin) {
+      const days = await allDays().catch(() => []);
+      html += `<section class="block"><h2>出題（只有管理者看得到）</h2><div class="chform"><input id="cTitle" placeholder="題目名稱，例如：2025 年 4 月大跌怎麼辦" maxlength="60">
+        <label>開始日 <select id="cFrom" class="sel">${days.filter((d, k) => k % 5 === 0).map(d => `<option>${d}</option>`).join('')}</select></label>
+        <label>天數 <select id="cN" class="sel"><option value="20">20（1 個月）</option><option value="60">60（3 個月）</option><option value="120">120（6 個月）</option></select></label>
+        <label>資金 <select id="cCap" class="sel"><option value="100000">10 萬</option><option value="500000">50 萬</option><option value="1000000">100 萬</option></select></label>
+        <label><input type="checkbox" id="cBlind" checked> 盲測</label><button id="cGo" class="small">出題</button></div>
+        ${j.rows.length ? `<div class="scroll"><table class="tbl"><tr><th>題目</th><th>期間</th><th>完成人數</th><th>排名</th><th></th></tr>${j.rows.map(c => `<tr class="${c.active ? '' : 'dim'}"><td>${esc(c.title)}${c.blind ? ' <span class="muted small">盲測</span>' : ''}</td><td>${esc(c.from_d)} 起 ${c.n} 天</td><td>${c.players}</td><td class="small">${(c.board || []).slice(0, 10).map((r, k) => `${k + 1}. ${esc(r.email.split('@')[0])} <b class="${cls(r.ret)}">${pct(r.ret, 1)}</b> <a href="#" data-view="${r.id}">看</a>`).join('<br>') || '—'}</td><td><button class="ghost small" data-chact="${c.id}" data-on="${c.active ? 0 : 1}">${c.active ? '收起' : '重新開放'}</button> <button class="ghost small dangerlink" data-chdel="${c.id}">刪除</button></td></tr>`).join('')}</table></div>` : ''}</section>`;
+    }
+    box.innerHTML = html;
+    box.querySelectorAll('[data-ch]').forEach(b => b.onclick = async () => { const c = j.rows.find(x => x.id === +b.dataset.ch); const days = await allDays(); const s0 = days.findIndex(d => d >= c.from_d); const span = days.slice(s0, s0 + c.n);
+      if (!await ask(`開始挑戰「${c.title}」？`, `<p>${span.length} 個交易日，起始資金 ${fmt(+c.cash0, 0)} 元${c.blind ? '，盲測（隱藏日期）' : ''}。</p>${LS.get('rp:cur', null) && !LS.get('rp:cur').done ? '<p class="err">你有一段還沒練完的練習，開始挑戰會把它放棄。</p>' : ''}`, '開始挑戰')) return; await begin(span, +c.cash0, c.blind, c.id); });
+    const go = $('#cGo'); if (go) go.onclick = async () => { const body = { action: 'challenge_create', title: $('#cTitle').value.trim(), from_d: $('#cFrom').value, n: +$('#cN').value, cash0: +$('#cCap').value, blind: $('#cBlind').checked };
+      if (!await ask('出這一題？', `<p><b>${esc(body.title || '練習挑戰')}</b><br>${esc(body.from_d)} 開始，${body.n} 個交易日，資金 ${fmt(body.cash0, 0)}${body.blind ? '，盲測' : ''}。</p><p>所有學員都會看到這題。</p>`, '出題')) return; try { await apiPost(body); loadChallenges(); } catch (e) { alert(e.message); } };
+    box.querySelectorAll('[data-chact]').forEach(b => b.onclick = async () => { if (!await ask(b.dataset.on === '1' ? '重新開放這題？' : '收起這題？', '<p>收起後學員看不到這題，已完成的成績會保留。</p>', '確定')) return; await apiPost({ action: 'challenge_close', id: +b.dataset.chact, active: b.dataset.on === '1' }).catch(e => alert(e.message)); loadChallenges(); });
+    box.querySelectorAll('[data-chdel]').forEach(b => b.onclick = async () => { if (!await ask('刪除這題？', '<p>題目會刪除，學員的成績會保留但不再屬於這題。</p>', '刪除', true)) return; await apiPost({ action: 'challenge_delete', id: +b.dataset.chdel }).catch(e => alert(e.message)); loadChallenges(); });
+    box.querySelectorAll('[data-view]').forEach(a => a.onclick = e => { e.preventDefault(); viewReplay(+a.dataset.view); });
+  }
+
+  // 管理者／自己：看某一次練習的每筆交易
+  async function viewReplay(id) {
+    let r; try { r = (await apiGet('?replay=' + id)).row; } catch (e) { alert(e.message); return; }
+    const O = r.orders || []; const rv = r.review || [];
+    await ask(`${r.email}｜${r.from_d} ～ ${r.to_d}`, `<p>報酬 <b class="${cls(+r.ret)}">${pct(+r.ret, 2)}</b>，同期大盤 ${pct(+r.ix_ret, 2)}${r.sys_ret != null ? `，照系統波段 ${pct(+r.sys_ret, 2)}` : ''}${r.status === 'playing' ? '（還在練習中）' : ''}</p>
+      ${rv.length ? `<h4>老師講評</h4><ul class="small">${rv.map(x => `<li><b>${esc(x.t)}</b> ${esc(x.why)}</li>`).join('')}</ul>` : ''}
+      <h4>每筆交易（${O.length}）</h4>${O.length ? `<div class="scroll" style="max-height:50vh"><table class="tbl small"><tr><th>日期</th><th>股票</th><th>買賣</th><th>股數</th><th>價格</th><th>損益</th><th>理由</th></tr>${O.map(o => `<tr><td>${esc(o.d)}</td><td>${esc(o.name)}</td><td>${o.side === 'buy' ? '買' : '賣'}${o.side === 'buy' ? ` <span class="muted">${SIGN[o.sig] || ''}</span>` : ''}</td><td>${fmt(o.sh, 0)}</td><td>${fmt(o.px)}</td><td class="${cls(o.pnl)}">${o.pnl != null ? fmt(o.pnl, 0) : ''}</td><td class="muted">${esc(o.note || '')}</td></tr>`).join('')}</table></div>` : '<p class="muted">沒有交易。</p>'}`, '知道了');
   }
 
   // ---------- 每一天 ----------
@@ -104,6 +154,8 @@
     for (const [c, p] of Object.entries(R.pos)) {
       const b = barAt(c, d); if (!b) continue; const v = b.c * p.sh, w = v / total; const held = R.i - p.i0;
       const C = b.rows.map(r => r.c); const ma20 = C.length >= 20 ? C.slice(-20).reduce((a, x) => a + x, 0) / 20 : null; const r20 = C.length >= 21 ? b.c / C[C.length - 21] - 1 : null;
+      if (p.stop && b.c <= p.stop) { out.push({ lv: 'red', code: c, t: `${p.name}：收盤 ${fmt(b.c)} 跌破你設的停損 ${fmt(p.stop)}，今天照紀律賣出`, sell: p.sh, why: '停損是買進前就決定好的「錯了就認」。跌破了還不賣，常常越套越深；照紀律賣，留下現金找下一個機會。' }); continue; }
+      if (p.tp && b.c >= p.tp) { out.push({ lv: 'green', code: c, t: `${p.name}：收盤 ${fmt(b.c)} 到了你設的停利 ${fmt(p.tp)}，今天可以賣出`, sell: p.sh, why: '到了自己設的目標就獲利了結，避免賺錢變賠錢。也可以先賣一半、剩下的把停損往上移。' }); continue; }
       if (p.sig === 'w' && held >= 40) { out.push({ lv: 'red', code: c, t: `${p.name}：波段已抱滿 40 天，今天照規則賣出`, sell: p.sh, why: '波段買點的規則是買進後抱 40 個交易日就賣，不管賺賠。回測的 85% 勝率就是照這個規則算出來的。' }); continue; }
       if (w > 0.32) { let sh = Math.floor((w - 0.3) * total / b.c); if (sh >= 1000) sh = Math.floor(sh / 1000) * 1000; if (sh > 0) out.push({ lv: w > 0.5 ? 'red' : 'yellow', code: c, t: `${p.name}：占 ${Math.round(w * 100)}%，今天賣 ${fmt(sh, 0)} 股降到 30% 以下`, sell: sh, why: '一檔占太多，它出事整體資產就跟著大傷。單檔不超過 30%，任何一檔腰斬，總資產最多少 15%。' }); continue; }
       if (ma20 && b.c < ma20 && r20 != null && r20 < -0.08) {
@@ -128,7 +180,7 @@
     const todayOrders = R.orders.filter(o => o.i === R.i);
     $('#rp').innerHTML = `
       <section class="block rptop" id="tTop">
-        <div class="rpday"><span class="muted small">今天</span><b>${esc(d)}</b><span class="muted small">第 ${R.i + 1} 天，共 ${R.days.length} 天</span></div>
+        <div class="rpday"><span class="muted small">今天${R.blind ? '（盲測）' : ''}</span><b>${esc(R.blind ? `第 ${R.i + 1} 天` : d)}</b><span class="muted small">第 ${R.i + 1} 天，共 ${R.days.length} 天</span></div>
         <div><span class="muted small">加權指數</span><b>${fmt(m[0], 0)}</b><span class="small ${cls(ixPrev ? m[0] - ixPrev : 0)}">${ixPrev ? pct(m[0] / ixPrev - 1, 2) : ''} ${bull ? '季線上（多頭）' : '季線下（空頭）'}</span></div>
         <div><span class="muted small">總資產</span><b>${fmt(total, 0)}</b><span class="small">現金 ${fmt(R.cash, 0)}</span></div>
         <div><span class="muted small">報酬</span><b class="${cls(ret)}">${pct(ret, 2)}</b><span class="small">同期大盤 ${pct(ixRet, 2)}</span></div>
@@ -136,27 +188,29 @@
       </section>
       ${R.tasks ? taskHtml() : ''}
       <section class="block vttoday" id="tAdv"><h2>今天建議的操作</h2>${adv.map(x => `<div class="adv a-${x.lv}"><div class="at">${x.lv === 'red' ? '🔴' : x.lv === 'yellow' ? '🟡' : '🟢'} <b>${esc(x.t)}</b>${x.sell ? ` <button class="small" data-sell="${esc(x.code)}" data-sh="${x.sell}">賣出</button>` : ''}</div><details><summary>為什麼？</summary><p>${esc(x.why)}</p></details></div>`).join('')}</section>
-      <section class="block rpchart" id="tChart"><h2>個股走勢 <span class="muted small">只畫到 ${esc(d)}，看不到未來</span></h2>
+      <section class="block rpchart" id="tChart"><h2>個股走勢 <span class="muted small">只畫到 ${esc(dl(d))}，看不到未來</span></h2>
         <div class="rpsearch"><input id="kq" placeholder="輸入代號看走勢，例如 2330" autocomplete="off" value="${esc(OPEN || '')}"><button id="kgo" class="ghost small">看走勢</button></div>
         <div id="kinfo" class="kinfo muted small">${OPEN ? '讀取中…' : '點下面任何一檔的名稱或「走勢」，就會在這裡畫出它到今天為止的 K 線、三條線和買點標記。'}</div>
         <div class="mtitle muted small" id="ktitle"></div><canvas id="kcv" class="${OPEN ? '' : 'hidden'}"></canvas></section>
+      ${(R.watch || []).length ? `<section class="block"><h2>練習自選股</h2><div class="scroll"><table class="tbl"><tr><th>股票</th><th>收盤</th><th>漲跌</th><th>今天買點</th><th></th></tr>${R.watch.map(c => { const b = barAt(c, d); const chg = b && b.prev ? b.c / b.prev - 1 : NaN; const sg = ((M.s[d] || []).find(x => x[0] === c) || [, , , ''])[3];
+        return `<tr><td><a href="#" data-k="${esc(c)}">${esc(NAMES[c] || c)} ${esc(c)}</a></td><td>${b ? fmt(b.c) : '—'}</td><td class="${cls(chg)}">${pct(chg, 2)}</td><td>${sg ? [...sg].map(k => `<span class="tag" style="background:${TY[k][1]};color:#fff">${TY[k][0]}</span>`).join(' ') : ''}</td><td><a href="#" data-watch="${esc(c)}" class="muted small">移除</a></td></tr>`; }).join('')}</table></div></section>` : ''}
       <section class="block" id="tPos"><h2>我的持股 <span class="count">${P.length ? P.length + ' 檔' : ''}</span></h2>
-        ${P.length ? `<div class="scroll"><table class="tbl"><tr><th>股票</th><th>股數</th><th>成本</th><th>今天收盤</th><th>損益</th><th>抱了</th><th>買進時</th><th></th></tr>${P.map(([c, p]) => { const b = barAt(c, d); const px = b ? b.c : NaN; const pl = px * p.sh / p.cost - 1;
-          return `<tr><td><a href="#" data-k="${esc(c)}">${esc(p.name)} ${esc(c)}</a>${p.note ? `<div class="muted small">${esc(p.note)}</div>` : ''}</td><td>${fmt(p.sh, 0)}</td><td>${fmt(p.cost / p.sh)}</td><td>${fmt(px)}</td><td class="${cls(pl)}">${pct(pl)}（${fmt(px * p.sh - p.cost, 0)}）</td><td>${R.i - p.i0} 天${p.sig === 'w' ? `<span class="muted small">／40</span>` : ''}</td><td><span class="tag" style="background:${p.sig === 'w' ? '#ff1f1f' : p.sig === 's' ? '#fb923c' : p.sig === 'o' ? '#64748b' : '#334155'};color:#fff">${SIGN[p.sig] || '自己判斷'}</span></td><td><button class="ghost small" data-k="${esc(c)}">走勢</button> <button class="small" data-sell="${esc(c)}" data-sh="${p.sh}">賣出</button></td></tr>`; }).join('')}</table></div>`
+        ${P.length ? `<div class="scroll"><table class="tbl"><tr><th>股票</th><th>股數</th><th>成本</th><th>今天收盤</th><th>損益</th><th>抱了</th><th>停損／停利</th><th>買進時</th><th></th></tr>${P.map(([c, p]) => { const b = barAt(c, d); const px = b ? b.c : NaN; const pl = px * p.sh / p.cost - 1;
+          return `<tr><td><a href="#" data-k="${esc(c)}">${esc(p.name)} ${esc(c)}</a>${p.note ? `<div class="muted small">${esc(p.note)}</div>` : ''}</td><td>${fmt(p.sh, 0)}</td><td>${fmt(p.cost / p.sh)}</td><td>${fmt(px)}</td><td class="${cls(pl)}">${pct(pl)}（${fmt(px * p.sh - p.cost, 0)}）</td><td>${R.i - p.i0} 天${p.sig === 'w' ? `<span class="muted small">／40</span>` : ''}</td><td class="small">${p.stop ? `<span class="${px <= p.stop ? 'err' : ''}">${fmt(p.stop)}</span>` : '—'}／${p.tp ? `<span class="${px >= p.tp ? 'upc' : ''}">${fmt(p.tp)}</span>` : '—'} <a href="#" data-stp="${esc(c)}">改</a></td><td><span class="tag" style="background:${p.sig === 'w' ? '#ff1f1f' : p.sig === 's' ? '#fb923c' : p.sig === 'o' ? '#64748b' : '#334155'};color:#fff">${SIGN[p.sig] || '自己判斷'}</span></td><td><button class="ghost small" data-k="${esc(c)}">走勢</button> <button class="small" data-sell="${esc(c)}" data-sh="${p.sh}">賣出</button></td></tr>`; }).join('')}</table></div>`
           : '<p class="muted">還沒有持股。從下面的「今日買點」挑一檔按「買進」，或在搜尋框輸入代號。</p>'}
       </section>
-      <section class="block" id="tBuy"><h2>今日買點 <span class="muted small">${esc(d)} 收盤</span></h2>
+      <section class="block" id="tBuy"><h2>今日買點 <span class="muted small">${esc(dl(d))} 收盤</span></h2>
         <div class="bltypes" id="tTypes">${Object.entries(TY).map(([k, t]) => `<label class="tchip ${BF.includes(k) ? 'on' : ''}" style="--c:${t[1]}" title="${esc(t[3])}"><input type="checkbox" data-bt="${k}" ${BF.includes(k) ? 'checked' : ''}>${t[0]}${t[2] ? '<i>回測有效</i>' : ''}</label>`).join('')}</div>
         <div class="rpctl"><label>排序 <select id="oSort" class="sel"><option value="rank" ${SORT === 'rank' ? 'selected' : ''}>有效買點優先</option><option value="val" ${SORT === 'val' ? 'selected' : ''}>今天成交值大到小</option><option value="chg" ${SORT === 'chg' ? 'selected' : ''}>今天漲幅大到小</option></select></label>
           <label>成交值至少 <select id="oVmin" class="sel">${[[0, '不限'], [100, '1 億'], [500, '5 億'], [1000, '10 億']].map(([v, t]) => `<option value="${v}" ${VMIN === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label></div>
         <div class="rpsearch"><input id="q" placeholder="想買別的股票？輸入代號，例如 2330" autocomplete="off"><button id="qgo" class="ghost small">查詢</button></div>
         <div id="blist"></div></section>
       ${todayOrders.length ? `<section class="block"><h2>今天的交易</h2><ul class="rplog">${todayOrders.map(o => `<li>${o.side === 'buy' ? '<b class="upc">買</b>' : '<b class="dnc">賣</b>'} ${esc(o.name)} ${fmt(o.sh, 0)} 股 @ ${fmt(o.px)}${o.pnl != null ? `，損益 <b class="${cls(o.pnl)}">${fmt(o.pnl, 0)}</b>` : ''}</li>`).join('')}</ul></section>` : ''}
-      <section class="block"><details><summary>全部交易紀錄（${R.orders.length} 筆）</summary>${R.orders.length ? `<div class="scroll"><table class="tbl"><tr><th>日期</th><th>股票</th><th>買賣</th><th>股數</th><th>價格</th><th>損益</th></tr>${R.orders.slice().reverse().map(o => `<tr><td>${esc(o.d)}</td><td>${esc(o.name)} ${esc(o.code)}</td><td>${o.side === 'buy' ? '買' : '賣'}</td><td>${fmt(o.sh, 0)}</td><td>${fmt(o.px)}</td><td class="${cls(o.pnl)}">${o.pnl != null ? fmt(o.pnl, 0) : ''}</td></tr>`).join('')}</table></div>` : '<p class="muted">還沒有交易。</p>'}</details>
+      <section class="block"><details><summary>全部交易紀錄（${R.orders.length} 筆）</summary>${R.orders.length ? `<div class="scroll"><table class="tbl"><tr><th>日期</th><th>股票</th><th>買賣</th><th>股數</th><th>價格</th><th>損益</th></tr>${R.orders.slice().reverse().map(o => `<tr><td>${esc(dl(o.d))}</td><td>${esc(o.name)} ${esc(o.code)}</td><td>${o.side === 'buy' ? '買' : '賣'}</td><td>${fmt(o.sh, 0)}</td><td>${fmt(o.px)}</td><td class="${cls(o.pnl)}">${o.pnl != null ? fmt(o.pnl, 0) : ''}</td></tr>`).join('')}</table></div>` : '<p class="muted">還沒有交易。</p>'}</details>
         <p><button id="quit" class="ghost small dangerlink">放棄這段練習</button></p></section>`;
     renderList(per);
     $('#next').onclick = nextDay; const e = $('#end'); if (e) e.onclick = async () => { if (await ask('提前結算？', '<p>會用今天的收盤價結算成績，這段練習就結束了。</p>', '結算')) settle(); };
-    $('#quit').onclick = async () => { if (await ask('放棄這段練習？', '<p>這段練習不會留下紀錄。</p>', '放棄', true)) { localStorage.removeItem('rp:cur'); R = null; renderSetup(); } };
+    $('#quit').onclick = async () => { if (await ask('放棄這段練習？', '<p>這段練習不會留下紀錄。</p>', '放棄', true)) { if (R.srvId) apiPost({ action: 'replay_abandon', id: R.srvId }).catch(() => {}); localStorage.removeItem('rp:cur'); R = null; renderSetup(); } };
     document.querySelectorAll('[data-bt]').forEach(c => c.onchange = () => { BF = [...document.querySelectorAll('[data-bt]:checked')].map(x => x.dataset.bt); LS.set('rp:filter', BF); c.closest('label').classList.toggle('on', c.checked); MORE = 30; renderList(per); });
     $('#oSort').onchange = e => { SORT = e.target.value; LS.set('rp:sort', SORT); MORE = 30; renderList(per); };
     $('#oVmin').onchange = e => { VMIN = +e.target.value; LS.set('rp:vmin', VMIN); MORE = 30; renderList(per); };
@@ -182,11 +236,14 @@
   function bindRows(root) {
     root.querySelectorAll('[data-k]').forEach(b => b.onclick = e => { e.preventDefault(); showK(b.dataset.k); });
     root.querySelectorAll('[data-buy]').forEach(b => b.onclick = () => buy(b.dataset.buy, +b.dataset.px, +b.dataset.chg, +b.dataset.lots, b.dataset.sig));
+    root.querySelectorAll('[data-stp]').forEach(a => a.onclick = e => { e.preventDefault(); editStop(a.dataset.stp); });
+    root.querySelectorAll('[data-watch]').forEach(b => b.onclick = e => { e.preventDefault(); toggleWatch(b.dataset.watch); });
     root.querySelectorAll('[data-sell]').forEach(b => b.onclick = () => sell(b.dataset.sell, +b.dataset.sh));
   }
 
   // 個股走勢：只畫到今天（和「個股走勢」頁同一套圖：K 線、三條線、買點標記）
   let KC = null;
+  const blindLbl = d => { const k = R.days.indexOf(d); if (k >= 0) return `第 ${k + 1} 天`; const n = rows0 => 0; return '開始前'; };
   async function showK(code, quiet) {
     code = String(code).toUpperCase(); OPEN = code; const d = D();
     const info = $('#kinfo'), title = $('#ktitle'), cv = $('#kcv'); if (!info) return;
@@ -204,16 +261,17 @@
       const swing = {}, rules = {}; for (const M of Object.values(MON)) for (const dd of M.days) { if (dd > d) continue; for (const [c, r] of M.w[dd] || []) if (c === code) swing[dd] = { r, ret: null }; for (const [c, r] of M.b[dd] || []) if (c === code) rules[dd] = { r }; }
       const ST = ['多頭強', '多頭整理', '空頭反彈', '空頭'];
       const canvas = cv.cloneNode(); cv.replaceWith(canvas); // 換一檔就換新的畫布，避免舊的事件
-      KC = new Chart(canvas, i => { const x = rows[i]; title.textContent = `${x.d}　開 ${fmt(x.raw ? x.raw.o : x.o)} 高 ${fmt(x.raw ? x.raw.h : x.h)} 低 ${fmt(x.raw ? x.raw.l : x.l)} 收 ${fmt(x.raw ? x.raw.c : x.c)}　${ST[L.state[i]] || ''}　動能 ${(L.mom[i] * 100).toFixed(1)}%${swing[x.d] ? '　▲ 波段買點' : rules[x.d] ? '　△ 短線買點' : ''}`; });
-      KC.set({ rows, L, idx: rows.map(x => IXm[x.d]), rules, swing });
+      KC = new Chart(canvas, i => { const x = rows[i]; title.textContent = `${R.blind ? blindLbl(x.d) : x.d}　開 ${fmt(x.raw ? x.raw.o : x.o)} 高 ${fmt(x.raw ? x.raw.h : x.h)} 低 ${fmt(x.raw ? x.raw.l : x.l)} 收 ${fmt(x.raw ? x.raw.c : x.c)}　${ST[L.state[i]] || ''}　動能 ${(L.mom[i] * 100).toFixed(1)}%${swing[x.d] ? '　▲ 波段買點' : rules[x.d] ? '　△ 短線買點' : ''}`; });
+      KC.set({ rows, L, idx: rows.map(x => IXm[x.d]), rules, swing, blind: !!R.blind });
       const last = raw.at(-1), prev = raw.at(-2), v0 = last.c * last.v / 1e6, v20 = raw.slice(-20).reduce((a, r) => a + r.c * r.v, 0) / 20 / 1e6;
       const ma = n => raw.length >= n ? raw.slice(-n).reduce((a, r) => a + r.c, 0) / n : NaN; const chg = prev ? last.c / prev.c - 1 : NaN;
       const sg = ((dayData(d).s[d] || []).find(x => x[0] === code) || [, , , ''])[3]; const p = R.pos[code];
       const per = Math.max(10000, Math.min((R.cash + valueAt()) * 0.1, 100000)); const lots = Math.max(1, Math.floor(per / (last.c * 1000)));
-      info.innerHTML = `<b class="kname">${esc(NAMES[code] || code)} ${esc(code)}</b> ${last.d === d ? '' : `<span class="err">（${esc(d)} 沒有成交，顯示 ${esc(last.d)}）</span>`}
+      info.innerHTML = `<b class="kname">${esc(NAMES[code] || code)} ${esc(code)}</b> ${last.d === d ? '' : `<span class="err">（今天沒有成交，顯示最近一天）</span>`}
         收盤 <b class="${cls(chg)}">${fmt(last.c)}</b>（${pct(chg, 2)}）｜成交值 ${eok(v0)}（20 日均 ${eok(v20)}，${(v0 / v20).toFixed(1)} 倍）｜20 日線 ${fmt(ma(20))}、60 日線 ${fmt(ma(60))}｜${ST[L.state.at(-1)] || ''}
         ${sg ? [...sg].map(k => `<span class="tag" style="background:${TY[k][1]};color:#fff">${TY[k][0]}</span>`).join(' ') : ''}${p ? `｜持有 ${fmt(p.sh, 0)} 股，損益 <b class="${cls(last.c * p.sh - p.cost)}">${fmt(last.c * p.sh - p.cost, 0)}</b>` : ''}
-        <span class="kbtn">${last.d === d ? `<button class="small" id="kbuy">買進</button>` : ''}${p && last.d === d ? ` <button class="small ghost" id="ksell">賣出</button>` : ''}</span>`;
+        <span class="kbtn"><button class="ghost small" data-watch="${esc(code)}">${(R.watch || []).includes(code) ? '移出自選' : '加入自選'}</button> ${last.d === d ? `<button class="small" id="kbuy">買進</button>` : ''}${p && last.d === d ? ` <button class="small ghost" id="ksell">賣出</button>` : ''}</span>`;
+      info.querySelectorAll('[data-watch]').forEach(b => b.onclick = () => toggleWatch(code));
       const kb = $('#kbuy'); if (kb) kb.onclick = () => buy(code, last.c, chg, lots, sg.includes('w') ? 'w' : sg.includes('s') ? 's' : sg ? 'o' : 'n');
       const ks = $('#ksell'); if (ks) ks.onclick = () => sell(code, p.sh);
       if (R.tasks && !R.tasks.chart) { R.tasks.chart = 1; save(); taskRefresh(); }
@@ -235,9 +293,16 @@
     const amt = px * sh, f = fee(amt); if (amt + f > R.cash) { await ask('現金不夠', `<p>需要 ${fmt(amt + f, 0)} 元，你只有 ${fmt(R.cash, 0)} 元。</p>`, '知道了'); return; }
     await loadPx([code], D());
     R.cash -= amt + f; const p = R.pos[code] || (R.pos[code] = { name, sh: 0, cost: 0, i0: R.i, sig });
-    p.sh += sh; p.cost += amt + f; if (QNOTE) p.note = QNOTE;
-    R.orders.push({ i: R.i, d: D(), code, name, side: 'buy', sh, px, fee: f, sig, note: QNOTE || undefined });
+    p.sh += sh; p.cost += amt + f; if (QNOTE) p.note = QNOTE; if (QSTOP) p.stop = QSTOP; if (QTP) p.tp = QTP;
+    R.orders.push({ i: R.i, d: D(), code, name, side: 'buy', sh, px, fee: f, sig, note: QNOTE || undefined, stop: QSTOP || undefined, tp: QTP || undefined });
     if (R.tasks) R.tasks.buy = 1; save(); renderDay();
+  }
+  async function toggleWatch(code) { R.watch = R.watch || []; const k = R.watch.indexOf(code); if (k >= 0) R.watch.splice(k, 1); else { R.watch.push(code); await loadPx([code], D()).catch(() => {}); } save(); renderDay(); }
+  function editStop(code) {
+    const p = R.pos[code]; if (!p) return; const d = document.createElement('div'); d.className = 'vtmodal';
+    d.innerHTML = `<div class="vtbox"><h3>${esc(p.name)} 停損／停利</h3><div class="vtbody"><div class="qst"><label>停損價 <input id="es" type="number" step="0.01" value="${p.stop || ''}" placeholder="不設"></label><label>停利價 <input id="et" type="number" step="0.01" value="${p.tp || ''}" placeholder="不設"></label></div><p class="muted small">收盤跌破停損價或漲到停利價的那天，「今天建議的操作」會提醒你。</p></div><div class="vtbtns"><button class="ghost" data-x="0">取消</button><button data-x="1">儲存</button></div></div>`;
+    d.onclick = e => { const b = e.target.closest('[data-x]'); if (!b) return; if (b.dataset.x === '1') { p.stop = +d.querySelector('#es').value || null; p.tp = +d.querySelector('#et').value || null; save(); renderDay(); } d.remove(); };
+    document.body.appendChild(d);
   }
   async function sell(code, sh0) {
     const p = R.pos[code]; if (!p) return; await loadPx([code], D()); const b = barAt(code, D()); if (!b) return;
@@ -253,7 +318,7 @@
     if (R.i === R.days.length - 1) { if (await ask('結算成績？', '<p>練習期間結束了，用今天的收盤價結算。</p>', '結算')) settle(); return; }
     const btn = $('#next'); btn.disabled = true; btn.textContent = '前往下一天…';
     try {
-      const nd = R.days[R.i + 1]; await month(nd.slice(0, 7)); await loadPx(Object.keys(R.pos), nd);
+      const nd = R.days[R.i + 1]; await month(nd.slice(0, 7)); await loadPx([...new Set([...Object.keys(R.pos), ...(R.watch || [])])], nd);
       R.i++; const v = valueAt(); R.eq.push({ d: nd, total: R.cash + v, ix: ixAt(nd) });
       if (R.tasks) R.tasks.next = 1; OPEN = null; MORE = 30; save(); renderDay(); window.scrollTo({ top: 0 });
       const nm = R.days[R.i + 1]; if (nm && !MON[nm.slice(0, 7)]) month(nm.slice(0, 7)).catch(() => {});
@@ -277,6 +342,29 @@
     const last = days.length - 1; const total = cash + hold.reduce((a, h) => a + (px(h.c, last) || h.p) * h.sh, 0);
     return total / R.cash0 - 1;
   }
+  // 結算後的老師講評：從交易紀錄找出常見的錯
+  function teacher(X) {
+    const O = R.orders, out = []; const buys = O.filter(o => o.side === 'buy'), sells = O.filter(o => o.side === 'sell');
+    const chase = buys.filter(o => { const M = dayData(o.d); const x = M && (M.s[o.d] || []).find(y => y[0] === o.code); return x && x[2] >= 0.07; });
+    if (chase.length) out.push({ t: `追高 ${chase.length} 次`, why: `${chase.slice(0, 3).map(o => o.name).join('、')} 是在當天大漲 7% 以上買的。追高常常買在短線高點，系統的買點大多是「跌深」或「拉回」時出現，耐心等比較好。` });
+    const heavy = buys.filter(o => o.px * o.sh > 0.35 * (R.eq.find(e => e.d === o.d) || { total: R.cash0 }).total);
+    if (heavy.length) out.push({ t: '單筆買太多', why: `有 ${heavy.length} 筆一次買超過總資產 35%。單檔建議不超過 30%，一檔出事才不會傷到全部。` });
+    const noStop = buys.filter(o => !o.stop && !(R.pos[o.code] && R.pos[o.code].stop)).length;
+    const earlySw = sells.filter(o => o.sig === 'w' && (o.held ?? 99) < 40);
+    if (earlySw.length) out.push({ t: '波段太早賣', why: `${earlySw.length} 筆波段買點沒抱滿 40 天就賣了。波段的 85% 勝率是「抱滿 40 天」算出來的，中途被洗掉很可惜。` });
+    const bigLoss = Object.entries(R.pos).map(([c, p]) => { const b = barAt(c, D()); return { name: p.name, r: b ? b.c * p.sh / p.cost - 1 : 0 }; }).filter(x => x.r < -0.15);
+    const lossSells = sells.filter(o => o.pnl < 0), winSells = sells.filter(o => o.pnl > 0);
+    if (bigLoss.length) out.push({ t: '賠很多還抱著', why: `結算時 ${bigLoss.map(x => `${x.name}（${pct(x.r, 0)}）`).join('、')} 還沒處理。買進時設好停損價，跌破就照紀律賣。` });
+    if (winSells.length >= 2 && lossSells.length >= 1) { const aw = winSells.reduce((a, o) => a + o.pnl, 0) / winSells.length, al = -lossSells.reduce((a, o) => a + o.pnl, 0) / lossSells.length; if (al > aw * 1.5) out.push({ t: '賺小賠大', why: `賺錢的平均賺 ${fmt(aw, 0)}，賠錢的平均賠 ${fmt(al, 0)}。常見原因是賺一點就賣、賠了卻一直抱，試著讓賺錢的多抱一點、賠錢的早點停損。` }); }
+    if (O.length > X.n * 1.5) out.push({ t: '交易太頻繁', why: `${X.n} 天交易了 ${O.length} 筆。手續費和稅會吃掉獲利，好的買點不會天天有。` });
+    const idle = R.eq.filter((e, k) => k > 0).length ? R.eq.reduce((a, e) => a + 0, 0) : 0;
+    const own = buys.filter(o => o.sig === 'n').length; if (buys.length >= 3 && own / buys.length > 0.6 && (X.bySig.n || {}).pnl < 0) out.push({ t: '自己判斷的比較差', why: `${own} 筆是沒有系統買點時自己買的，合計 ${fmt((X.bySig.n || {}).pnl, 0)}。下次多從紅色波段、橘色短線買點挑。` });
+    if (!buys.length) out.push({ t: '沒有出手', why: '整段都沒有買。練習的重點是做決定，有紅色波段買點時可以試著買一筆小的。' });
+    if (buys.length && noStop === buys.length) out.push({ t: '都沒設停損', why: '買進時可以順手設停損價（預設 −10%），碰到那天系統會提醒你。' });
+    if (X.sysRet != null && X.ret > X.sysRet && X.ret > X.ixRet) out.push({ t: '做得好 👍', why: '你同時贏過大盤和「完全照系統」，回頭看看賺錢那幾筆的理由，把方法記下來。' });
+    if (!out.length) out.push({ t: '沒有明顯的錯誤', why: '操作有紀律。可以試試更長的期間，或挑戰盲測模式。' });
+    return out;
+  }
   async function settle() {
     const nb = $('#next'); if (nb) { nb.disabled = true; nb.textContent = '結算中…'; }
     const d = D(); const v = valueAt(); const total = R.cash + v; R.eq[R.eq.length - 1] = { d, total, ix: ixAt(d) };
@@ -288,11 +376,13 @@
     for (const o of open) { const g = bySig[o.sig || 'n'] || (bySig[o.sig || 'n'] = { n: 0, w: 0, pnl: 0 }); g.pnl += o.pnl; g.open = (g.open || 0) + 1; }
     const best = sells.slice().sort((a, b) => b.pnl - a.pnl)[0], worst = sells.slice().sort((a, b) => a.pnl - b.pnl)[0];
     const sysRet = await sysBench().catch(() => null);
-    const sum = { at: new Date().toISOString(), from: R.days[0], to: d, n: R.i + 1, cash0: R.cash0, total: Math.round(total), ret, ixRet, mdd, trades: R.orders.length, sysRet };
+    const sum = { at: new Date().toISOString(), from: R.days[0], to: d, n: R.i + 1, cash0: R.cash0, total: Math.round(total), ret, ixRet, mdd, trades: R.orders.length, sysRet, blind: R.blind };
     const H = LS.get('rp:hist', []); H.push(sum); LS.set('rp:hist', H.slice(-50));
     R.done = true; R.result = { ...sum, wins, sells: sells.length, bySig, best, worst }; save();
     // 存到伺服器（管理者看得到）
-    try { const { data } = await sb.auth.getSession(); const r = await fetch('/api/paper', { method: 'POST', headers: { Authorization: 'Bearer ' + (data.session ? data.session.access_token : ''), 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'replay_save', result: { ...R.result, orders: R.orders } }) }); R.result.saved = r.ok; if (!r.ok) R.result.saveErr = (await r.json().catch(() => ({}))).error || r.status; } catch (e) { R.result.saved = false; R.result.saveErr = e.message; }
+    R.result.review = teacher(R.result);
+    clearTimeout(SYNC);
+    try { await apiPost({ action: 'replay_save', id: R.srvId || null, result: { ...R.result, blind: R.blind, challenge: R.challenge, orders: R.orders } }); R.result.saved = true; } catch (e) { R.result.saved = false; R.result.saveErr = e.message; }
     save();
     if (R.tasks) LS.set('rp:tasksDone', true);
     renderResult();
@@ -314,6 +404,8 @@
       <div id="eqc" class="eqc"></div><p class="muted small">紫線：你的總資產；灰虛線：同樣的錢放大盤。</p>
       <p class="small ${X.saved === false ? 'err' : 'muted'}">${X.saved === false ? `成績沒有存到伺服器（${esc(String(X.saveErr || ''))}），只存在這台裝置。` : '成績已存檔，管理者看得到。'}</p>
       <p class="rptip">💡 ${esc(tip)}</p>
+      ${X.blind ? `<p class="rpsys">🔓 盲測揭曉：這段其實是 <b>${esc(X.from)} ～ ${esc(X.to)}</b></p>` : ''}
+      ${(X.review || []).length ? `<h3>老師講評</h3><div class="rvw">${X.review.map(x => `<div class="adv a-yellow"><div class="at"><b>${esc(x.t)}</b></div><p class="small">${esc(x.why)}</p></div>`).join('')}</div>` : ''}
       <h3>照什麼買的，各自賺賠</h3>${Object.keys(X.bySig).length ? `<div class="scroll"><table class="tbl"><tr><th>買進時是</th><th>已賣出</th><th>賺錢比例</th><th>還持有</th><th>損益合計（含未賣出）</th></tr>${Object.entries(X.bySig).map(([k, g]) => `<tr><td>${SIGN[k] || k}</td><td>${g.n} 筆</td><td>${g.n ? Math.round(g.w / g.n * 100) + '%' : '—'}</td><td>${g.open || 0} 檔</td><td class="${cls(g.pnl)}">${fmt(g.pnl, 0)}</td></tr>`).join('')}</table></div>` : '<p class="muted">沒有交易。</p>'}
       ${X.best ? `<p class="small">賺最多：${esc(X.best.name)} ${fmt(X.best.pnl, 0)}（${esc(X.best.d)} 賣出）｜賠最多：${esc(X.worst.name)} ${fmt(X.worst.pnl, 0)}（${esc(X.worst.d)} 賣出）</p>` : ''}
       <h3>交易回顧</h3>${R.orders.length ? `<div class="scroll"><table class="tbl"><tr><th>日期</th><th>股票</th><th>買賣</th><th>價格</th><th>結果</th><th>當時的想法</th></tr>${R.orders.map(o => { let res = ''; if (o.side === 'sell') res = `<b class="${cls(o.pnl)}">${fmt(o.pnl, 0)}</b>（抱 ${o.held ?? '?'} 天）`; else { const nx = R.orders.find(y => y.side === 'sell' && y.code === o.code && y.i >= o.i); res = nx ? `${nx.d} 賣出` : '到期還持有'; }
@@ -350,19 +442,20 @@
       document.body.appendChild(d); d.querySelector('[data-x="1"]').focus();
     });
   }
-  let QNOTE = '';
+  let QNOTE = '', QSTOP = null, QTP = null;
   function askQty(title, px, defSh, side, maxSh) {
     return new Promise(res => {
       const d = document.createElement('div'); d.className = 'vtmodal'; const lot = defSh >= 1000 && defSh % 1000 === 0;
       d.innerHTML = `<div class="vtbox" role="dialog" aria-modal="true"><h3>${esc(title)}</h3><div class="vtbody">
         <p>成交價：<b>${fmt(px)}</b>（今天收盤價，模擬下午 1 點接近收盤時${side === 'buy' ? '買進' : '賣出'}）</p>
         <label class="tq">數量 <input id="qn" type="number" min="1" step="1" value="${lot ? defSh / 1000 : defSh}"><select id="qu" class="sel"><option value="lot" ${lot ? 'selected' : ''}>張</option><option value="share" ${lot ? '' : 'selected'}>股（零股）</option></select></label>
+        ${side === 'buy' ? `<div class="qst"><label>停損價 <input id="qstop" type="number" step="0.01" value="${(Math.round(px * 0.9 * 100) / 100)}"></label><label>停利價 <input id="qtp" type="number" step="0.01" placeholder="不設"></label><span class="muted small">碰到的那天會提醒你（預設停損 −10%）</span></div>` : ''}
         <p id="qcalc" class="small"></p><input id="qnote" class="tnote" maxlength="120" placeholder="${side === 'buy' ? '為什麼買？' : '為什麼賣？'}（選填，結算時會幫你回顧）" style="width:100%"></div><div class="vtbtns"><button class="ghost" data-x="0">取消</button><button data-x="1">${side === 'buy' ? '確認買進' : '確認賣出'}</button></div></div>`;
       const shOf = () => Math.max(0, Math.round(+d.querySelector('#qn').value || 0)) * (d.querySelector('#qu').value === 'lot' ? 1000 : 1);
       const calc = () => { const sh = shOf(), amt = sh * px; d.querySelector('#qcalc').innerHTML = side === 'buy' ? `${fmt(sh, 0)} 股，約需 <b>${fmt(amt + fee(amt), 0)}</b> 元（含手續費）｜買後現金 ${fmt(R.cash - amt - fee(amt), 0)}` : `${fmt(sh, 0)} 股，約拿回 <b>${fmt(amt - fee(amt) - tax(amt), 0)}</b> 元（扣手續費、證交稅）｜持有 ${fmt(maxSh, 0)} 股`; };
       d.querySelector('#qn').oninput = calc; d.querySelector('#qu').onchange = calc; calc();
       const done = v => { d.remove(); res(v); };
-      d.onclick = e => { const b = e.target.closest('[data-x]'); if (!b) { if (e.target === d) done(0); return; } if (b.dataset.x === '0') return done(0); const sh = shOf(); if (!sh) return; if (maxSh && sh > maxSh) { d.querySelector('#qcalc').innerHTML = `<span class="err">最多只能賣 ${fmt(maxSh, 0)} 股</span>`; return; } QNOTE = d.querySelector('#qnote').value.trim(); done(sh); };
+      d.onclick = e => { const b = e.target.closest('[data-x]'); if (!b) { if (e.target === d) done(0); return; } if (b.dataset.x === '0') return done(0); const sh = shOf(); if (!sh) return; if (maxSh && sh > maxSh) { d.querySelector('#qcalc').innerHTML = `<span class="err">最多只能賣 ${fmt(maxSh, 0)} 股</span>`; return; } QNOTE = d.querySelector('#qnote').value.trim(); const st = d.querySelector('#qstop'), tp = d.querySelector('#qtp'); QSTOP = st ? +st.value || null : null; QTP = tp ? +tp.value || null : null; done(sh); };
       document.body.appendChild(d); d.querySelector('#qn').focus();
     });
   }

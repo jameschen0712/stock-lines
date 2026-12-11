@@ -107,7 +107,7 @@ async function intraday(env) {
     const ixCh = t.prev ? t.price / t.prev - 1 : NaN;
     if (ixCh <= -0.03) items.push(['mkt-3', `📉 加權重挫 ${pct(ixCh, 2)}（${fmt(t.price)}）。`]);
     if (live && live.panicCount >= plan.panicN) items.push(['panic', `🚨 恐慌計數 ${live.panicCount} 檔，已達 ${plan.panicN} 檔門檻。收盤仍成立的話，明天開盤買成交值最大的 10 檔（回測 18 次全賺）。`]);
-    if (live && now.hm >= '13:00') for (const h of live.hits) items.push([`watch-${h.rule}-${h.w.code}`, `👀 預備訊號（${RULES[h.rule].name}）：${esc(h.w.name)} ${h.w.code} 現價 ${fmt(h.p)}，比 26 日線低 ${(-h.mom * 100).toFixed(1)}%。若 13:25 前仍成立可尾盤買，停利 +${RULES[h.rule].tp * 100}%（尾盤買未回測）。`]);
+    if (live && now.hm >= '13:00') for (const h of live.hits) items.push([`watch-${h.rule}-${h.w.code}`, h.rule === 'B' ? `👀 短線預備（${RULES[h.rule].name}）：${esc(h.w.name)} ${h.w.code} 現價 ${fmt(h.p)}，比 26 日線低 ${(-h.mom * 100).toFixed(1)}%。若 13:25 前仍成立可尾盤買，停利 +${RULES[h.rule].tp * 100}%。` : `🔺 <b>波段買點</b>（${RULES[h.rule].name}）：${esc(h.w.name)} ${h.w.code} 現價 ${fmt(h.p)}，比 26 日線低 ${(-h.mom * 100).toFixed(1)}%。13:25 前仍成立就尾盤買，抱 40 個交易日收盤賣（回測 581 次、85% 賺錢、平均 +23%，最差一筆 −37%）。`]);
     // 回測規則持股：停利、到期
     for (const p of u.pos) {
       const q = Q[p.code]; if (!q || !q.price || q.ymd !== now.ymd) continue; const R = RULES[p.rule] || RULES.X; const name = `${esc(p.name || q.name)} ${p.code}`;

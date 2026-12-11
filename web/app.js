@@ -17,10 +17,13 @@
     prices: async code => {
       // 資料庫的長歷史 + Yahoo 最近一年半（補上資料庫還沒更新的日子，含今天盤中）
       const [db, y] = await Promise.all([all(() => sb.from('prices').select('d,o,h,l,c,v,ref').eq('code', code).order('d')).catch(() => []), recent(code)]);
-      const last = db.length ? db.at(-1).d : '';
-      const add = (y && y.bars ? y.bars : []).filter(b => b.d > last).map(b => ({ d: b.d, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v * 1000, ref: null }));
+      const last = db.length ? db.at(-1).d : '', first = db.length ? db[0].d : '9999';
+      const Y = (y && y.bars ? y.bars : []).map(b => ({ d: b.d, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v * 1000, ref: null }));
+      const add = Y.filter(b => b.d > last);
+      const before = Y.filter(b => b.d < first); // 資料庫還沒有的較早日子（例如從上櫃轉上市的股票），用 Yahoo 補在前面，指標才算得出來
       if (y && y.index) for (const r of y.index) if (!(r.d in INDEX)) INDEX[r.d] = r.c;
-      return db.concat(add);
+      return before.concat(db, add);
+
     }
   };
   async function recent(code) {
@@ -75,6 +78,8 @@
       const rules = await ruleSignals(s.code); const swing = {}; for (const [d, r, ret] of ((SIGS && SIGS.w) || {})[s.code] || []) swing[d] = { r, ret }; cur = { s, rows, L, rules, swing }; chart.set({ rows, L, idx, rules, swing });
       const last = rows.at(-1), prev = rows.at(-2), ch = last.rc - (last.ref ?? prev.rc), pct = ch / (last.ref ?? prev.rc) * 100;
       $('#title').innerHTML = `<span class="nm">${s.name}</span><span class="cd">${s.code}　${s.market === 'TWSE' ? '上市' : '上櫃'}</span><span class="px ${ch >= 0 ? 'upc' : 'dnc'}">${fmt(last.rc)}</span><span class="${ch >= 0 ? 'upc' : 'dnc'}">${ch >= 0 ? '▲' : '▼'} ${fmt(Math.abs(ch))} (${pct.toFixed(2)}%)</span><span class="muted small">${last.d}</span><a class="btnlink vtlink" href="paper.html?buy=${s.code}">模擬買進</a>`;
+      { const k = L.state.findIndex(v => v != null); const n = document.getElementById('warm') || Object.assign(document.createElement('p'), { id: 'warm', className: 'muted small warm' }); $('#info').after(n);
+        n.textContent = k > 0 ? `前面 ${k} 根 K 線是灰色、沒有趨勢線：三條線需要大約 143 個交易日（約 7 個月）的歷史才算得出來，這檔目前只有 ${rows.length} 天的資料（從 ${rows[0].d} 開始）。` : ''; }
       localStorage && (() => { try { localStorage.setItem('last', s.code); } catch (e) {} })();
       history.replaceState(null, '', `#${s.code}`);
     } catch (e) { $('#title').innerHTML = `<span class="err">讀取失敗：${e.message || e}</span>`; }

@@ -240,16 +240,30 @@ grant usage, select on all sequences in schema public to service_role;
 -- 管理者：lovemanpilot@gmail.com
 insert into public.vt_admins (user_id) select id from auth.users where email = 'lovemanpilot@gmail.com' on conflict do nothing;
 
--- 歷史練習：做完的練習成績（寫入一律經過 /api/paper，用 service key；學員只看自己的，管理者看全部）
-create table if not exists public.vt_replays (
+-- 歷史練習：成績、進行中的進度、老師出題（寫入一律經過 /api/paper，用 service key）
+create table if not exists public.vt_challenges (
   id         bigint generated always as identity primary key,
-  user_id    uuid not null references auth.users(id) on delete cascade,
-  email      text,
-  from_d     date, to_d date, n integer,
-  cash0      numeric, total numeric, ret numeric, ix_ret numeric, mdd numeric, sys_ret numeric,
-  trades     integer, sells integer, wins integer,
-  by_sig     jsonb, orders jsonb,
+  title      text not null,
+  from_d     date not null, n integer not null, cash0 numeric not null,
+  blind      boolean default false,
+  active     boolean default true,
+  created_by uuid references auth.users(id) on delete set null,
   created_at timestamptz default now()
 );
-alter table public.vt_replays enable row level security;
-revoke all on public.vt_replays from anon, authenticated;
+create table if not exists public.vt_replays (
+  id           bigint generated always as identity primary key,
+  user_id      uuid not null references auth.users(id) on delete cascade,
+  email        text,
+  status       text default 'done',            -- playing 進行中、done 已結算
+  challenge_id bigint references public.vt_challenges(id) on delete set null,
+  blind        boolean default false,
+  from_d date, to_d date, n integer,
+  cash0 numeric, total numeric, ret numeric, ix_ret numeric, mdd numeric, sys_ret numeric,
+  trades integer, sells integer, wins integer,
+  by_sig jsonb, orders jsonb, state jsonb, review jsonb,
+  created_at timestamptz default now(), updated_at timestamptz default now()
+);
+alter table public.vt_challenges enable row level security;
+alter table public.vt_replays    enable row level security;
+revoke all on public.vt_challenges from anon, authenticated;
+revoke all on public.vt_replays    from anon, authenticated;

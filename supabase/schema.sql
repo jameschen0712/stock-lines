@@ -269,3 +269,5 @@ revoke all on public.vt_challenges from anon, authenticated;
 revoke all on public.vt_replays    from anon, authenticated;
 grant select, insert, update, delete on public.vt_replays, public.vt_challenges to service_role;
 grant usage, select on all sequences in schema public to service_role;
+-- 加權指數加上開高低、成交金額（百萬元）
+alter table public.index_daily add column if not exists o numeric, add column if not exists h numeric, add column if not exists l numeric, add column if not exists v numeric;

@@ -13,7 +13,7 @@
     prices: code => fetch(`demo/${code}.json`).then(r => r.ok ? r.json() : [])
   } : {
     stocks: () => cachedStocks(() => all(() => sb.from('stocks').select('code,name,market').order('code'))),
-    index: () => all(() => sb.from('index_daily').select('d,c').order('d')),
+    index: () => all(() => sb.from('index_daily').select('d,o,h,l,c,v').order('d')),
     prices: async code => {
       // 資料庫的長歷史 + Yahoo 最近一年半（補上資料庫還沒更新的日子，含今天盤中）
       const [db, y] = await Promise.all([all(() => sb.from('prices').select('d,o,h,l,c,v,ref').eq('code', code).order('d')).catch(() => []), recent(code)]);
@@ -23,7 +23,11 @@
       const before = Y.filter(b => b.d < first); // 資料庫還沒有的較早日子（例如從上櫃轉上市的股票），用 Yahoo 補在前面，指標才算得出來
       if (y && y.index) for (const r of y.index) if (!(r.d in INDEX)) INDEX[r.d] = r.c;
       // 加權指數：資料庫只有收盤，較早的日子用收盤畫成一字線補在前面，三條線才算得出來
-      if (code === 't00') { const f0 = (add[0] || {}).d || '9999'; const old = Object.entries(INDEX).filter(([d]) => d < f0).sort(([a], [b]) => a < b ? -1 : 1).map(([d, c]) => ({ d, o: c, h: c, l: c, c, v: 0, ref: null })); return old.concat(add); }
+      // 加權指數：用資料庫的開高低收＋成交金額；資料庫還沒有的日子（今天盤中）才用 Yahoo
+      if (code === 't00') { const L = IXROWS.filter(r => r.o != null && r.h != null); const last = L.length ? L.at(-1).d : '';
+        const v20 = L.slice(-20).reduce((a, r) => a + (+r.v || 0), 0) / Math.max(1, Math.min(20, L.length));
+        const yl = (y && y.bars ? y.bars : []).filter(b => b.d > last).map(b => ({ d: b.d, o: b.o, h: b.h, l: b.l, c: b.c, v: v20, ref: null }));
+        return L.map(r => ({ d: r.d, o: +r.o, h: +r.h, l: +r.l, c: +r.c, v: +r.v || v20, ref: null })).concat(yl); }
       return before.concat(db, add);
 
     }
@@ -50,7 +54,7 @@
   if (demo) { $('#logout').classList.add('hidden'); document.querySelectorAll('a[data-keep]').forEach(a => a.href += '?demo'); }
 
   // ---------- 搜尋 ----------
-  let STOCKS = [], INDEX = {}, sel = -1, list = [];
+  let STOCKS = [], INDEX = {}, IXROWS = [], sel = -1, list = [];
   const chart = new Chart($('#cv'), i => showInfo(i)); let cur = null;
   function suggest() {
     const q = $('#q').value.trim(); const ul = $('#sugg');
@@ -121,7 +125,7 @@
     $('#loading').classList.remove('hidden');
     try {
       const [st, ix] = await Promise.all([api.stocks(), api.index()]);
-      STOCKS = [{ code: 't00', name: '加權指數', market: 'IDX' }, { code: 'o00', name: '櫃買指數', market: 'IDX' }, ...st]; INDEX = Object.fromEntries(ix.map(r => [r.d, +r.c]));
+      STOCKS = [{ code: 't00', name: '加權指數', market: 'IDX' }, { code: 'o00', name: '櫃買指數', market: 'IDX' }, ...st]; INDEX = Object.fromEntries(ix.map(r => [r.d, +r.c])); IXROWS = ix;
       const want = location.hash.slice(1) || (() => { try { return localStorage.getItem('last'); } catch (e) { return null; } })() || '2330';
       await open(STOCKS.find(s => s.code === want) || STOCKS.find(s => s.code === '2330') || STOCKS[0]);
     } catch (e) { $('#title').innerHTML = `<span class="err">讀取失敗：${e.message || e}</span>`; $('#loading').classList.add('hidden'); }

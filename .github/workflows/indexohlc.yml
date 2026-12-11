@@ -1,0 +1,19 @@
+name: 補加權指數開高低收（手動）
+on:
+  workflow_dispatch:
+    inputs:
+      from:
+        description: '從哪個月開始（YYYY-MM）'
+        default: '2023-01'
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - run: node updater/indexohlc.js ${{ github.event.inputs.from }}
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}

@@ -161,6 +161,7 @@
       const C = b.rows.map(r => r.c); const ma20 = C.length >= 20 ? C.slice(-20).reduce((a, x) => a + x, 0) / 20 : null; const r20 = C.length >= 21 ? b.c / C[C.length - 21] - 1 : null;
       if (p.stop && b.c <= p.stop) { out.push({ lv: 'red', code: c, t: `${p.name}：收盤 ${fmt(b.c)} 跌破你設的停損 ${fmt(p.stop)}，今天照紀律賣出`, sell: p.sh, why: '停損是買進前就決定好的「錯了就認」。跌破了還不賣，常常越套越深；照紀律賣，留下現金找下一個機會。' }); continue; }
       if (p.tp && b.c >= p.tp) { out.push({ lv: 'green', code: c, t: `${p.name}：收盤 ${fmt(b.c)} 到了你設的停利 ${fmt(p.tp)}，今天可以賣出`, sell: p.sh, why: '到了自己設的目標就獲利了結，避免賺錢變賠錢。也可以先賣一半、剩下的把停損往上移。' }); continue; }
+      if (p.sig === 's') { const g = b.c * p.sh / p.cost - 1; if (g >= 0.03 || held >= 20) { out.push({ lv: 'green', code: c, t: g >= 0.03 ? `${p.name}：短線已賺 ${pct(g)}，照規則今天停利賣出` : `${p.name}：短線買點已抱 20 天，照規則今天賣出`, sell: p.sh, why: '短線買點的規則是漲 3～5% 就賣、最多抱 20 個交易日。回測勝率 95% 以上就是照這個規則算的，貪多反而容易抱回去。' }); continue; } }
       if (p.sig === 'w' && held >= 40) { out.push({ lv: 'red', code: c, t: `${p.name}：波段已抱滿 40 天，今天照規則賣出`, sell: p.sh, why: '波段買點的規則是買進後抱 40 個交易日就賣，不管賺賠。回測的 85% 勝率就是照這個規則算出來的。' }); continue; }
       if (w > 0.32) { let sh = Math.floor((w - 0.3) * total / b.c); if (sh >= 1000) sh = Math.floor(sh / 1000) * 1000; if (sh > 0) out.push({ lv: w > 0.5 ? 'red' : 'yellow', code: c, t: `${p.name}：占 ${Math.round(w * 100)}%，今天賣 ${fmt(sh, 0)} 股降到 30% 以下`, sell: sh, why: '一檔占太多，它出事整體資產就跟著大傷。單檔不超過 30%，任何一檔腰斬，總資產最多少 15%。' }); continue; }
       if (ma20 && b.c < ma20 && r20 != null && r20 < -0.08) {
@@ -168,9 +169,14 @@
         else out.push({ lv: 'yellow', code: c, t: `${p.name}：偏弱，但大盤在季線下，今天先續抱不殺低`, why: `大盤在季線下時，殺低換股常常賣在低點。等反彈到 20 日線（約 ${fmt(ma20)}）附近再處理。` });
       }
     }
-    const w = (M.w[d] || []).filter(([c]) => !R.pos[c]);
-    if (w.length && R.cash > 20000) out.push({ lv: 'green', t: `今天有 ${w.length} 檔波段買點，可以用現金買進（每檔約總資產 10%）`, why: '波段買點是回測最有效的買點：下午 1 點左右買、抱 40 個交易日。' });
-    if (!out.length) out.push({ lv: 'green', t: '今天不用動', why: '持股沒有超過 30%、沒有到期的波段、也沒有需要處理的弱勢股；今天也沒有波段買點。' });
+    const nm = L => L.slice(0, 5).map(([c]) => `<a href="#" data-k="${esc(c)}">${esc(NAMES[c] || c)}</a>`).join('、') + (L.length > 5 ? ` 等 ${L.length} 檔` : '');
+    const cashR = R.cash / total, nPos = Object.keys(R.pos).length;
+    const w = (M.w[d] || []).filter(([c]) => !R.pos[c]); const sh = (M.b[d] || []).filter(([c]) => !R.pos[c] && !w.some(x => x[0] === c));
+    if (w.length && R.cash > 20000 && nPos < 10) out.push({ lv: 'green', t: `今天有 ${w.length} 檔波段買點，可以用現金買進（每檔約總資產 10%）`, html: nm(w), why: '波段買點是回測最有效的買點：下午 1 點左右買、抱 40 個交易日，85% 賺錢、平均 +23%。點名字看走勢，再按「買進」。' });
+    if (sh.length && R.cash > 20000 && nPos < 10) out.push({ lv: 'green', t: `今天有 ${sh.length} 檔短線買點，可以小量買進`, html: nm(sh), why: '短線買點回測勝率 95% 以上，但每筆只賺 3～5%：買進後漲 3～5% 就賣、最多抱 20 天。練習時用收盤價買。' });
+    const other = (M.s[d] || []).filter(x => !R.pos[x[0]] && /[tfbp]/.test(x[3]) && !/[ws]/.test(x[3]));
+    if (!w.length && !sh.length && cashR > 0.5) out.push({ lv: 'yellow', t: `今天沒有回測有效的買點；現金占 ${Math.round(cashR * 100)}%，閒錢可以先放大盤（0050）`, buy0050: true, why: `回測發現：沒有好買點的時候，把閒置現金放在大盤，比一直拿現金好（2015 年以來年化 17.5%，只拿現金的版本 14.4%）。等出現波段買點，再賣一部分 0050 去買。${other.length ? `另外今天有 ${other.length} 檔灰色買點，回測和隨便買差不多，想練習判斷可以挑幾檔看走勢。` : ''}` });
+    if (!out.length) out.push({ lv: 'green', t: '今天不用動', why: `持股沒有超過 30%、沒有到期的波段、也沒有需要處理的弱勢股；今天也沒有回測有效的買點。${other.length ? `今天有 ${other.length} 檔灰色買點，可以練習看走勢判斷。` : ''}按「下一天」繼續。` });
     return { out, bull };
   }
 
@@ -192,7 +198,7 @@
         <div class="rpnext"><button id="next" class="rpgo">${last ? '結算成績 ✓' : '下一天 ▶'}</button>${last ? '' : '<button id="end" class="ghost small">提前結算</button>'}${R.skipNextAsk ? '<a href="#" id="reask" class="muted small">換天前恢復確認</a>' : ''}</div>
       </section>
       ${R.tasks ? taskHtml() : ''}
-      <section class="block vttoday" id="tAdv"><h2>今天建議的操作</h2>${adv.map(x => `<div class="adv a-${x.lv}"><div class="at">${x.lv === 'red' ? '🔴' : x.lv === 'yellow' ? '🟡' : '🟢'} <b>${esc(x.t)}</b>${x.sell ? ` <button class="small" data-sell="${esc(x.code)}" data-sh="${x.sell}">賣出</button>` : ''}</div><details><summary>為什麼？</summary><p>${esc(x.why)}</p></details></div>`).join('')}</section>
+      <section class="block vttoday" id="tAdv"><h2>今天建議的操作</h2>${adv.map(x => `<div class="adv a-${x.lv}"><div class="at">${x.lv === 'red' ? '🔴' : x.lv === 'yellow' ? '🟡' : '🟢'} <b>${esc(x.t)}</b>${x.sell ? ` <button class="small" data-sell="${esc(x.code)}" data-sh="${x.sell}">賣出</button>` : ''}${x.buy0050 ? ' <button class="small" id="b0050">買 0050</button>' : ''}</div>${x.html ? `<p class="small">${x.html}</p>` : ''}<details><summary>為什麼？</summary><p>${esc(x.why)}</p></details></div>`).join('')}</section>
       <section class="block rpchart" id="tChart"><h2>個股走勢 <span class="muted small">只畫到 ${esc(dl(d))}，看不到未來</span></h2>
         <div class="rpsearch"><input id="kq" placeholder="輸入代號看走勢，例如 2330" autocomplete="off" value="${esc(OPEN || '')}"><button id="kgo" class="ghost small">看走勢</button>
           <span class="knav"><button id="kprev" class="ghost small">◀ 上一檔</button><span id="kpos" class="muted small"></span><button id="knext" class="small">下一檔 ▶</button></span></div>
@@ -217,6 +223,7 @@
       <section class="block"><details><summary>全部交易紀錄（${R.orders.length} 筆）</summary>${R.orders.length ? `<div class="scroll"><table class="tbl"><tr><th>日期</th><th>股票</th><th>買賣</th><th>股數</th><th>價格</th><th>損益</th></tr>${R.orders.slice().reverse().map(o => `<tr><td>${esc(dl(o.d))}</td><td>${esc(o.name)} ${esc(o.code)}</td><td>${o.side === 'buy' ? '買' : '賣'}</td><td>${fmt(o.sh, 0)}</td><td>${fmt(o.px)}</td><td class="${cls(o.pnl)}">${o.pnl != null ? fmt(o.pnl, 0) : ''}</td></tr>`).join('')}</table></div>` : '<p class="muted">還沒有交易。</p>'}</details>
         <p><button id="quit" class="ghost small dangerlink">放棄這段練習</button></p></section>`;
     renderList(per);
+    const b50 = $('#b0050'); if (b50) b50.onclick = () => { $('#q').value = '0050'; searchBuy(Math.max(10000, R.cash * 0.8)); };
     $('#next').onclick = nextDay; const ra = $('#reask'); if (ra) ra.onclick = e => { e.preventDefault(); R.skipNextAsk = false; save(); renderDay(); }; const e = $('#end'); if (e) e.onclick = async () => { if (await ask('提前結算？', '<p>會用今天的收盤價結算成績，這段練習就結束了。</p>', '結算')) settle(); };
     $('#quit').onclick = async () => { if (await ask('放棄這段練習？', '<p>這段練習不會留下紀錄。</p>', '放棄', true)) { if (R.srvId) apiPost({ action: 'replay_abandon', id: R.srvId }).catch(() => {}); localStorage.removeItem('rp:cur'); R = null; renderSetup(); } };
     document.querySelectorAll('[data-bt]').forEach(c => c.onchange = () => { BF = [...document.querySelectorAll('[data-bt]:checked')].map(x => x.dataset.bt); LS.set('rp:filter', BF); c.closest('label').classList.toggle('on', c.checked); MORE = 30; renderList(per); });

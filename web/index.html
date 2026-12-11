@@ -34,7 +34,7 @@
   <p id="notice" class="notice hidden"></p>
 
   <section class="block" id="sellBlock">
-    <h2>要賣出 <span class="count" id="sellCount"></span></h2>
+    <h2>持股健檢與賣出提醒 <span class="count" id="sellCount"></span></h2>
     <div id="sells" class="cards"></div>
   </section>
 
@@ -48,6 +48,11 @@
     <h2>盤中預備：尾盤可先買 <span class="count" id="watchCount"></span></h2>
     <p class="muted small">盤中即時檢查，條件若撐到收盤就會成為正式訊號。回測顯示「訊號日收盤價買」和「隔天開盤買」結果相近（勝率 93–98%），但盤中成立的訊號到收盤可能消失，這種買法沒有回測過。建議 13:20 以後再看。</p>
     <div id="watch" class="cards"></div>
+  </section>
+
+  <section class="block">
+    <h2>訊號紀錄（最近 15 個交易日）</h2>
+    <div id="recent"></div>
   </section>
 
   <section class="block">
@@ -75,6 +80,7 @@
 
 <script src="vendor/supabase.js"></script>
 <script src="config.js"></script>
+<script src="lines.js"></script>
 <script src="today.js"></script>
 </body>
 </html>

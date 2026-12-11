@@ -37,6 +37,8 @@
     addPos: async p => { const a = await api.positions(); a.push({ ...p, id: Date.now() }); LS.set('demo_positions', a); },
     updPos: async (id, ch) => { const a = await api.positions(); LS.set('demo_positions', a.map(p => p.id === id ? { ...p, ...ch } : p)); },
     delPos: async id => { const a = await api.positions(); LS.set('demo_positions', a.filter(p => p.id !== id)); },
+    history: code => fetch(`demo/${code}.json`).then(r => r.ok ? r.json() : []).catch(() => []),
+    recentPlans: () => fetch('demo/plan.json').then(r => r.json()).then(p => [{ d: p.d, buys: p.buys }]),
     capital: async () => LS.get('demo_capital', 1000000),
     setCapital: async v => LS.set('demo_capital', v),
   } : {
@@ -48,6 +50,8 @@
     addPos: async p => { const { error } = await sb.from('positions').insert(p); if (error) throw error; },
     updPos: async (id, ch) => { const { error } = await sb.from('positions').update(ch).eq('id', id); if (error) throw error; },
     delPos: async id => { const { error } = await sb.from('positions').delete().eq('id', id); if (error) throw error; },
+    history: async code => { const { data, error } = await sb.from('prices').select('d,o,h,l,c,v,ref').eq('code', code).order('d', { ascending: false }).limit(260); if (error) throw error; return data.reverse(); },
+    recentPlans: async () => { const { data, error } = await sb.from('daily_plan').select('d,buys:data->buys').order('d', { ascending: false }).limit(15); if (error) throw error; return data; },
     capital: async () => { const { data } = await sb.from('settings').select('capital').limit(1); return data && data[0] ? +data[0].capital : 1000000; },
     setCapital: async v => { const { data: u } = await sb.auth.getUser(); const { error } = await sb.from('settings').upsert({ user_id: u.user.id, capital: v }); if (error) throw error; },
   };
@@ -56,6 +60,7 @@
       { id: 1, code: '2305', name: '全友', rule: 'B', buy_date: '2026-12-10', buy_price: 33.15, shares: 3000, tp: 0.03, max_days: 20 },
       { id: 2, code: '2454', name: '聯發科', rule: 'P', buy_date: '2026-11-10', buy_price: 3940, shares: 25, tp: 0.05, max_days: 20 },
       { id: 3, code: '7711', name: '永擎', rule: 'B', buy_date: '2026-12-10', buy_price: 410.5, shares: 243, tp: 0.03, max_days: 20 },
+      { id: 4, code: '2330', name: '台積電', rule: 'X', buy_date: '2026-09-01', buy_price: 2250, shares: 50, tp: null, max_days: null },
     ];
     LS.set('demo_positions', a); return a;
   }
@@ -74,7 +79,7 @@
   if (demo) $('#logout').classList.add('hidden');
 
   // ---------- 狀態 ----------
-  let PLAN = null, DATES = [], NAMES = {}, POS = [], CAP = 1000000, Q = {}, QAT = null, QERR = '', timer = null;
+  let PLAN = null, DATES = [], NAMES = {}, POS = [], CAP = 1000000, Q = {}, QAT = null, QERR = '', timer = null, HIST = {}, RECENT = [];
   const RULE = r => (PLAN && PLAN.rules[r]) || { name: '自己買的', tp: null, maxDays: null };
 
   function phase(now) {
@@ -120,13 +125,13 @@
     if (role === 'stale') { n.textContent = `操作計畫停在 ${PLAN.d}。如果中間不是連假，代表收盤資料沒有更新（每天 16:40、19:20 自動更新），下面的買進名單可能已過期。`; n.classList.remove('hidden'); }
     else if (role === 'none') { n.textContent = '還沒有操作計畫：收盤更新程式第一次執行後就會出現。'; n.classList.remove('hidden'); }
     else n.classList.add('hidden');
-    renderSells(now, ph); renderBuys(now, ph, role); renderWatch(live, ph, role); renderClosed();
+    renderSells(now, ph); renderBuys(now, ph, role); renderWatch(live, ph, role); renderRecent(now); renderClosed();
   }
 
   function renderSells(now, ph) {
     const open = POS.filter(p => !p.sell_date);
     const items = open.map(p => {
-      const q = Q[p.code] || {}; const price = q.price; const rule = RULE(p.rule); const tp = p.tp ?? rule.tp; const maxD = p.max_days ?? rule.maxDays ?? 20;
+      const q = Q[p.code] || {}; const price = q.price; const rule = RULE(p.rule); const tp = p.tp ?? rule.tp; const maxD = tp ? (p.max_days ?? rule.maxDays ?? 20) : null;
       const target = tp ? roundUp(p.buy_price * (1 + tp)) : null; const n = heldDays(p.buy_date, now, ph);
       const pl = Number.isFinite(price) ? price / p.buy_price - 1 : NaN;
       let act, lvl;
@@ -144,10 +149,64 @@
         <div class="row1"><a class="nm" href="chart.html${demo ? '?demo' : ''}#${esc(x.p.code)}">${esc(x.p.name || NAMES[x.p.code] || '')} <span class="cd">${esc(x.p.code)}</span></a><span class="tag r${esc(x.p.rule)}">${esc(x.rule.name)}</span>
           <span class="px ${cls(x.pl)}">${fmt(x.price)}</span><span class="${cls(x.pl)}">${pct(x.pl)}</span></div>
         <p class="act">${x.lvl >= 2 ? '🔔 ' : ''}${x.act}</p>
-        <p class="muted small">${esc(x.p.buy_date)} 以 ${fmt(x.p.buy_price)} 買 ${x.p.shares >= 1000 && x.p.shares % 1000 === 0 ? x.p.shares / 1000 + ' 張' : x.p.shares + ' 股'}｜已持有 ${x.n} / ${x.maxD} 個交易日｜未實現 ${Number.isFinite(x.price) ? fmt((x.price - x.p.buy_price) * x.p.shares, 0) + ' 元' : '—'}（未扣費用）</p>
+        ${healthHtml(x.p, now, ph)}
+        <p class="muted small">${esc(x.p.buy_date)} 以 ${fmt(x.p.buy_price)} 買 ${x.p.shares >= 1000 && x.p.shares % 1000 === 0 ? x.p.shares / 1000 + ' 張' : x.p.shares + ' 股'}｜已持有 ${x.n}${x.maxD ? ' / ' + x.maxD : ''} 個交易日｜未實現 ${Number.isFinite(x.price) ? fmt((x.price - x.p.buy_price) * x.p.shares, 0) + ' 元' : '—'}（未扣費用）</p>
         <div class="btns"><button class="ghost small" data-sell="${x.p.id}">已賣出</button><button class="ghost small" data-del="${x.p.id}">刪除</button>
           <span class="sellf hidden" id="sf${x.p.id}"><input type="number" step="0.01" placeholder="賣出價" value="${Number.isFinite(x.price) ? x.price : ''}"><button class="small" data-sellok="${x.p.id}">確定</button></span></div>
       </article>`).join('') : '<p class="muted">目前沒有登記的持股。買進後在下方「持股登記」填一筆，這裡就會提醒你什麼時候賣。</p>';
+  }
+
+
+  // ---------- 持股健檢：用三條線描述現況（不是回測過的賣出規則） ----------
+  const STN = [['多頭強', '#ef4444'], ['多頭整理', '#f59e0b'], ['空頭反彈', '#38bdf8'], ['空頭', '#22c55e']];
+  function healthOf(code, now, ph) {
+    const raw = HIST[code]; if (!raw || raw.length < 80) return null;
+    let rows = raw.map(r => ({ d: r.d, o: +r.o, h: +r.h, l: +r.l, c: +r.c, v: +r.v, ref: r.ref == null ? null : +r.ref }));
+    const q = Q[code];
+    if (q && q.traded && q.price && q.date === now.date.replace(/-/g, '') && rows.at(-1).d < now.date && ph.k !== 'pre')
+      rows.push({ d: now.date, o: q.open || q.price, h: q.high || q.price, l: q.low || q.price, c: q.price, v: (q.vol || 0) * 1000, ref: q.prev || null });
+    const R = Lines.adjust(rows), L = Lines.compute(R), n = R.length - 1;
+    const C = R.map(r => r.c), m60 = Lines.sma(C, 60)[n], m20 = Lines.sma(C, 20)[n];
+    let lastSig = -1; for (let i = n; i >= Math.max(0, n - 60); i--) if (L.sig[i]) { lastSig = i; break; }
+    const live = rows.at(-1).d === now.date && !DATES.includes(now.date);
+    return { st: L.state[n], trend: L.trend[n], trend5: L.trend[n - 5], mom: L.mom[n], flow: L.flow[n], c: C[n], m20, m60,
+      r5: C[n] / C[n - 5] - 1, sig: lastSig >= 0 ? { t: L.sig[lastSig], d: R[lastSig].d, ago: n - lastSig } : null, live };
+  }
+  function healthHtml(p, now, ph) {
+    const h = healthOf(p.code, now, ph);
+    if (!h) return `<p class="muted small">健檢：${HIST[p.code] ? '歷史資料不足 80 天' : '讀取歷史資料中…'}</p>`;
+    const warn = [], good = [];
+    if (h.st != null) (h.st >= 2 ? warn : good).push(`狀態 ${STN[h.st][0]}`);
+    (h.trend > 0 ? good : warn).push(`趨勢${h.trend > 0 ? '為正' : '為負'}（${h.trend > h.trend5 ? '比 5 天前上升' : '比 5 天前下降'}）`);
+    (h.c > h.m60 ? good : warn).push(`${h.c > h.m60 ? '站上' : '跌破'} 60 日線（${pct(h.c / h.m60 - 1)}）`);
+    (h.flow > 0 ? good : warn).push(`資金${h.flow > 0 ? '流入' : '流出'}`);
+    if (h.mom < -0.10) warn.push(`超跌：比 26 日線低 ${(-h.mom * 100).toFixed(1)}%（回測中這種位置常有反彈，但也可能續跌）`);
+    else if (h.mom > 0.15) warn.push(`短線過熱：比 26 日線高 ${(h.mom * 100).toFixed(1)}%`);
+    if (h.sig && h.sig.ago <= 5) (h.sig.t === 'sell' ? warn : good).push(`${h.sig.ago === 0 ? '今天' : h.sig.ago + ' 天前'}出現${h.sig.t === 'sell' ? '賣點（短線轉弱）' : '買點（短線轉強）'}`);
+    const score = warn.length; const v = score >= 4 ? ['警示', '#ef4444'] : score >= 2 ? ['注意', '#f59e0b'] : ['健康', '#22c55e'];
+    return `<div class="health"><span class="tag" style="background:${v[1]}">健檢：${v[0]}</span>
+      <span class="small muted">${h.live ? '含今天盤中價' : '以最近收盤計算'}｜動能 ${pct(h.mom)}｜近 5 日 ${pct(h.r5)}｜20 日線 ${fmt(h.m20)}｜60 日線 ${fmt(h.m60)}</span>
+      ${warn.length ? `<p class="small"><b class="dnc2">要留意：</b>${warn.map(esc).join('；')}</p>` : ''}
+      ${good.length ? `<p class="small"><b class="ok2">正面：</b>${good.map(esc).join('；')}</p>` : ''}
+      ${p.rule === 'X' ? '<p class="muted small">這是自己買的股票，不在回測規則內：健檢只描述現況。回測顯示三條線的買賣點本身並沒有比隨機進出好，請把它當參考，不要當成賣出訊號。</p>' : ''}
+    </div>`;
+  }
+  async function loadHistories() {
+    const codes = [...new Set(POS.filter(p => !p.sell_date).map(p => p.code))].filter(c => !HIST[c]);
+    await Promise.all(codes.map(async c => { try { HIST[c] = await api.history(c); } catch (e) { HIST[c] = []; } }));
+    render();
+  }
+
+  // ---------- 訊號紀錄：最近幾天出現過的買進訊號與之後的表現 ----------
+  function renderRecent(now) {
+    const el = $('#recent'); if (!el) return;
+    const rows = []; const held = new Set(POS.filter(p => !p.sell_date).map(p => p.code));
+    for (const day of RECENT) for (const b of (day.buys || [])) rows.push({ d: day.d, ...b });
+    if (!rows.length) { el.innerHTML = '<p class="muted">最近沒有買進訊號。</p>'; return; }
+    el.innerHTML = `<div class="scroll"><table class="tbl"><tr><th>訊號日</th><th>股票</th><th>規則</th><th>訊號日收盤</th><th>現價</th><th>之後漲跌</th><th>停利價</th><th></th></tr>${rows.map(r => {
+      const q = Q[r.code] || {}; const rule = RULE(r.rule); const ch = q.price ? q.price / r.close - 1 : NaN;
+      return `<tr><td>${esc(r.d.slice(5).replace('-', '/'))}</td><td><a href="chart.html${demo ? '?demo' : ''}#${esc(r.code)}">${esc(r.name)} ${esc(r.code)}</a></td><td>${esc(rule.name)}</td><td>${fmt(r.close)}</td><td>${fmt(q.price)}</td><td class="${cls(ch)}">${pct(ch)}</td><td>約 ${fmt(roundUp(r.close * (1 + rule.tp)))}</td><td>${held.has(r.code) ? '持有中' : ''}</td></tr>`; }).join('')}</table></div>
+      <p class="muted small">停利價以訊號日收盤估算，實際以你的買進價計算。</p>`;
   }
 
   function buyList() {
@@ -252,9 +311,9 @@
     $('#capOk').onclick = async () => { const v = +$('#capEdit input').value; if (v > 0) { CAP = v; await api.setCapital(v); } render(); };
   });
 
-  async function reloadPos() { POS = (await api.positions()).map(p => ({ ...p, buy_price: +p.buy_price, sell_price: p.sell_price == null ? null : +p.sell_price })); render(); }
+  async function reloadPos() { POS = (await api.positions()).map(p => ({ ...p, buy_price: +p.buy_price, sell_price: p.sell_price == null ? null : +p.sell_price })); render(); loadHistories(); }
   async function load(force) {
-    const codes = ['t00', ...new Set([...(PLAN ? PLAN.buys.map(b => b.code) : []), ...POS.filter(p => !p.sell_date).map(p => p.code), ...(PLAN ? PLAN.watch.map(w => w.code) : [])])];
+    const codes = ['t00', ...new Set([...(PLAN ? PLAN.buys.map(b => b.code) : []), ...POS.filter(p => !p.sell_date).map(p => p.code), ...(PLAN ? PLAN.watch.map(w => w.code) : []), ...RECENT.flatMap(d => (d.buys || []).map(b => b.code))])].slice(0, 600);
     try { const r = await api.quotes(codes); Q = r.quotes || {}; QAT = r.at ? new Date(r.at).toLocaleTimeString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false }) : null; QERR = r.failed ? `部分行情抓取失敗（${r.failed} 批）` : ''; }
     catch (e) { QERR = '即時行情讀取失敗：' + (e.message || e); }
     render();
@@ -265,7 +324,8 @@
       const [plan, dates, stocks, cap] = await Promise.all([api.plan(), api.dates(), api.stocks().catch(() => []), api.capital()]);
       PLAN = plan; DATES = dates; CAP = cap; stocks.forEach(s => NAMES[s.code] = s.name);
       if (PLAN) [...PLAN.buys, ...PLAN.watch].forEach(s => NAMES[s.code] = NAMES[s.code] || s.name);
-      await reloadPos(); await load();
+      RECENT = await api.recentPlans().catch(() => []);
+      await reloadPos(); await load(); loadHistories();
       // 盤中每 60 秒更新一次
       timer = setInterval(() => { const ph = phase(taipeiNow()); if (ph.k === 'open' && !document.hidden) load(); }, 60000);
       document.addEventListener('visibilitychange', () => { if (!document.hidden && phase(taipeiNow()).k === 'open') load(); });

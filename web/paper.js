@@ -167,32 +167,38 @@
   const BT = { swing: ['波段買點', '#ff1f1f', 1], short: ['短線買點', '#fb923c', 1], three: ['三線翻多', '#64748b'], flip: ['短線翻多', '#64748b'], breakout: ['帶量突破', '#64748b'], pullback: ['多頭拉回轉強', '#64748b'] };
   let BF = (() => { try { return JSON.parse(localStorage.getItem('vtBF')) || Object.keys(BT); } catch (e) { return Object.keys(BT); } })();
   let PLANS = null, BQ = {}, BQAT = 0, BMORE = 30;
-  async function loadBuys() {
-    const box = $('#buyList'); if (!box) return;
+  let BHTML = '', BINFO = '', BRUN = null;
+  const withTimeout = (p, ms, what) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error(what + '逾時')), ms))]);
+  function loadBuys() {
+    const show = () => { const b = $('#buyList'); if (b && BHTML) { b.innerHTML = BHTML; b.querySelectorAll('[data-qbuy]').forEach(qbuy); const m = $('#blmore'); if (m) m.onclick = () => { BMORE += 30; BRUN = null; loadBuys(); }; const r = $('#blretry'); if (r) r.onclick = () => { BQAT = 0; PLANS = null; loadBuys(); }; } const i = $('#blInfo'); if (i) i.textContent = BINFO; };
+    show(); // 先顯示上一次的結果，避免一直「讀取中」
+    if (BRUN) return BRUN.then(show);
+    BRUN = loadBuys0().finally(() => { BRUN = null; }).then(show);
+    return BRUN;
+  }
+  async function loadBuys0() {
     try {
       const t = S.now;
-      if (!PLANS) { const { data, error } = await sb.from('daily_plan').select('d,signals:data->signals,market:data->market,r20cut:data->r20cut,panicN:data->panicN').order('d', { ascending: false }).limit(2); if (error) throw error; PLANS = data || []; }
+      if (!PLANS) { const { data, error } = await withTimeout(sb.from('daily_plan').select('d,signals:data->signals,market:data->market,r20cut:data->r20cut,panicN:data->panicN').order('d', { ascending: false }).limit(2), 20000, '讀取買點'); if (error) throw error; PLANS = data || []; }
       const P = PLANS.find(p => p.d < t.date), todayPlan = PLANS.find(p => p.d === t.date);
       const trading = t.dow > 0 && t.dow < 6 && t.hm >= '09:00' && !todayPlan;
-      if (trading && P && !P.state) { const { data } = await sb.from('daily_plan').select('state:data->state').eq('d', P.d).limit(1); P.state = data && data[0] ? data[0].state : null; } // 盤中即時才需要（比較大）
+      if (trading && P && !P.state) { const { data } = await withTimeout(sb.from('daily_plan').select('state:data->state').eq('d', P.d).limit(1), 20000, '讀取盤中資料').catch(() => ({ data: null })); P.state = data && data[0] ? data[0].state : null; } // 盤中即時才需要（比較大）
       if (Date.now() - BQAT > 100e3) { const codes = ['t00', ...new Set([...(trading && P && P.state ? Object.keys(P.state) : []), ...((todayPlan || PLANS[0] || {}).signals || []).map(s => s.code)])];
-        const r = await authFetch(sb, '/api/quotes?codes=' + codes.slice(0, 1200).join(',')); BQ = (await r.json()).quotes || {}; BQAT = Date.now(); }
+        const r = await withTimeout(authFetch(sb, '/api/quotes?codes=' + codes.slice(0, 1200).join(',')), 25000, '即時報價'); if (!r.ok) throw new Error('即時報價 ' + r.status); BQ = (await r.json()).quotes || {}; BQAT = Date.now(); }
       let list = [], when = '';
-      if (trading && P && P.state && BQ.t00 && BQ.t00.date === t.date.replace(/-/g, '')) {
+      if (trading && P && P.state && window.LiveSig && BQ.t00 && BQ.t00.date === t.date.replace(/-/g, '')) {
         const L = LiveSig.liveSignals(P, BQ, t.hm > '13:30' ? '13:30' : t.hm, BQ.t00.price); list = L.list.map(x => ({ ...x, types: [...x.types] })); when = t.hm < '13:31' ? `盤中即時 ${t.hm}` : '今天收盤';
       } else { const P1 = todayPlan || PLANS[0]; if (P1) { list = (P1.signals || []).map(s => ({ code: s.code, name: s.name, price: s.close, prev: s.close / (1 + s.chg), val20: s.val20, types: s.types.slice() })); when = `${P1.d} 收盤`; } }
       const total = +S.account.cash + (S.positions || []).reduce((a, p) => a + (((S.quotes || {})[p.code] || {}).price || +p.cost / +p.shares) * +p.shares, 0);
       const per = Math.max(10000, Math.min(total * 0.1, 100000));
       const rank = x => (x.types.includes('swing') ? 2 : 0) + (x.types.includes('short') ? 1 : 0);
       const F = list.filter(x => x.types.some(k => BF.includes(k))).sort((a, b) => rank(b) - rank(a) || b.val20 - a.val20);
-      $('#blInfo').textContent = `${when}｜${F.length} 檔`;
-      box.innerHTML = F.length ? `<div class="scroll"><table class="tbl"><tr><th>股票</th><th>買點</th><th>現價</th><th>漲跌</th><th>建議買</th><th></th></tr>${F.slice(0, BMORE).map(x => { const q = BQ[x.code] || {}; const px = q.price || x.price; const chg = (q.prev || x.prev) ? px / (q.prev || x.prev) - 1 : NaN; const lots = Math.max(1, Math.floor(per / (px * 1000))); const has = (S.positions || []).some(p => p.code === x.code);
-        return `<tr><td><a href="chart.html#${esc(x.code)}">${esc(x.name)} ${esc(x.code)}</a></td><td>${x.types.map(k => `<span class="tag" style="background:${BT[k][1]};color:#fff">${BT[k][0]}</span>`).join(' ')}</td><td>${fmt(px)}</td><td class="${cls(chg)}">${pct(chg, 2)}</td><td>${has ? '已持有' : `${lots} 張`}</td><td><button class="small ghost" data-qbuy="${esc(x.code)}" data-lots="${lots}" data-note="照系統${esc(x.types.map(k => BT[k][0]).join('＋'))}">帶入下單</button></td></tr>`; }).join('')}</table></div>
+      BINFO = `${when}｜${F.length} 檔`;
+      BHTML = F.length ? `<div class="scroll"><table class="tbl"><tr><th>股票</th><th>買點</th><th>現價</th><th>漲跌</th><th>建議買</th><th></th></tr>${F.slice(0, BMORE).map(x => { const q = BQ[x.code] || {}; const px = q.price || x.price; const chg = (q.prev || x.prev) ? px / (q.prev || x.prev) - 1 : NaN; const lots = Math.max(1, Math.floor(per / (px * 1000))); const has = (S.positions || []).some(p => p.code === x.code);
+        return `<tr><td><a href="chart.html#${esc(x.code)}">${esc(x.name)} ${esc(x.code)}</a></td><td>${x.types.filter(k => BT[k]).map(k => `<span class="tag" style="background:${BT[k][1]};color:#fff">${BT[k][0]}</span>`).join(' ')}</td><td>${fmt(px)}</td><td class="${cls(chg)}">${pct(chg, 2)}</td><td>${has ? '已持有' : `${lots} 張`}</td><td><button class="small ghost" data-qbuy="${esc(x.code)}" data-lots="${lots}" data-note="照系統${esc(x.types.filter(k => BT[k]).map(k => BT[k][0]).join('＋'))}">帶入下單</button></td></tr>`; }).join('')}</table></div>
         ${F.length > BMORE ? `<button id="blmore" class="ghost small">再顯示 30 檔（共 ${F.length}）</button>` : ''}
         <p class="muted small">灰色買點回測和隨便買差不多，列出來給你練習判斷；紅、橘兩種是回測有效的。完整說明和 K 線在「今日買點」頁。</p>` : '<p class="muted small">目前選的買點類型今天沒有股票。</p>';
-      box.querySelectorAll('[data-qbuy]').forEach(qbuy);
-      const m = $('#blmore'); if (m) m.onclick = () => { BMORE += 30; loadBuys(); };
-    } catch (e) { box.innerHTML = `<p class="err small">買點讀取失敗：${esc(e.message || e)}</p>`; }
+    } catch (e) { BHTML = `<p class="err small">買點讀取失敗：${esc(e.message || e)} <button id="blretry" class="ghost small">重試</button></p>`; BINFO = ''; }
   }
   const qsell = b => b.onclick = () => { T.side = 'sell'; T.code = b.dataset.qsell; const sh = +b.dataset.sh; if (sh % 1000 === 0) { T.unit = 'lot'; T.qty = sh / 1000; } else { T.unit = 'share'; T.qty = sh; } T.note = '照導師建議'; render(); quote(T.code); $('#ticket').scrollIntoView({ behavior: 'smooth' }); };
   const qbuy = b => b.onclick = () => { T.side = 'buy'; T.code = b.dataset.qbuy; T.unit = 'lot'; T.qty = +b.dataset.lots; T.note = b.dataset.note || '照系統波段買點'; render(); quote(T.code); $('#ticket').scrollIntoView({ behavior: 'smooth' }); };
@@ -227,7 +233,7 @@
     inp.onblur = () => setTimeout(() => { $('#wsugg').classList.add('hidden'); if (inp.value.trim() && inp.value.trim() !== T.code && /^[0-9A-Za-z]{4,6}$/.test(inp.value.trim())) pick(inp.value.trim()); }, 200);
     document.querySelectorAll('[data-sellc]').forEach(b => b.onclick = () => { T.side = 'sell'; T.code = b.dataset.sellc; const sh = +b.dataset.sh; if (sh % 1000 === 0) { T.unit = 'lot'; T.qty = sh / 1000; } else { T.unit = 'share'; T.qty = sh; } render(); quote(T.code); $('#ticket').scrollIntoView({ behavior: 'smooth' }); });
     document.querySelectorAll('[data-qbuy]').forEach(qbuy); document.querySelectorAll('[data-qsell]').forEach(qsell);
-    document.querySelectorAll('[data-bt]').forEach(c => c.onchange = () => { BF = [...document.querySelectorAll('[data-bt]:checked')].map(x => x.dataset.bt); try { localStorage.setItem('vtBF', JSON.stringify(BF)); } catch (e) {} c.closest('label').classList.toggle('on', c.checked); BMORE = 30; loadBuys(); });
+    document.querySelectorAll('[data-bt]').forEach(c => c.onchange = () => { BF = [...document.querySelectorAll('[data-bt]:checked')].map(x => x.dataset.bt); try { localStorage.setItem('vtBF', JSON.stringify(BF)); } catch (e) {} c.closest('label').classList.toggle('on', c.checked); BMORE = 30; BHTML = ''; loadBuys(); });
     loadBuys();
     document.querySelectorAll('[data-cancel]').forEach(b => b.onclick = async () => { if (!await ask('取消這筆預約單？', '<p>取消後不會成交。</p>', '取消預約單', true)) return; try { await api('POST', { action: 'cancel', id: +b.dataset.cancel }); load(); } catch (e) { alert(e.message); } });
     const ns = $('#newseason'); if (ns) ns.onclick = () => { $('#vt').insertAdjacentHTML('afterbegin', startHtml(true)); bindStart(); window.scrollTo({ top: 0, behavior: 'smooth' }); };

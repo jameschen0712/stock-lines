@@ -82,7 +82,18 @@
     if (error) { $('#loginErr').textContent = '帳號或密碼不正確'; return; } boot();
   });
   $('#logout').addEventListener('click', async () => { if (sb) await sb.auth.signOut(); location.reload(); });
-  if (demo) $('#logout').classList.add('hidden');
+  if (demo) { $('#logout').classList.add('hidden'); $('#pwBtn').classList.add('hidden'); }
+  $('#pwBtn').addEventListener('click', () => { $('#pwBox').classList.toggle('hidden'); $('#pwMsg').textContent = ''; $('#pw1').focus(); });
+  $('#pwCancel').addEventListener('click', () => { $('#pwForm').reset(); $('#pwBox').classList.add('hidden'); });
+  $('#pwForm').addEventListener('submit', async e => {
+    e.preventDefault(); const a = $('#pw1').value, b = $('#pw2').value;
+    if (a !== b) { $('#pwMsg').textContent = '兩次輸入的密碼不一樣'; return; }
+    if (a.length < 6) { $('#pwMsg').textContent = '至少要 6 個字'; return; }
+    $('#pwMsg').textContent = '儲存中…';
+    const { error } = await sb.auth.updateUser({ password: a });
+    if (error) { $('#pwMsg').textContent = /same|different/i.test(error.message) ? '新密碼不能和舊密碼一樣' : /weak|short|length/i.test(error.message) ? '密碼太簡單，請加長或混用英文數字' : '修改失敗：' + error.message; return; }
+    $('#pwForm').reset(); $('#pwMsg').textContent = '✅ 密碼已更新，下次登入請用新密碼';
+  });
 
   // ---------- 狀態 ----------
   let PULSE = null, PERR = '', PAT = 0, PLAN = null, DATES = [], NAMES = {}, POS = [], CAP = 1000000, Q = {}, QAT = null, QERR = '', timer = null, HIST = {}, RECENT = [];

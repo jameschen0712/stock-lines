@@ -27,8 +27,20 @@
     <nav class="nav"><a class="on" href="./">今日操作</a><a href="chart.html" data-keep>個股走勢</a><a href="pulse.html" data-keep>個股把脈</a><a href="help.html">教學</a></nav>
     <span class="grow"></span>
     <button id="capBtn" class="ghost" title="設定總資金">資金 <b id="capTxt">—</b></button>
+    <button id="pwBtn" class="ghost" title="修改密碼">改密碼</button>
     <button id="logout" class="ghost" title="登出">登出</button>
   </header>
+
+  <section id="pwBox" class="block hidden">
+    <h2>修改密碼</h2>
+    <form id="pwForm" class="posform">
+      <label>新密碼<input id="pw1" type="password" minlength="6" autocomplete="new-password" required></label>
+      <label>再輸入一次<input id="pw2" type="password" minlength="6" autocomplete="new-password" required></label>
+      <button type="submit">儲存新密碼</button><button type="button" id="pwCancel" class="ghost">取消</button>
+      <span id="pwMsg" class="muted small"></span>
+    </form>
+    <p class="muted small">至少 6 個字，建議 8 個字以上、英文和數字混用。改好後下次登入用新密碼。</p>
+  </section>
 
   <section id="status" class="status"></section>
   <p id="notice" class="notice hidden"></p>

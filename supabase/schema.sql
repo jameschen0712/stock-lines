@@ -115,3 +115,49 @@ revoke all on public.alerts_sent from anon;
 grant select on public.alerts_sent to authenticated;
 grant all on public.alerts_sent to service_role;
 grant all on all tables in schema public to service_role;
+
+-- ===== 模擬帳號（紙上交易，2026-12-11 加入）=====
+-- 每個交易日 13:00 由提醒程式（Worker）照導師建議＋今日操作自動下單，持股寫在模擬帳號自己的 positions。
+create table if not exists public.paper_accounts (
+  sim_user_id uuid primary key references auth.users(id) on delete cascade,  -- 模擬帳號
+  src_user_id uuid references auth.users(id) on delete set null,             -- 從哪個帳號複製持股（報告也傳給他）
+  started     date,                 -- 開始日（第一次執行時填）
+  cash        numeric,              -- 現金
+  start_value numeric,              -- 開始時總資產
+  start_ix    numeric,              -- 開始時加權指數
+  active      boolean not null default true,
+  created_at  timestamptz default now()
+);
+create table if not exists public.paper_orders (
+  id          bigint generated always as identity primary key,
+  sim_user_id uuid not null references auth.users(id) on delete cascade,
+  code text not null, name text, shares integer not null, limit_price numeric not null,
+  kind text, reason text, buy_into jsonb, created date not null, done date
+);
+create table if not exists public.paper_trades (
+  id          bigint generated always as identity primary key,
+  sim_user_id uuid not null references auth.users(id) on delete cascade,
+  d date not null, hm text, side text not null, code text not null, name text,
+  shares integer not null, price numeric not null, fee numeric, tax numeric, kind text, reason text
+);
+create table if not exists public.paper_equity (
+  sim_user_id uuid not null references auth.users(id) on delete cascade,
+  d date not null, cash numeric, value numeric, total numeric, ix numeric,
+  primary key (sim_user_id, d)
+);
+alter table public.paper_accounts enable row level security;
+alter table public.paper_orders   enable row level security;
+alter table public.paper_trades   enable row level security;
+alter table public.paper_equity   enable row level security;
+drop policy if exists "paper own" on public.paper_accounts;
+create policy "paper own" on public.paper_accounts for select to authenticated using (sim_user_id = auth.uid() or src_user_id = auth.uid());
+drop policy if exists "paper orders own" on public.paper_orders;
+create policy "paper orders own" on public.paper_orders for select to authenticated using (sim_user_id in (select sim_user_id from public.paper_accounts where sim_user_id = auth.uid() or src_user_id = auth.uid()));
+drop policy if exists "paper trades own" on public.paper_trades;
+create policy "paper trades own" on public.paper_trades for select to authenticated using (sim_user_id in (select sim_user_id from public.paper_accounts where sim_user_id = auth.uid() or src_user_id = auth.uid()));
+drop policy if exists "paper equity own" on public.paper_equity;
+create policy "paper equity own" on public.paper_equity for select to authenticated using (sim_user_id in (select sim_user_id from public.paper_accounts where sim_user_id = auth.uid() or src_user_id = auth.uid()));
+revoke all on public.paper_accounts, public.paper_orders, public.paper_trades, public.paper_equity from anon;
+grant select on public.paper_accounts, public.paper_orders, public.paper_trades, public.paper_equity to authenticated;
+grant all on public.paper_accounts, public.paper_orders, public.paper_trades, public.paper_equity to service_role;
+grant usage, select on all sequences in schema public to service_role;

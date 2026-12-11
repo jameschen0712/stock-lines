@@ -6,6 +6,7 @@
 // 規則與網頁一致：A 強勢股急殺、B 超跌跳空、P 恐慌反轉日（停利、20 個交易日到期），自訂停損／目標／提醒價。
 
 import { checkup } from '../../shared/gather.js';
+import { decide, RULES as PRULES, heldDays as pHeld } from '../../shared/paper.js';
 import stats from '../../web/data/stats.json';
 
 const UA = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36', Accept: 'application/json' };
@@ -27,6 +28,7 @@ function db(env) {
   return {
     get: async path => { const r = await fetch(base + path, { headers: H }); if (!r.ok) throw new Error(`select ${path} ${r.status} ${await r.text()}`); return r.json(); },
     patch: async (path, body) => { const r = await fetch(base + path, { method: 'PATCH', headers: { ...H, Prefer: 'return=minimal' }, body: JSON.stringify(body) }); if (!r.ok) throw new Error(`patch ${r.status} ${await r.text()}`); },
+    upsert: async (table, rows) => { const r = await fetch(base + table, { method: 'POST', headers: { ...H, Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify(rows) }); if (!r.ok) throw new Error(`upsert ${r.status} ${await r.text()}`); },
     insert: async (table, rows) => { const r = await fetch(base + table, { method: 'POST', headers: { ...H, Prefer: 'resolution=ignore-duplicates,return=representation' }, body: JSON.stringify(rows) }); if (!r.ok) throw new Error(`insert ${r.status} ${await r.text()}`); return r.json(); },
   };
 }
@@ -166,6 +168,75 @@ async function closeJudge(env, onlyUser) {
   return `close judge ${n}`;
 }
 
+// ---------- 13:00 模擬帳號（紙上交易）：照導師建議＋今日操作自動下單 ----------
+// 規則寫在 shared/paper.js 開頭。模擬帳號由使用者在 Supabase 建立，並在 paper_accounts 填 sim_user_id／src_user_id。
+async function paperRun(env, opts = {}) {
+  const D = db(env); const now = tpe();
+  let accts = await D.get('paper_accounts?select=*&active=eq.true'); if (opts.src) accts = accts.filter(a => a.src_user_id === opts.src); if (!accts.length) return 'paper: no accounts';
+  const T = await quotes(['t00']); if (!T.t00 || T.t00.ymd !== now.ymd || now.hm < '09:05' || now.hm > '13:30') return 'paper: market closed';
+  const plan = await latestPlan(D); const cal = await calendar(D);
+  const out = [];
+  for (const A of accts) {
+    const sim = A.sim_user_id;
+    if ((await D.get(`paper_equity?select=d&sim_user_id=eq.${sim}&d=eq.${now.date}`)).length) { out.push('already ran'); continue; }
+    // 第一次：複製來源帳號的持股與資金
+    if (!A.started) {
+      const src = await D.get(`positions?select=*&sell_date=is.null&user_id=eq.${A.src_user_id}`);
+      const st = (await D.get(`settings?select=capital&user_id=eq.${A.src_user_id}`))[0];
+      const capital = st ? +st.capital : 1000000;
+      await D.get(`positions?select=id&user_id=eq.${sim}&limit=1`).then(async r => { if (r.length) await fetch(`${env.SUPABASE_URL}/rest/v1/positions?user_id=eq.${sim}`, { method: 'DELETE', headers: { apikey: env.SUPABASE_SERVICE_KEY, Authorization: `Bearer ${env.SUPABASE_SERVICE_KEY}` } }); });
+      if (src.length) await D.insert('positions', src.map(p => ({ user_id: sim, code: p.code, name: p.name, rule: p.rule, buy_date: p.buy_date, buy_price: p.buy_price, shares: p.shares, tp: p.tp, max_days: p.max_days, stop_price: p.stop_price, target_price: p.target_price, alert_price: p.alert_price, note: '從原帳號複製' })));
+      await D.upsert('settings', [{ user_id: sim, capital, notify: false }]);
+      const cost = src.reduce((a, p) => a + p.shares * p.buy_price, 0);
+      A.cash = Math.max(0, capital - cost); A.started = now.date; A.fresh = true;
+    }
+    const pos = await D.get(`positions?select=*&sell_date=is.null&user_id=eq.${sim}`);
+    const orders = await D.get(`paper_orders?select=*&done=is.null&sim_user_id=eq.${sim}`);
+    const capital = +((await D.get(`settings?select=capital&user_id=eq.${sim}`))[0] || { capital: 1000000 }).capital;
+    const live = plan && plan.d < now.date;
+    const codes = ['t00', ...new Set([...pos.map(p => p.code), ...orders.map(o => o.code), ...(plan ? (plan.strong || []).map(s => s.code) : []), ...(live ? [...plan.buys.map(b => b.code), ...plan.watch.map(w => w.code)] : [])])];
+    const Q = await quotes(codes);
+    let P = { cards: [], advice: null }; if (pos.length) { try { P = await checkup(pos, [], { stats, plan, peers: false }); } catch (e) { out.push('checkup failed ' + e.message); } }
+    const hits = live && now.hm >= '13:00' ? evalWatch(plan, Q).hits : [];
+    const since = cal.slice(-5)[0] || now.date;
+    const recentGuard = (await D.get(`paper_trades?select=code&sim_user_id=eq.${sim}&kind=eq.guard20&d=gte.${since}`)).map(r => r.code);
+    const R = decide({ today: now.date, cal, cash: +A.cash, capital, pos, orders, Q, cards: P.cards, advice: P.advice, plan, hits, recentGuard });
+    // 賣：指定那筆（回測規則）或先進先出
+    const trades = [];
+    for (const s of R.sells) {
+      let need = s.shares; const rows = s.posId ? pos.filter(p => p.id === s.posId) : pos.filter(p => p.code === s.code && !p._done).sort((a, b) => a.buy_date < b.buy_date ? -1 : 1);
+      for (const p of rows) { if (need <= 0) break; const n = Math.min(need, +p.shares - (p._used || 0)); if (n <= 0) continue; need -= n; p._used = (p._used || 0) + n;
+        if (p._used >= +p.shares) { await D.patch(`positions?id=eq.${p.id}`, { shares: +p.shares, sell_date: now.date, sell_price: s.price }); p._done = true; }
+        else { await D.patch(`positions?id=eq.${p.id}`, { shares: +p.shares - n }); p.shares = +p.shares - n; p._used -= n;
+          await D.insert('positions', [{ user_id: sim, code: p.code, name: p.name, rule: p.rule, buy_date: p.buy_date, buy_price: p.buy_price, shares: n, tp: p.tp, max_days: p.max_days, sell_date: now.date, sell_price: s.price, note: '模擬帳號部分賣出' }]); } }
+      trades.push({ sim_user_id: sim, d: now.date, hm: now.hm, side: 'sell', code: s.code, name: s.name, shares: s.shares, price: s.price, fee: s.fee, tax: s.tax, kind: s.kind, reason: s.why });
+    }
+    for (const id of R.cancel) await D.patch(`paper_orders?id=eq.${id}`, { done: now.date });
+    if (R.newOrders.length) await D.insert('paper_orders', R.newOrders.map(o => ({ ...o, sim_user_id: sim, created: now.date })));
+    if (R.buys.length) await D.insert('positions', R.buys.map(b => ({ user_id: sim, code: b.code, name: b.name, rule: b.rule, buy_date: now.date, buy_price: b.price, shares: b.shares, tp: PRULES[b.rule] && PRULES[b.rule].tp || null, max_days: 20, note: b.why })));
+    for (const b of R.buys) trades.push({ sim_user_id: sim, d: now.date, hm: now.hm, side: 'buy', code: b.code, name: b.name, shares: b.shares, price: b.price, fee: b.fee, tax: 0, kind: b.rule, reason: b.why });
+    if (trades.length) await D.insert('paper_trades', trades);
+    // 結算
+    const after = await D.get(`positions?select=code,shares,buy_price&sell_date=is.null&user_id=eq.${sim}`);
+    const value = after.reduce((a, p) => a + p.shares * ((Q[p.code] && Q[p.code].price) || +p.buy_price), 0), total = R.cash + value, ix = Q.t00 && Q.t00.price;
+    const patch = { cash: Math.round(R.cash) };
+    if (A.fresh) Object.assign(patch, { started: now.date, start_value: Math.round(total + trades.reduce((a, t) => a + (+t.fee || 0) + (+t.tax || 0), 0)), start_ix: ix });
+    await D.patch(`paper_accounts?sim_user_id=eq.${sim}`, patch);
+    await D.upsert('paper_equity', [{ sim_user_id: sim, d: now.date, cash: Math.round(R.cash), value: Math.round(value), total: Math.round(total), ix }]);
+    // 報告給來源帳號
+    const sv = A.fresh ? patch.start_value : +A.start_value, six = A.fresh ? ix : +A.start_ix;
+    const days = pHeld(cal, A.started, now.date) + (A.fresh ? 0 : 0);
+    const L = [`<b>模擬帳號 ${now.date.slice(5).replace('-', '/')} ${now.hm}</b>${A.fresh ? '（第一天：已複製你的持股）' : `（第 ${days + 1} 個交易日）`}`];
+    L.push(`總資產 ${fmt(total)}（現金 ${fmt(R.cash)}、股票 ${fmt(value)}）\n開始以來 ${pct(total / sv - 1, 2)}，同期加權 ${six && ix ? pct(ix / six - 1, 2) : '—'}`);
+    L.push(trades.length ? '<b>今天照建議做了</b>\n' + trades.map(t => `${t.side === 'buy' ? '🟥 買' : '🟩 賣'} ${esc(t.name)} ${t.code} ${t.shares.toLocaleString()} 股 @ ${fmt(t.price)}\n　${esc(t.reason)}`).join('\n') : '今天沒有要動作的建議。');
+    if (R.newOrders.length) L.push('<b>新掛單（等反彈）</b>\n' + R.newOrders.map(o => `⏳ ${esc(o.name)} ${o.code} ${o.shares.toLocaleString()} 股掛 ${fmt(o.limit_price)}，最多等 20 個交易日\n　${esc(o.reason)}`).join('\n'));
+    const src = A.src_user_id && (await D.get(`settings?select=tg_chat_id&user_id=eq.${A.src_user_id}`))[0];
+    if (src && src.tg_chat_id && !opts.quiet) await sendLong(env, src.tg_chat_id, L.join('\n\n') + '\n\n<i>模擬交易，不是真的下單。</i>');
+    out.push(`${trades.length} trades, total ${Math.round(total)}`);
+  }
+  return 'paper: ' + out.join('; ');
+}
+
 // ---------- 盤後報告（17:40，或 /report 隨時要） ----------
 async function daily(env, onlyUser) {
   const D = db(env); const now = tpe();
@@ -218,6 +289,7 @@ async function webhook(env, request) {
   } else if (/^\/stop/.test(m.text)) { await D.patch(`settings?tg_chat_id=eq.${chat}`, { notify: false }); await send(env, chat, '已暫停通知。輸入 /go 恢復。'); }
   else if (/^\/go/.test(m.text)) { await D.patch(`settings?tg_chat_id=eq.${chat}`, { notify: true }); await send(env, chat, '已恢復通知。'); }
   else if (/^\/now/.test(m.text)) { const rows = await D.get(`settings?select=user_id&tg_chat_id=eq.${chat}`); if (rows.length) await closeJudge(env, rows[0].user_id); else await send(env, chat, '還沒綁定。'); }
+  else if (/^\/paper/.test(m.text)) { const rows = await D.get(`settings?select=user_id&tg_chat_id=eq.${chat}`); const r = rows.length ? await paperRun(env, { src: rows[0].user_id }) : 'not linked'; if (/closed|no accounts|already/.test(r)) await send(env, chat, r.includes('closed') ? '現在不是盤中（09:05～13:30），模擬帳號只在盤中執行。' : r.includes('already') ? '模擬帳號今天已經執行過了。' : '還沒有模擬帳號（paper_accounts 沒有你的資料）。'); }
   else if (/^\/report/.test(m.text)) { const rows = await D.get(`settings?select=user_id&tg_chat_id=eq.${chat}`); if (rows.length) await daily(env, rows[0].user_id); else await send(env, chat, '還沒綁定。請到股脈網站產生綁定代碼。'); }
   else await send(env, chat, '請到股脈網站「今日操作」→「Telegram 提醒」產生綁定代碼，再傳 /start 代碼 給我。');
   return new Response('ok');
@@ -239,7 +311,7 @@ export default {
   },
   async scheduled(event, env, ctx) {
     const now = tpe();
-    const job = event.cron.startsWith('40 9 ') ? daily(env) : event.cron.startsWith('10 1 ') ? openBrief(env) : event.cron.startsWith('0 5 ') ? closeJudge(env) : intraday(env);
+    const job = event.cron.startsWith('40 9 ') ? daily(env) : event.cron.startsWith('10 1 ') ? openBrief(env) : event.cron.startsWith('0 5 ') ? Promise.allSettled([closeJudge(env), paperRun(env)]).then(r => r.map(x => x.status === 'fulfilled' ? x.value : 'ERR ' + (x.reason && x.reason.message)).join(' | ')) : intraday(env);
     ctx.waitUntil(job.then(r => console.log(event.cron, r)).catch(e => console.error(event.cron, e)));
     void now;
   },

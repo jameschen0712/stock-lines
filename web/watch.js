@@ -45,6 +45,21 @@
     for (const p of PLANS) { const age = PLANS.indexOf(p); for (const s of p.swing || []) if (s.code === code) out.push({ kind: 'swing', d: p.d, rules: s.rules, fresh: age === 0 && p.d === t.date }); for (const b of p.buys || []) if (b.code === code) out.push({ kind: 'short', d: p.d, rules: b.rule, fresh: age === 0 }); }
     return out;
   };
+  // 上方的走勢檢視：照目前排序上一檔／下一檔
+  let ORDER = [], VIEW = null;
+  function posRefresh() { const k = ORDER.indexOf(VIEW); $('#wvpos').textContent = ORDER.length ? `${k + 1} / ${ORDER.length}` : ''; document.querySelectorAll('.buyc').forEach(c => c.classList.toggle('open', c.dataset.code === VIEW)); }
+  function view(code) {
+    VIEW = code; const box = $('#wview'); box.classList.remove('hidden');
+    const w = W.find(x => x.code === code) || {}; const q = Q[code] || {}; const chg = q.price && q.prev ? q.price / q.prev - 1 : NaN;
+    $('#wvname').innerHTML = `<b>${esc(w.name || q.name || code)}</b> <span class="cd">${esc(code)}</span> <span class="${cls(chg)}">${fmt(q.price)}（${pct(chg, 2)}）</span>`;
+    $('#wvbtns').innerHTML = `<a class="btnlink" href="chart.html#${esc(code)}">完整走勢</a><a class="btnlink ghostlink" href="pulse.html#${esc(code)}">把脈</a><a class="btnlink vtlink" href="paper.html?buy=${esc(code)}">模擬買進</a>`;
+    const m = box.querySelector('.mini'); const old = m.querySelector('canvas'); const cv = old.cloneNode(); old.replaceWith(cv); m.querySelector('.mtitle').textContent = '讀取中…';
+    MiniChart(sb, code, m, PLANS); posRefresh(); box.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+  const step = d => { if (!ORDER.length) return; let k = ORDER.indexOf(VIEW); k = k < 0 ? 0 : (k + d + ORDER.length) % ORDER.length; view(ORDER[k]); };
+  document.addEventListener('keydown', e => { if (!VIEW || /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) return; if (e.key === 'ArrowRight') { e.preventDefault(); step(1); } else if (e.key === 'ArrowLeft') { e.preventDefault(); step(-1); } });
+  setTimeout(() => { $('#wvprev').onclick = () => step(-1); $('#wvnext').onclick = () => step(1); $('#wvclose').onclick = () => { VIEW = null; $('#wview').classList.add('hidden'); posRefresh(); }; }, 0);
+
   function render() {
     const t = now();
     $('#status').innerHTML = `<span><b>${t.date.slice(5).replace('-', '/')} ${t.hm}</b></span><span class="muted small">行情 ${QAT || '—'}</span><button id="rf" class="ghost small">更新</button>`; $('#rf').onclick = async () => { await quotes(); render(); };
@@ -63,7 +78,10 @@
           <div class="btns"><a class="btnlink" href="chart.html#${esc(w.code)}">完整走勢</a><a class="btnlink ghostlink" href="pulse.html#${esc(w.code)}">把脈</a><a class="btnlink vtlink" href="paper.html?buy=${esc(w.code)}">模擬買進</a><button class="ghost small" data-del="${w.id}">移除</button></div></div>
       </article>`;
     }).join('') : '<p class="muted">還沒有自選股。在上面輸入代號或名稱加入，例如 2330。</p>';
-    document.querySelectorAll('.buyc .tap').forEach(row => row.onclick = () => { const c = row.closest('.buyc'); const m = c.querySelector('.mini'); const opening = m.classList.contains('hidden'); m.classList.toggle('hidden'); c.classList.toggle('open', opening); if (opening && !m.dataset.done) { m.dataset.done = '1'; MiniChart(sb, c.dataset.code, m, PLANS); } });
+    ORDER = items.map(x => x.w.code);
+    document.querySelectorAll('.buyc .tap').forEach(row => row.onclick = () => view(row.closest('.buyc').dataset.code));
+    if (VIEW && ORDER.includes(VIEW)) posRefresh();
+    if (0) document.querySelectorAll('.buyc .tap').forEach(row => row.onclick = () => { const c = row.closest('.buyc'); const m = c.querySelector('.mini'); const opening = m.classList.contains('hidden'); m.classList.toggle('hidden'); c.classList.toggle('open', opening); if (opening && !m.dataset.done) { m.dataset.done = '1'; MiniChart(sb, c.dataset.code, m, PLANS); } });
     document.querySelectorAll('[data-note]').forEach(inp => inp.onchange = async () => { const { error } = await sb.from('watchlist').update({ note: inp.value.trim() || null }).eq('id', +inp.dataset.note); $('#wmsg').textContent = error ? '備註儲存失敗：' + error.message : '備註已儲存'; const w = W.find(x => x.id === +inp.dataset.note); if (w && !error) w.note = inp.value.trim(); });
     document.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => { if (b.dataset.confirm !== '1') { b.dataset.confirm = '1'; b.textContent = '確定移除？'; return; } const { error } = await sb.from('watchlist').delete().eq('id', +b.dataset.del); if (error) { $('#wmsg').textContent = '移除失敗：' + error.message; return; } await reload(); render(); });
   }

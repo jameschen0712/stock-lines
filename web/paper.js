@@ -121,8 +121,41 @@
     return `<section class="block vttoday"><h2>今天建議的操作 <span class="muted small">${TD ? `大盤${TD.bull ? '在季線上（多頭）' : TD.bull === false ? '在季線下（空頭）' : ''}` : ''}</span></h2>
       ${P.length ? `<h3>模擬持股怎麼調整</h3>${adv}${dueH}` : ''}
       <h3>今天的波段買點</h3>${sw}
-      <p class="small"><a href="buy.html">看全部買點（短線、三線翻多…）→</a></p></section>`;
+      <h3>今日買點（全部） <span class="muted small" id="blInfo"></span></h3>
+      <div class="bltypes">${Object.entries(BT).map(([k, t]) => `<label class="tchip ${BF.includes(k) ? 'on' : ''}" style="--c:${t[1]}"><input type="checkbox" data-bt="${k}" ${BF.includes(k) ? 'checked' : ''}>${t[0]}${t[2] ? '<i>回測有效</i>' : ''}</label>`).join('')}</div>
+      <div id="buyList"><p class="muted small">讀取中…</p></div></section>`;
   }
+
+  // ---- 今日買點（全部，盤中即時；和「今日買點」頁同一套） ----
+  const BT = { swing: ['波段買點', '#ff1f1f', 1], short: ['短線買點', '#fb923c', 1], three: ['三線翻多', '#64748b'], flip: ['短線翻多', '#64748b'], breakout: ['帶量突破', '#64748b'], pullback: ['多頭拉回轉強', '#64748b'] };
+  let BF = (() => { try { return JSON.parse(localStorage.getItem('vtBF')) || Object.keys(BT); } catch (e) { return Object.keys(BT); } })();
+  let PLANS = null, BQ = {}, BQAT = 0, BMORE = 30;
+  async function loadBuys() {
+    const box = $('#buyList'); if (!box) return;
+    try {
+      if (!PLANS) { const { data, error } = await sb.from('daily_plan').select('d,data').order('d', { ascending: false }).limit(3); if (error) throw error; PLANS = (data || []).map(r => ({ d: r.d, ...r.data })); }
+      const t = S.now; const P = PLANS.find(p => p.d < t.date), todayPlan = PLANS.find(p => p.d === t.date);
+      const trading = t.dow > 0 && t.dow < 6 && t.hm >= '09:00' && !todayPlan;
+      if (Date.now() - BQAT > 100e3) { const codes = ['t00', ...new Set([...(trading && P && P.state ? Object.keys(P.state) : []), ...((todayPlan || PLANS[0] || {}).signals || []).map(s => s.code)])];
+        const r = await authFetch(sb, '/api/quotes?codes=' + codes.slice(0, 1200).join(',')); BQ = (await r.json()).quotes || {}; BQAT = Date.now(); }
+      let list = [], when = '';
+      if (trading && P && P.state && BQ.t00 && BQ.t00.date === t.date.replace(/-/g, '')) {
+        const L = LiveSig.liveSignals(P, BQ, t.hm > '13:30' ? '13:30' : t.hm, BQ.t00.price); list = L.list.map(x => ({ ...x, types: [...x.types] })); when = t.hm < '13:31' ? `盤中即時 ${t.hm}` : '今天收盤';
+      } else { const P1 = todayPlan || PLANS[0]; if (P1) { list = (P1.signals || []).map(s => ({ code: s.code, name: s.name, price: s.close, prev: s.close / (1 + s.chg), val20: s.val20, types: s.types.slice() })); when = `${P1.d} 收盤`; } }
+      const total = +S.account.cash + (S.positions || []).reduce((a, p) => a + (((S.quotes || {})[p.code] || {}).price || +p.cost / +p.shares) * +p.shares, 0);
+      const per = Math.max(10000, Math.min(total * 0.1, 100000));
+      const rank = x => (x.types.includes('swing') ? 2 : 0) + (x.types.includes('short') ? 1 : 0);
+      const F = list.filter(x => x.types.some(k => BF.includes(k))).sort((a, b) => rank(b) - rank(a) || b.val20 - a.val20);
+      $('#blInfo').textContent = `${when}｜${F.length} 檔`;
+      box.innerHTML = F.length ? `<div class="scroll"><table class="tbl"><tr><th>股票</th><th>買點</th><th>現價</th><th>漲跌</th><th>建議買</th><th></th></tr>${F.slice(0, BMORE).map(x => { const q = BQ[x.code] || {}; const px = q.price || x.price; const chg = (q.prev || x.prev) ? px / (q.prev || x.prev) - 1 : NaN; const lots = Math.max(1, Math.floor(per / (px * 1000))); const has = (S.positions || []).some(p => p.code === x.code);
+        return `<tr><td><a href="chart.html#${esc(x.code)}">${esc(x.name)} ${esc(x.code)}</a></td><td>${x.types.map(k => `<span class="tag" style="background:${BT[k][1]};color:#fff">${BT[k][0]}</span>`).join(' ')}</td><td>${fmt(px)}</td><td class="${cls(chg)}">${pct(chg, 2)}</td><td>${has ? '已持有' : `${lots} 張`}</td><td><button class="small ghost" data-qbuy="${esc(x.code)}" data-lots="${lots}" data-note="照系統${esc(x.types.map(k => BT[k][0]).join('＋'))}">帶入下單</button></td></tr>`; }).join('')}</table></div>
+        ${F.length > BMORE ? `<button id="blmore" class="ghost small">再顯示 30 檔（共 ${F.length}）</button>` : ''}
+        <p class="muted small">灰色買點回測和隨便買差不多，列出來給你練習判斷；紅、橘兩種是回測有效的。完整說明和 K 線在「今日買點」頁。</p>` : '<p class="muted small">目前選的買點類型今天沒有股票。</p>';
+      box.querySelectorAll('[data-qbuy]').forEach(qbuy);
+      const m = $('#blmore'); if (m) m.onclick = () => { BMORE += 30; loadBuys(); };
+    } catch (e) { box.innerHTML = `<p class="err small">買點讀取失敗：${esc(e.message || e)}</p>`; }
+  }
+  const qbuy = b => b.onclick = () => { T.side = 'buy'; T.code = b.dataset.qbuy; T.unit = 'lot'; T.qty = +b.dataset.lots; T.note = b.dataset.note || '照系統波段買點'; render(); quote(T.code); $('#ticket').scrollIntoView({ behavior: 'smooth' }); };
 
   function adminHtml() {
     if (!ADMIN || !ADMIN.rows) return '';
@@ -143,7 +176,9 @@
     $('#wsugg').onclick = e => { const li = e.target.closest('li[data-i]'); if (li) pick(list[+li.dataset.i].code); };
     inp.onblur = () => setTimeout(() => { $('#wsugg').classList.add('hidden'); if (inp.value.trim() && inp.value.trim() !== T.code && /^[0-9A-Za-z]{4,6}$/.test(inp.value.trim())) pick(inp.value.trim()); }, 200);
     document.querySelectorAll('[data-sellc]').forEach(b => b.onclick = () => { T.side = 'sell'; T.code = b.dataset.sellc; const sh = +b.dataset.sh; if (sh % 1000 === 0) { T.unit = 'lot'; T.qty = sh / 1000; } else { T.unit = 'share'; T.qty = sh; } render(); quote(T.code); $('#ticket').scrollIntoView({ behavior: 'smooth' }); });
-    document.querySelectorAll('[data-qbuy]').forEach(b => b.onclick = () => { T.side = 'buy'; T.code = b.dataset.qbuy; T.unit = 'lot'; T.qty = +b.dataset.lots; T.note = '照系統波段買點'; render(); quote(T.code); $('#ticket').scrollIntoView({ behavior: 'smooth' }); });
+    document.querySelectorAll('[data-qbuy]').forEach(qbuy);
+    document.querySelectorAll('[data-bt]').forEach(c => c.onchange = () => { BF = [...document.querySelectorAll('[data-bt]:checked')].map(x => x.dataset.bt); try { localStorage.setItem('vtBF', JSON.stringify(BF)); } catch (e) {} c.closest('label').classList.toggle('on', c.checked); BMORE = 30; loadBuys(); });
+    loadBuys();
     document.querySelectorAll('[data-cancel]').forEach(b => b.onclick = async () => { try { await api('POST', { action: 'cancel', id: +b.dataset.cancel }); load(); } catch (e) { alert(e.message); } });
     const ns = $('#newseason'); if (ns) ns.onclick = () => { $('#vt').insertAdjacentHTML('afterbegin', startHtml(true)); bindStart(); window.scrollTo({ top: 0, behavior: 'smooth' }); };
   }

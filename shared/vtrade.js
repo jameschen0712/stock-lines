@@ -24,7 +24,7 @@ export function vdb(url, key) {
 }
 
 // 現在能不能盤中成交
-export function marketOpen(q, now = taipei()) { return now.dow > 0 && now.dow < 6 && now.hm >= '09:00' && now.hm < '13:30' && q && q.traded && q.date === now.date; }
+export function marketOpen(q, now = taipei()) { return now.dow > 0 && now.dow < 6 && now.hm >= '09:00' && now.hm < '13:30' && q && q.traded && String(q.date).replace(/-/g, '') === now.date.replace(/-/g, ''); }
 
 // 預約單哪一天開盤成交：09:00 前下的當天，其他是下一個平日（遇到休市就用之後第一個有交易的日子）
 export function targetDay(createdAtIso) { const c = taipei(Date.parse(createdAtIso)); return isWeekday(c.date) && c.hm < '09:00' ? c.date : nextWeekday(c.date); }

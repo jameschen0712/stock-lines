@@ -271,3 +271,10 @@ grant select, insert, update, delete on public.vt_replays, public.vt_challenges 
 grant usage, select on all sequences in schema public to service_role;
 -- 加權指數加上開高低、成交金額（百萬元）
 alter table public.index_daily add column if not exists o numeric, add column if not exists h numeric, add column if not exists l numeric, add column if not exists v numeric;
+
+-- 籌碼：三大法人買賣超（張）、融資融券餘額（張）。只有伺服器讀寫（網頁經由 /api）
+create table if not exists public.chips (code text not null, d date not null, fi integer, it integer, dl integer, mb integer, sb integer, primary key (code, d));
+create index if not exists chips_d on public.chips (d);
+alter table public.chips enable row level security;
+grant select, insert, update, delete on public.chips to service_role;
+alter table public.vt_replays add column if not exists mode text default 'gm'; -- gm 股脈系統、basic 一般看盤

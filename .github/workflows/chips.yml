@@ -3,20 +3,33 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: 'probe 或 backfill'
+        description: 'probe 或 backfill（backfill 會分 6 段同時跑）'
         default: 'backfill'
       from:
-        description: '日期（probe：哪一天；backfill：從哪天開始）'
+        description: '日期（probe：哪一天）'
         default: '2023-07-01'
 jobs:
-  run:
+  probe:
+    if: ${{ github.event.inputs.mode == 'probe' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 300
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: '22' }
-      - run: node updater/chips.js ${{ github.event.inputs.mode }} ${{ github.event.inputs.from }}
+      - run: node updater/chips.js probe ${{ github.event.inputs.from }}
+  backfill:
+    if: ${{ github.event.inputs.mode == 'backfill' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        range: ['2023-07-01 2023-12-31', '2024-01-01 2024-06-30', '2024-07-01 2024-12-31', '2025-01-01 2025-06-30', '2025-07-01 2025-12-31', '2026-01-01 2026-12-31']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - run: node updater/chips.js backfill ${{ matrix.range }}
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}

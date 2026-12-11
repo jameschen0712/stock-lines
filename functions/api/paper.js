@@ -38,7 +38,7 @@ export async function onRequestGet({ request, env, waitUntil }) {
     }
     // ---- 歷史練習 ----
     const isAdm = async () => (await D.get(`vt_admins?select=user_id&user_id=eq.${u.id}`).catch(() => [])).length > 0;
-    const RPCOLS = 'id,email,status,challenge_id,blind,from_d,to_d,n,cash0,total,ret,ix_ret,mdd,sys_ret,trades,sells,wins,by_sig,created_at,updated_at';
+    const RPCOLS = 'id,email,status,challenge_id,blind,mode,from_d,to_d,n,cash0,total,ret,ix_ret,mdd,sys_ret,trades,sells,wins,by_sig,created_at,updated_at';
     if (url.searchParams.get('replays')) {
       const admin = await isAdm(); const all = url.searchParams.get('replays') === 'all' && admin;
       const rows = await D.get(`vt_replays?select=${RPCOLS}${all ? '' : `&user_id=eq.${u.id}`}&order=updated_at.desc&limit=500`);
@@ -131,14 +131,14 @@ export async function onRequestPost({ request, env }) {
     const isAdm = async () => (await D.get(`vt_admins?select=user_id&user_id=eq.${u.id}`).catch(() => [])).length > 0;
     const num = v => Number.isFinite(+v) ? +v : null;
     if (b.action === 'replay_progress') { // 進行中：存進度
-      const st = b.state || {}; const meta = { status: 'playing', blind: !!st.blind, challenge_id: st.challenge || null, from_d: st.days ? st.days[0] : null, to_d: st.days ? st.days[st.i] : null, n: st.days ? st.days.length : null, cash0: num(st.cash0), trades: st.orders ? st.orders.length : 0, state: st, updated_at: new Date().toISOString() };
+      const st = b.state || {}; const meta = { status: 'playing', mode: st.mode === 'basic' ? 'basic' : 'gm', blind: !!st.blind, challenge_id: st.challenge || null, from_d: st.days ? st.days[0] : null, to_d: st.days ? st.days[st.i] : null, n: st.days ? st.days.length : null, cash0: num(st.cash0), trades: st.orders ? st.orders.length : 0, state: st, updated_at: new Date().toISOString() };
       if (b.id) { await D.patch(`vt_replays?id=eq.${+b.id}&user_id=eq.${u.id}`, meta); return json({ ok: true, id: +b.id }); }
       const [row] = await D.insert('vt_replays', [{ user_id: u.id, email: u.email, ...meta }]); return json({ ok: true, id: row.id });
     }
     if (b.action === 'replay_abandon') { if (b.id) await D.del(`vt_replays?id=eq.${+b.id}&user_id=eq.${u.id}&status=eq.playing`); return json({ ok: true }); }
     if (b.action === 'replay_save') {
       const r = b.result || {};
-      const rec = { status: 'done', blind: !!r.blind, challenge_id: r.challenge || null, from_d: r.from, to_d: r.to, n: num(r.n), cash0: num(r.cash0), total: num(r.total), ret: num(r.ret), ix_ret: num(r.ixRet), mdd: num(r.mdd), sys_ret: num(r.sysRet), trades: num(r.trades), sells: num(r.sells), wins: num(r.wins), by_sig: r.bySig || null, orders: Array.isArray(r.orders) ? r.orders.slice(0, 2000) : null, review: r.review || null, state: null, updated_at: new Date().toISOString() };
+      const rec = { status: 'done', mode: r.mode === 'basic' ? 'basic' : 'gm', blind: !!r.blind, challenge_id: r.challenge || null, from_d: r.from, to_d: r.to, n: num(r.n), cash0: num(r.cash0), total: num(r.total), ret: num(r.ret), ix_ret: num(r.ixRet), mdd: num(r.mdd), sys_ret: num(r.sysRet), trades: num(r.trades), sells: num(r.sells), wins: num(r.wins), by_sig: r.bySig || null, orders: Array.isArray(r.orders) ? r.orders.slice(0, 2000) : null, review: r.review || null, state: null, updated_at: new Date().toISOString() };
       if (b.id) { await D.patch(`vt_replays?id=eq.${+b.id}&user_id=eq.${u.id}`, rec); return json({ ok: true, id: +b.id }); }
       const [row] = await D.insert('vt_replays', [{ user_id: u.id, email: u.email, ...rec }]); return json({ ok: true, id: row && row.id });
     }

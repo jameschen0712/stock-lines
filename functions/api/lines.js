@@ -73,6 +73,12 @@ export async function onRequestGet({ request, env }) {
       rows = (YD[code] || []).map(b => ({ d: b.d + ' ' + b.hm, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v, ref: null, ro: b.o, rh: b.h, rl: b.l, rc: b.c, adj: 0 })); idx = rows.map(r => IX[r.d] ?? null);
       if (rows.length < 30) return json({ error: `這個週期資料不足（${rows.length} 根）` }, 200);
     }
+    if (P.get('basic') === '1') { // 一般模式：原始 K 線＋籌碼，不含股脈的任何計算
+      const rs = rows.slice(-nMax); let chips = null;
+      if (tf === 'd' && code !== 't00') { const C = {}; for (let f = 0; f < 3000; f += 1000) { const r = await D.get(`chips?select=d,fi,it,dl,mb,sb&code=eq.${encodeURIComponent(code)}&d=gte.${rs[0].d}${until ? `&d=lte.${until}` : ''}&order=d&offset=${f}&limit=1000`).catch(() => []); r.forEach(x => C[x.d] = [x.fi, x.it, x.dl, x.mb, x.sb]); if (r.length < 1000) break; }
+        chips = rs.map(r => C[r.d] || null); }
+      return json({ code, tf, until, basic: 1, rows: rs.map(r => ({ d: r.d, o: r2(r.o), h: r2(r.h), l: r2(r.l), c: r2(r.c), v: Math.round(r.v || 0), ro: r2(r.ro), rh: r2(r.rh), rl: r2(r.rl), rc: r2(r.rc), adj: r2(r.adj || 0) })), idx: idx.slice(-nMax), chips }, 200, until ? 'private, max-age=3600' : 'private, max-age=60');
+    }
     let L = compute(rows); const k = rows.length - 1;
     // 大盤在 60 日線上嗎（歷史相似情況的分組用）
     const iv = idx.filter(Number.isFinite); const above = iv.length >= 60 ? iv.at(-1) > iv.slice(-60).reduce((a, b) => a + b, 0) / 60 : true;

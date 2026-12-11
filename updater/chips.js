@@ -68,11 +68,11 @@ async function probe(d) {
     if (!T.length) console.log('  raw:', JSON.stringify(j).slice(0, 300)); await sleep(2000); }
   const x = await day(d); console.log('parsed', x.n, JSON.stringify(x.rows.find(r => r.code === '2330')), JSON.stringify(x.rows.find(r => r.code === '6488')));
 }
-async function run(mode, from) {
+async function run(mode, from, to) {
   const db = require('./db');
   const fmt = t => new Date(t).toISOString().slice(0, 10); const end = fmt(Date.now() + 8 * 3600e3);
   const start = mode === 'backfill' ? (from || '2023-07-01') : fmt(Date.parse(end) - 10 * 864e5);
-  const days = []; for (let off = 0; ; off += 1000) { const r = await db.select(`index_daily?select=d&d=gte.${start}&order=d&offset=${off}&limit=1000`); days.push(...r.map(x => x.d)); if (r.length < 1000) break; }
+  const days = []; for (let off = 0; ; off += 1000) { const r = await db.select(`index_daily?select=d&d=gte.${start}${to ? `&d=lte.${to}` : ''}&order=d&offset=${off}&limit=1000`); days.push(...r.map(x => x.d)); if (r.length < 1000) break; }
   const have = new Set(); if (mode === 'backfill') for (let off = 0; ; off += 1000) { const r = await db.select(`chips?select=d&code=eq.2330&order=d&offset=${off}&limit=1000`); r.forEach(x => have.add(x.d)); if (r.length < 1000) break; }
   let n = 0;
   for (const d of days) { if (have.has(d)) continue;
@@ -81,4 +81,4 @@ async function run(mode, from) {
   console.log('籌碼完成', n, '天');
 }
 module.exports = { run, day, parseInst, parseMargin };
-if (require.main === module) { const [mode, arg] = process.argv.slice(2); (mode === 'probe' ? probe(arg || '2024-01-02') : run(mode, arg)).catch(e => { console.error(e); process.exit(1); }); }
+if (require.main === module) { const [mode, arg] = process.argv.slice(2); (mode === 'probe' ? probe(arg || '2024-01-02') : run(mode, arg, process.argv[4])).catch(e => { console.error(e); process.exit(1); }); }

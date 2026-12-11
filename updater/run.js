@@ -37,5 +37,6 @@ async function datesHave() {
   // 每天更新完，產生明天的操作計畫（買進名單、盤中預備名單）
   // 加權指數的開高低收（這個月；回補時從開始的月份補起）
   try { await require('./indexohlc').run(mode === 'backfill' ? start.slice(0, 7) : null); } catch (e) { console.error('加權指數開高低收失敗：', e.message); }
+  if (mode === 'daily') { try { await require('./chips').run('daily'); } catch (e) { console.error('籌碼更新失敗：', e.message); } }
   if (mode === 'daily') await signals.run().catch(e => { console.error('操作計畫產生失敗：', e.message); process.exitCode = 1; });
 })();

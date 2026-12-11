@@ -125,7 +125,7 @@
     if (role === 'stale') { n.textContent = `操作計畫停在 ${PLAN.d}。如果中間不是連假，代表收盤資料沒有更新（每天 16:40、19:20 自動更新），下面的買進名單可能已過期。`; n.classList.remove('hidden'); }
     else if (role === 'none') { n.textContent = '還沒有操作計畫：收盤更新程式第一次執行後就會出現。'; n.classList.remove('hidden'); }
     else n.classList.add('hidden');
-    renderSells(now, ph); renderBuys(now, ph, role); renderWatch(live, ph, role); renderRecent(now); renderClosed();
+    renderMarket(now, ph, role, live); renderSells(now, ph); renderBuys(now, ph, role); renderWatch(live, ph, role); renderRecent(now); renderClosed();
   }
 
   function renderSells(now, ph) {
@@ -207,6 +207,34 @@
       const q = Q[r.code] || {}; const rule = RULE(r.rule); const ch = q.price ? q.price / r.close - 1 : NaN;
       return `<tr><td>${esc(r.d.slice(5).replace('-', '/'))}</td><td><a href="chart.html${demo ? '?demo' : ''}#${esc(r.code)}">${esc(r.name)} ${esc(r.code)}</a></td><td>${esc(rule.name)}</td><td>${fmt(r.close)}</td><td>${fmt(q.price)}</td><td class="${cls(ch)}">${pct(ch)}</td><td>約 ${fmt(roundUp(r.close * (1 + rule.tp)))}</td><td>${held.has(r.code) ? '持有中' : ''}</td></tr>`; }).join('')}</table></div>
       <p class="muted small">停利價以訊號日收盤估算，實際以你的買進價計算。</p>`;
+  }
+
+
+  // ---------- 今日盤勢：加權、櫃買、均線位置、恐慌計數 ----------
+  function renderMarket(now, ph, role, live) {
+    const el = $('#mkt'); const t = Q.t00, o = Q.o00, mk = PLAN && PLAN.market;
+    const chg = x => x && x.price && x.prev ? x.price / x.prev - 1 : NaN;
+    const today = role !== 'tomorrow' && t && t.date === now.date.replace(/-/g, '');
+    const ct = chg(t), co = chg(o);
+    const idx = t && t.price ? t.price : mk && mk.close;
+    const ma60 = mk ? (role === 'tomorrow' ? mk.ma60 : mk.thrNext) : NaN, ma20 = mk ? (role === 'tomorrow' ? mk.ma20 : mk.thr20Next) : NaN;
+    const card = (nm, x, extra) => `<div class="mcard"><div class="mnm">${nm}</div><div class="mpx ${cls(chg(x))}">${fmt(x && x.price, 2)}</div>
+      <div class="${cls(chg(x))}">${x && x.prev ? (x.price - x.prev >= 0 ? '▲ ' : '▼ ') + fmt(Math.abs(x.price - x.prev), 2) + '（' + pct(chg(x), 2) + '）' : '—'}</div>
+      <div class="muted small">${x && x.low ? `今日區間 ${fmt(x.low, 0)}–${fmt(x.high, 0)}` : ''}${extra || ''}</div></div>`;
+    const lines = [];
+    if (Number.isFinite(ct)) {
+      const word = ct <= -0.03 ? '重挫' : ct <= -0.015 ? '大跌' : ct < -0.005 ? '小跌' : ct <= 0.005 ? '平盤附近' : ct < 0.015 ? '小漲' : ct < 0.03 ? '大漲' : '大漲（漲幅很大）';
+      lines.push(`<b>${today ? '今天' : '最近一個交易日'}加權${word}</b>（${pct(ct, 2)}）${Number.isFinite(co) ? `，櫃買${pct(co, 2)}${co < ct - 0.01 ? '，中小型股比權值股更弱' : co > ct + 0.01 ? '，中小型股比權值股強' : ''}` : ''}。`);
+    }
+    if (Number.isFinite(ma60)) lines.push(idx < ma60 ? `加權在 60 日線（約 ${fmt(ma60, 0)}）<b>之下</b>，屬空頭格局：「超跌跳空」規則會啟用；這種時候不追高，持股照停利價和期限處理。` : `加權在 60 日線（約 ${fmt(ma60, 0)}）之上，屬多頭格局${idx < ma20 ? '，但已跌破 20 日線，短線轉弱' : ''}。`);
+    if (mk && Number.isFinite(mk.r20)) lines.push(`近 5 日 ${pct(mk.r5)}、近 20 日 ${pct(mk.r20)}（到 ${mk.d} 收盤）。`);
+    if (live) {
+      const n = live.panicCount, N = PLAN.panicN;
+      lines.push(n >= N ? `<b class="upc">恐慌計數 ${n} 檔，已達 ${N} 檔門檻</b>：如果收盤仍在 ${N} 檔以上，就是「恐慌反轉日」，明天開盤買成交值最大的 10 檔（回測 2015–2026 共 18 次全部賺錢）。尾盤可先看下方預備名單。`
+        : n >= N / 2 ? `恐慌計數 ${n} 檔，接近 ${N} 檔門檻，收盤前再看一次。` : `恐慌計數 ${n} 檔（門檻 ${N}），還不是恐慌反轉日。`);
+    }
+    el.innerHTML = `<div class="mcards">${card('加權指數', t, Number.isFinite(ma60) ? `｜60 日線約 ${fmt(ma60, 0)}｜20 日線約 ${fmt(ma20, 0)}` : '')}${card('櫃買指數', o, '')}</div>
+      <div class="assess">${lines.map(l => `<p>${l}</p>`).join('') || '<p class="muted">等待行情…</p>'}<p class="muted small">盤勢評估是依目前漲跌、均線位置與恐慌計數整理的描述，只有「恐慌反轉日」和「超跌跳空」兩條有回測根據。</p></div>`;
   }
 
   function buyList() {
@@ -313,7 +341,7 @@
 
   async function reloadPos() { POS = (await api.positions()).map(p => ({ ...p, buy_price: +p.buy_price, sell_price: p.sell_price == null ? null : +p.sell_price })); render(); loadHistories(); }
   async function load(force) {
-    const codes = ['t00', ...new Set([...(PLAN ? PLAN.buys.map(b => b.code) : []), ...POS.filter(p => !p.sell_date).map(p => p.code), ...(PLAN ? PLAN.watch.map(w => w.code) : []), ...RECENT.flatMap(d => (d.buys || []).map(b => b.code))])].slice(0, 600);
+    const codes = ['t00', 'o00', ...new Set([...(PLAN ? PLAN.buys.map(b => b.code) : []), ...POS.filter(p => !p.sell_date).map(p => p.code), ...(PLAN ? PLAN.watch.map(w => w.code) : []), ...RECENT.flatMap(d => (d.buys || []).map(b => b.code))])].slice(0, 600);
     try { const r = await api.quotes(codes); Q = r.quotes || {}; QAT = r.at ? new Date(r.at).toLocaleTimeString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false }) : null; QERR = r.failed ? `部分行情抓取失敗（${r.failed} 批）` : ''; }
     catch (e) { QERR = '即時行情讀取失敗：' + (e.message || e); }
     render();

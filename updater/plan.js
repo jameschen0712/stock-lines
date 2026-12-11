@@ -36,9 +36,10 @@ function adjust(rows) {
 
 function buildPlan(stocks, rowsByCode, index) {
   const days = index.map(r => r.d); const N = days.length; const d = days[N - 1];
-  const IX = index.map(r => +r.c); const TX60 = sma(IX, 60);
+  const IX = index.map(r => +r.c); const TX60 = sma(IX, 60), TX20 = sma(IX, 20);
   const market = { d, close: IX[N - 1], ma60: TX60[N - 1], below60: IX[N - 1] < TX60[N - 1],
-    thrNext: IX.slice(N - 59).reduce((a, b) => a + b, 0) / 59 }; // 明天收盤低於這個數字 = 在 60 日線下
+    thrNext: IX.slice(N - 59).reduce((a, b) => a + b, 0) / 59, // 明天收盤低於這個數字 = 在 60 日線下
+    ma20: TX20[N - 1], thr20Next: IX.slice(N - 19).reduce((a, b) => a + b, 0) / 19, r5: IX[N - 1] / IX[N - 6] - 1, r20: IX[N - 1] / IX[N - 21] - 1 };
   const U = [];
   for (const st of stocks) {
     if (st.market !== 'TWSE' || !/^[1-9]\d{3}$/.test(st.code)) continue;

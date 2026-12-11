@@ -161,14 +161,14 @@
       ${P.length ? `<h3>模擬持股怎麼調整</h3>${S.pulse ? adv : '<p class="muted small">導師建議計算中…</p>'}${dueH}${perHold()}` : ''}
       <h3>今天的波段買點</h3>${sw}
       <h3>今日買點（全部） <span class="muted small" id="blInfo"></span></h3>
-      <div class="bltypes">${Object.entries(BT).map(([k, t]) => `<label class="tchip ${BF.includes(k) ? 'on' : ''}" style="--c:${t[1]}"><input type="checkbox" data-bt="${k}" ${BF.includes(k) ? 'checked' : ''}>${t[0]}${t[2] ? '<i>回測有效</i>' : ''}</label>`).join('')}</div>
+      <div class="bltypes"><select id="bMode" class="sel"><option value="any" ${BMODE !== 'all' ? 'selected' : ''}>勾的符合任一種</option><option value="all" ${BMODE === 'all' ? 'selected' : ''}>勾的都要有</option></select>${Object.entries(BT).map(([k, t]) => `<label class="tchip ${BF.includes(k) ? 'on' : ''}" style="--c:${t[1]}"><input type="checkbox" data-bt="${k}" ${BF.includes(k) ? 'checked' : ''}>${t[0]}${t[2] ? '<i>回測有效</i>' : ''}</label>`).join('')}</div>
       <div id="buyList"><p class="muted small">讀取中…</p></div></section>`;
   }
 
   // ---- 今日買點（全部，盤中即時；和「今日買點」頁同一套） ----
   const BT = { swing: ['波段買點', '#ff1f1f', 1], short: ['短線買點', '#fb923c', 1], three: ['三線翻多', '#64748b'], flip: ['短線翻多', '#64748b'], breakout: ['帶量突破', '#64748b'], pullback: ['多頭拉回轉強', '#64748b'] };
   let BF = (() => { try { return JSON.parse(localStorage.getItem('vtBF')) || Object.keys(BT); } catch (e) { return Object.keys(BT); } })();
-  let PLANS = null, BQ = {}, BQAT = 0, BMORE = 30;
+  let PLANS = null, BQ = {}, BQAT = 0, BMORE = 30, BMODE = (() => { try { return localStorage.getItem('vtBMode') || 'any'; } catch (e) { return 'any'; } })();
   let BHTML = '', BINFO = '', BRUN = null;
   const withTimeout = (p, ms, what) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error(what + '逾時')), ms))]);
   function loadBuys() {
@@ -194,7 +194,7 @@
       const total = +S.account.cash + (S.positions || []).reduce((a, p) => a + (((S.quotes || {})[p.code] || {}).price || +p.cost / +p.shares) * +p.shares, 0);
       const per = Math.max(10000, Math.min(total * 0.1, 100000));
       const rank = x => (x.types.includes('swing') ? 2 : 0) + (x.types.includes('short') ? 1 : 0);
-      const F = list.filter(x => x.types.some(k => BF.includes(k))).sort((a, b) => rank(b) - rank(a) || b.val20 - a.val20);
+      const F = list.filter(x => BMODE === 'all' ? BF.length && BF.every(k => x.types.includes(k)) : x.types.some(k => BF.includes(k))).sort((a, b) => rank(b) - rank(a) || b.val20 - a.val20);
       BINFO = `${when}｜${F.length} 檔`;
       BHTML = F.length ? `<div class="scroll"><table class="tbl"><tr><th>股票</th><th>買點</th><th>現價</th><th>漲跌</th><th>建議買</th><th></th></tr>${F.slice(0, BMORE).map(x => { const q = BQ[x.code] || {}; const px = q.price || x.price; const chg = (q.prev || x.prev) ? px / (q.prev || x.prev) - 1 : NaN; const lots = Math.max(1, Math.floor(per / (px * 1000))); const has = (S.positions || []).some(p => p.code === x.code);
         return `<tr><td><a href="chart.html#${esc(x.code)}">${esc(x.name)} ${esc(x.code)}</a></td><td>${x.types.filter(k => BT[k]).map(k => `<span class="tag" style="background:${BT[k][1]};color:#fff">${BT[k][0]}</span>`).join(' ')}</td><td>${fmt(px)}</td><td class="${cls(chg)}">${pct(chg, 2)}</td><td>${has ? '已持有' : `${lots} 張`}</td><td><button class="small ghost" data-qbuy="${esc(x.code)}" data-lots="${lots}" data-note="照系統${esc(x.types.filter(k => BT[k]).map(k => BT[k][0]).join('＋'))}">帶入下單</button></td></tr>`; }).join('')}</table></div>

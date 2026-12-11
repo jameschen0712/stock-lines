@@ -152,7 +152,7 @@
   }
 
   // ---------- 每一天 ----------
-  let SECT = {}, SECF = '', LIST = [], NAVSRC = 'buy';
+  let SECT = {}, SECF = '', LIST = [], NAVSRC = 'buy', BMODE = LS.get('rp:bmode', 'any');
   const navList = () => NAVSRC === 'pos' ? Object.keys(R.pos) : NAVSRC === 'watch' ? (R.watch || []) : LIST;
   async function loadSectors() { // 族群：Yahoo 的產業分類，存在這台裝置 7 個交易日
     const c = LS.get('rp:sect', null); if (c && Date.now() - c.at < 7 * 864e5 && Object.keys(c.map).length > 100) { SECT = c.map; return; }
@@ -221,9 +221,10 @@
       </section>
       <section class="block" id="tBuy"><h2>今日買點 <span class="muted small">${esc(dl(d))} 收盤</span></h2>
         <div class="bltypes" id="tTypes">${Object.entries(TY).map(([k, t]) => { const n = (M.s[d] || []).filter(x => x[3].includes(k)).length; return `<label class="tchip ${BF.includes(k) ? 'on' : ''}" style="--c:${t[1]}" title="${esc(t[3])}"><input type="checkbox" data-bt="${k}" ${BF.includes(k) ? 'checked' : ''}>${t[0]}<b>${n}</b>${t[2] ? '<i>回測有效</i>' : ''}</label>`; }).join('')}</div>
-        <p class="muted small">按一下切換要不要顯示；有顏色的是目前會列出的。旁邊的數字是今天這種買點有幾檔。${(M.s[d] || []).some(x => /[ws]/.test(x[3])) ? '' : '<b>今天沒有波段或短線買點</b>（練習期間大約每 9 個交易日才出現一次），可以看灰色買點練習判斷，或按「下一天」。'}</p>
+        <p class="muted small">按一下切換要不要顯示；有勾的是目前會列出的（下面「買點條件」可以改成「勾的都要有」，例如只勾三線翻多＋帶量突破，就只列同時有這兩種的）。旁邊的數字是今天這種買點有幾檔。${(M.s[d] || []).some(x => /[ws]/.test(x[3])) ? '' : '<b>今天沒有波段或短線買點</b>（練習期間大約每 9 個交易日才出現一次），可以看灰色買點練習判斷，或按「下一天」。'}</p>
         <div class="rpctl"><label>排序 <select id="oSort" class="sel"><option value="rank" ${SORT === 'rank' ? 'selected' : ''}>有效買點優先</option><option value="val" ${SORT === 'val' ? 'selected' : ''}>今天成交值大到小</option><option value="chg" ${SORT === 'chg' ? 'selected' : ''}>今天漲幅大到小</option><option value="sec" ${SORT === 'sec' ? 'selected' : ''}>依族群排在一起</option></select></label>
           <label>族群 <select id="oSec" class="sel"></select></label>
+          <label>買點條件 <select id="oMode" class="sel"><option value="any" ${BMODE !== 'all' ? 'selected' : ''}>勾的符合任一種</option><option value="all" ${BMODE === 'all' ? 'selected' : ''}>勾的都要有</option></select></label>
           <label>成交值至少 <select id="oVmin" class="sel">${[[0, '不限'], [100, '1 億'], [500, '5 億'], [1000, '10 億']].map(([v, t]) => `<option value="${v}" ${VMIN === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label></div>
         <div class="rpsearch"><input id="q" placeholder="想買別的股票？輸入代號，例如 2330" autocomplete="off"><button id="qgo" class="ghost small">查詢</button></div>
         <div id="blist"></div></section>
@@ -238,6 +239,7 @@
     document.querySelectorAll('[data-sf]').forEach(c => c.onchange = () => { SFX = [...document.querySelectorAll('[data-sf]:checked')].map(x => x.dataset.sf); LS.set('rp:sellf', SFX); renderDay(); });
     document.querySelectorAll('[data-bt]').forEach(c => c.onchange = () => { BF = [...document.querySelectorAll('[data-bt]:checked')].map(x => x.dataset.bt); LS.set('rp:filter', BF); c.closest('label').classList.toggle('on', c.checked); MORE = 30; renderList(per); });
     $('#oSort').onchange = e => { SORT = e.target.value; LS.set('rp:sort', SORT); MORE = 30; renderList(per); };
+    $('#oMode').onchange = e => { BMODE = e.target.value; LS.set('rp:bmode', BMODE); MORE = 30; renderList(per); };
     $('#oSec').onchange = e => { SECF = e.target.value; MORE = 30; renderList(per); };
     $('#oVmin').onchange = e => { VMIN = +e.target.value; LS.set('rp:vmin', VMIN); MORE = 30; renderList(per); };
     $('#ksrc').onchange = e => { NAVSRC = e.target.value; const L = navList(); if (L.length && !L.includes(OPEN)) showK(L[0], true); else navRefresh(); };
@@ -273,7 +275,7 @@
   function renderList(per) {
     const d = D(), M = dayData(d); const sig = M.s[d] || [];
     const rank = x => (x[3].includes('w') ? 2 : 0) + (x[3].includes('s') ? 1 : 0);
-    const F0 = sig.filter(x => [...x[3]].some(k => BF.includes(k)) && (!VMIN || (x[5] ?? x[4]) >= VMIN));
+    const F0 = sig.filter(x => (BMODE === 'all' ? BF.length && BF.every(k => x[3].includes(k)) : [...x[3]].some(k => BF.includes(k))) && (!VMIN || (x[5] ?? x[4]) >= VMIN));
     const secs = {}; for (const x of F0) { const k = SECT[x[0]] || '其他'; secs[k] = (secs[k] || 0) + 1; }
     const sf = $('#oSec'); if (sf) { sf.innerHTML = `<option value="">全部族群（${F0.length}）</option>` + Object.entries(secs).sort((a, b) => b[1] - a[1]).map(([k, n]) => `<option value="${esc(k)}" ${SECF === k ? 'selected' : ''}>${esc(k)}（${n}）</option>`).join(''); if (SECF && !secs[SECF]) SECF = ''; sf.value = SECF; }
     const F = F0.filter(x => !SECF || (SECT[x[0]] || '其他') === SECF).sort(SORT === 'sec' ? (a, b) => (SECT[a[0]] || '其他').localeCompare(SECT[b[0]] || '其他', 'zh-Hant') || rank(b) - rank(a) || b[4] - a[4] : SORT === 'val' ? (a, b) => (b[5] ?? 0) - (a[5] ?? 0) : SORT === 'chg' ? (a, b) => b[2] - a[2] : (a, b) => rank(b) - rank(a) || b[4] - a[4]);

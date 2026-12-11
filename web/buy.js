@@ -110,15 +110,16 @@
     // 類型篩選
     const cnt = {}; for (const x of list) for (const k of x.types) cnt[k] = (cnt[k] || 0) + 1;
     $('#ftypes').innerHTML = Object.entries(TYPES).map(([k, T]) => `<label class="tchip ${F.types.includes(k) ? 'on' : ''}" style="--c:${T.color}" title="${esc(T.stat)}"><input type="checkbox" data-type="${k}" ${F.types.includes(k) ? 'checked' : ''}>${T.name}<b>${cnt[k] || 0}</b>${T.good ? '<i>回測有效</i>' : ''}</label>`).join('') +
-      `<button class="ghost small" id="tAll">全選</button><button class="ghost small" id="tGood">只看回測有效</button>`;
+      `<button class="ghost small" id="tAll">全選</button><button class="ghost small" id="tGood">只看回測有效</button><select id="tMode" class="sel"><option value="any" ${F.mode !== 'all' ? 'selected' : ''}>勾的符合任一種</option><option value="all" ${F.mode === 'all' ? 'selected' : ''}>勾的都要有</option></select>`;
     document.querySelectorAll('[data-type]').forEach(c => c.onchange = () => { F.types = [...document.querySelectorAll('[data-type]:checked')].map(x => x.dataset.type); save(); });
+    $('#tMode').onchange = e => { F.mode = e.target.value; save(); };
     $('#tAll').onclick = () => { F.types = Object.keys(TYPES); save(); }; $('#tGood').onclick = () => { F.types = ['swing', 'short']; save(); };
     $('#f60').checked = F.a60; $('#ftrend').checked = F.trend; $('#fval').checked = F.val; $('#fprice').value = F.price; $('#fsort').value = F.sort; if (document.activeElement !== $('#fq')) $('#fq').value = F.q;
     // 套用
     const [pLo, pHi] = F.price ? F.price.split('-').map(v => v === '' ? null : +v) : [null, null];
     const q = F.q.trim();
     const rank = x => (x.types.has('swing') ? 100 : 0) + (x.types.has('short') ? 50 : 0) + x.types.size;
-    let L = list.filter(x => [...x.types].some(k => F.types.includes(k)))
+    let L = list.filter(x => F.mode === 'all' ? F.types.length && F.types.every(k => x.types.has ? x.types.has(k) : x.types.includes(k)) : [...x.types].some(k => F.types.includes(k)))
       .filter(x => !F.a60 || x.above60 !== false).filter(x => !F.trend || x.trendUp !== false).filter(x => !F.val || (x.val20 || 0) >= 1e8)
       .filter(x => (pLo == null || x.price >= pLo) && (pHi == null || x.price < pHi)).filter(x => !q || x.code.startsWith(q) || (x.name || '').includes(q));
     const chg = x => x.prev ? x.price / x.prev - 1 : -9;

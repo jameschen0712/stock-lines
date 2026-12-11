@@ -29,11 +29,19 @@ export function marketOpen(q, now = taipei()) { return now.dow > 0 && now.dow < 
 // 預約單哪一天開盤成交：09:00 前下的當天，其他是下一個平日（遇到休市就用之後第一個有交易的日子）
 export function targetDay(createdAtIso) { const c = taipei(Date.parse(createdAtIso)); return isWeekday(c.date) && c.hm < '09:00' ? c.date : nextWeekday(c.date); }
 
+// 放空：保證金九成、借券費 0.08%（賣出時收）；擔保維持率低於 130% 強制回補
+export const MARGIN = 0.9, BORROW = 0.0008, KEEP = 1.3;
+// 一個部位現在值多少（放空：保證金＋賣出淨得－現在買回要花的錢）
+export const posValue = (p, px) => +p.shares >= 0 ? (px || +p.cost / +p.shares) * +p.shares : +p.cost * (1 + MARGIN) - (px || +p.cost / -p.shares) * -p.shares;
+// 擔保維持率＝（保證金＋賣出淨得）÷ 現在市值
+export const keepRatio = (p, px) => +p.shares < 0 && px ? +p.cost * (1 + MARGIN) / (px * -p.shares) : null;
+
 // 成交一筆：更新現金、持股，回傳要寫回委託的欄位；做不到（錢不夠、股數不夠）回傳 { cancel: 原因 }
 export async function fill(D, acct, o, price, when) {
   const sh = +o.shares; const amt = price * sh;
   const pos = (await D.get(`vt_positions?select=*&account_id=eq.${acct.id}&code=eq.${encodeURIComponent(o.code)}`))[0];
   if (o.side === 'buy') {
+    if (pos && +pos.shares < 0) return { cancel: '這檔你正在放空，要先回補才能買進' };
     const f = fee(amt); if (+acct.cash < amt + f) return { cancel: `現金不夠（需要 ${Math.round(amt + f).toLocaleString()} 元，剩 ${Math.round(+acct.cash).toLocaleString()} 元）` };
     acct.cash = +acct.cash - amt - f;
     if (pos) await D.patch(`vt_positions?account_id=eq.${acct.id}&code=eq.${encodeURIComponent(o.code)}`, { shares: +pos.shares + sh, cost: +pos.cost + amt + f, name: o.name });
@@ -41,6 +49,26 @@ export async function fill(D, acct, o, price, when) {
     await D.patch(`vt_accounts?id=eq.${acct.id}`, { cash: acct.cash });
     return { status: 'filled', price, fee: f, tax: 0, filled_at: new Date().toISOString(), filled_d: when.date };
   }
+  if (o.side === 'short') { // 融券賣出（放空）：先賣後買；保證金九成，用賣出淨得計算
+    if (pos && +pos.shares > 0) return { cancel: '這檔你有買進的持股，要先賣掉才能放空' };
+    const f = fee(amt), t = tax(amt), b = Math.round(amt * BORROW); const N = amt - f - t - b; const margin = N * MARGIN;
+    if (+acct.cash < margin) return { cancel: `現金不夠付保證金（需要 ${Math.round(margin).toLocaleString()} 元，剩 ${Math.round(+acct.cash).toLocaleString()} 元）` };
+    acct.cash = +acct.cash - margin;
+    if (pos) await D.patch(`vt_positions?account_id=eq.${acct.id}&code=eq.${encodeURIComponent(o.code)}`, { shares: +pos.shares - sh, cost: +pos.cost + N, name: o.name });
+    else await D.insert('vt_positions', [{ account_id: acct.id, user_id: acct.user_id, code: o.code, name: o.name, shares: -sh, cost: N, first_buy: when.date, signal: 'shortsell' }]);
+    await D.patch(`vt_accounts?id=eq.${acct.id}`, { cash: acct.cash });
+    return { status: 'filled', price, fee: f + b, tax: t, filled_at: new Date().toISOString(), filled_d: when.date };
+  }
+  if (o.side === 'cover') { // 融券買回（回補）
+    if (!pos || +pos.shares >= 0 || -pos.shares < sh) return { cancel: `放空的股數不夠（現在放空 ${pos && +pos.shares < 0 ? -pos.shares : 0} 股）` };
+    const f = fee(amt); const part = sh / -pos.shares; const Np = +pos.cost * part; const pnl = Np - amt - f;
+    acct.cash = +acct.cash + Np * MARGIN + Np - amt - f;
+    if (-pos.shares === sh) await D.del(`vt_positions?account_id=eq.${acct.id}&code=eq.${encodeURIComponent(o.code)}`);
+    else await D.patch(`vt_positions?account_id=eq.${acct.id}&code=eq.${encodeURIComponent(o.code)}`, { shares: +pos.shares + sh, cost: +pos.cost - Np });
+    await D.patch(`vt_accounts?id=eq.${acct.id}`, { cash: acct.cash });
+    return { status: 'filled', price, fee: f, tax: 0, pnl: Math.round(pnl), filled_at: new Date().toISOString(), filled_d: when.date };
+  }
+  if (pos && +pos.shares < 0) return { cancel: '這檔是放空部位，要用「回補」' };
   if (!pos || +pos.shares < sh) return { cancel: `持股不夠（現有 ${pos ? pos.shares : 0} 股）` };
   const f = fee(amt), t = tax(amt); const costPart = +pos.cost * sh / +pos.shares; const pnl = amt - f - t - costPart;
   acct.cash = +acct.cash + amt - f - t;
@@ -87,7 +115,7 @@ export function signalOf(plans, code, liveTypes, now = taipei()) {
 // 每天的總資產（一天一筆，重複寫只會更新）
 export async function snapshot(D, acct, Q, now = taipei()) {
   const pos = await D.get(`vt_positions?select=code,shares,cost&account_id=eq.${acct.id}`);
-  const value = pos.reduce((a, p) => a + ((Q[p.code] && Q[p.code].price) || +p.cost / +p.shares) * +p.shares, 0);
+  const value = pos.reduce((a, p) => a + posValue(p, Q[p.code] && Q[p.code].price), 0);
   const ix = Q.t00 && Q.t00.price;
   await D.upsert('vt_equity', [{ account_id: acct.id, user_id: acct.user_id, d: now.date, cash: Math.round(+acct.cash), value: Math.round(value), total: Math.round(+acct.cash + value), ix }], 'account_id,d');
   return { value, total: +acct.cash + value, ix };

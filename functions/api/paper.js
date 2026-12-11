@@ -7,7 +7,7 @@
 // 需要 Cloudflare 環境變數 SUPABASE_SERVICE_KEY（由網站管理者自己填）。使用者只能讀自己的資料，寫入一律經過這裡。
 import * as Y from '../../shared/yahoo.js';
 import { getUser } from '../../shared/edgeauth.js';
-import { vdb, taipei, marketOpen, fill, processPending, signalOf, snapshot, fee } from '../../shared/vtrade.js';
+import { vdb, taipei, marketOpen, fill, processPending, signalOf, snapshot, fee, posValue, keepRatio, KEEP } from '../../shared/vtrade.js';
 import { checkup } from '../../shared/gather.js';
 import stats from '../../web/data/stats.json';
 import '../../web/livesig.js';
@@ -72,7 +72,7 @@ export async function onRequestGet({ request, env, waitUntil }) {
     ]);
     if (wantPulse) {
       if (!acct) return json({ pulse: null });
-      const pos = await D.get(`vt_positions?select=*&account_id=eq.${acct.id}`);
+      const pos = (await D.get(`vt_positions?select=*&account_id=eq.${acct.id}`)).filter(p => +p.shares > 0); // 放空部位不做病歷卡
       if (!pos.length) return json({ pulse: null });
       try { return json({ pulse: await checkup(pos.map(p => ({ code: p.code, shares: +p.shares, buy_price: +p.cost / +p.shares, buy_date: p.first_buy })), [], { stats, plan: planRow, chips: false, peers: false }) }); }
       catch (e) { return json({ pulse: { error: e.message } }); }
@@ -89,7 +89,12 @@ export async function onRequestGet({ request, env, waitUntil }) {
     const plan = planRow;
     const today = plan ? { d: plan.d, bull: plan.market ? plan.market.close > plan.market.ma60 : null, swing: (plan.swing || []).slice(0, 12).map(x => ({ code: x.code, name: x.name, close: x.close, rules: x.rules, r20: x.r20 })), strong: (plan.strong || []).slice(0, 8).map(x => ({ code: x.code, name: x.name, close: x.close, r120: x.r120 })) } : null;
     const Q = await Y.quotes([...new Set(['t00', ...pos.map(p => p.code), ...(today ? today.swing.map(x => x.code) : [])])]);
-    const value = pos.reduce((a, p) => a + ((Q[p.code] && Q[p.code].price) || +p.cost / +p.shares) * +p.shares, 0);
+    // 放空部位擔保維持率不足 130%：強制回補
+    for (const p of pos.filter(p => +p.shares < 0)) { const q = Q[p.code]; const k = keepRatio(p, q && q.price); if (k != null && k < KEEP) {
+      const base = { account_id: acct.id, user_id: u.id, code: p.code, name: p.name, side: 'cover', shares: -p.shares, signal: null, note: null };
+      const r = await fill(D, acct, base, q.price, now); if (!r.cancel) { await D.insert('vt_orders', [{ ...base, ...r, reason: `擔保維持率 ${Math.round(k * 100)}% 低於 130%，強制回補` }]); p._gone = 1; } } }
+    if (pos.some(p => p._gone)) { pos.splice(0, pos.length, ...(await D.get(`vt_positions?select=*&account_id=eq.${acct.id}&order=first_buy`))); orders.unshift(...(await D.get(`vt_orders?select=*&account_id=eq.${acct.id}&reason=like.*強制回補*&order=created_at.desc&limit=5`)).filter(o => !orders.some(x => x.id === o.id))); }
+    const value = pos.reduce((a, p) => a + posValue(p, Q[p.code] && Q[p.code].price), 0);
     const snap = { value, total: +acct.cash + value, ix: Q.t00 && Q.t00.price };
     const w = D.upsert('vt_equity', [{ account_id: acct.id, user_id: acct.user_id, d: now.date, cash: Math.round(+acct.cash), value: Math.round(value), total: Math.round(snap.total), ix: snap.ix }], 'account_id,d').catch(() => {});
     if (ctxWait) ctxWait(w); else await w;
@@ -159,7 +164,7 @@ export async function onRequestPost({ request, env }) {
       await D.patch(`vt_orders?id=eq.${o.id}`, { status: 'cancelled', reason: '自己取消' }); return json({ ok: true });
     }
     if (b.action === 'order') {
-      const code = String(b.code || '').trim().toUpperCase(); const side = b.side === 'sell' ? 'sell' : 'buy'; const shares = Math.round(+b.shares);
+      const code = String(b.code || '').trim().toUpperCase(); const side = ['sell', 'short', 'cover'].includes(b.side) ? b.side : 'buy'; const shares = Math.round(+b.shares);
       if (!/^[0-9A-Z]{4,6}$/.test(code) || !(shares >= 1 && shares <= 10000000)) return json({ error: '代號或股數不對' }, 400);
       await processPending(D, acct, now);
       const Q = await Y.quotes(['t00', code]); const q = Q[code]; if (!q || !q.name) return json({ error: `查不到 ${code}` }, 400);
@@ -174,8 +179,8 @@ export async function onRequestPost({ request, env }) {
       const px = q.price || q.prev; if (!px) return json({ error: `${code} 目前沒有成交價` }, 400);
       const open = marketOpen(q, now);
       // 漲停買不到、跌停賣不掉（和真的一樣；收盤後以最後一筆成交價判斷）
-      if (side === 'buy' && q.limitUp && px >= q.limitUp) return json({ error: `${q.name} 現在漲停（${q.limitUp}），買不到` }, 400);
-      if (side === 'sell' && q.limitDown && px <= q.limitDown) return json({ error: `${q.name} 現在跌停（${q.limitDown}），賣不掉` }, 400);
+      if ((side === 'buy' || side === 'cover') && q.limitUp && px >= q.limitUp) return json({ error: `${q.name} 現在漲停（${q.limitUp}），買不到` }, 400);
+      if ((side === 'sell' || side === 'short') && q.limitDown && px <= q.limitDown) return json({ error: `${q.name} 現在跌停（${q.limitDown}），賣不掉` }, 400);
       const r = await fill(D, acct, base, px, now);
       if (r.cancel) return json({ error: r.cancel }, 400);
       const [o] = await D.insert('vt_orders', [{ ...base, ...r, reason: `${open ? '盤中' : '最新成交價'} ${q.hm || now.hm} 以 ${px} 成交` }]);

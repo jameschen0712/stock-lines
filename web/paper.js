@@ -7,8 +7,12 @@
   const fmt = (v, d) => Number.isFinite(+v) ? (+v).toLocaleString('zh-TW', { minimumFractionDigits: d ?? (Math.abs(v) >= 1000 ? 0 : 2), maximumFractionDigits: d ?? (Math.abs(v) >= 1000 ? 0 : 2) }) : '—';
   const pct = (v, d = 1) => Number.isFinite(v) ? (v >= 0 ? '+' : '') + (v * 100).toFixed(d) + '%' : '—';
   const cls = v => v > 0 ? 'upc' : v < 0 ? 'dnc' : '';
-  const SIG = { swing: ['波段買點', '#ff1f1f'], short: ['短線買點', '#fb923c'], other: ['其他買點', '#64748b'], none: ['自己判斷', '#334155'], real: ['帶入的真實持股', '#0e7490'] };
+  const SIG = { swing: ['波段買點', '#ff1f1f'], short: ['短線買點', '#fb923c'], other: ['其他買點', '#64748b'], none: ['自己判斷', '#334155'], real: ['帶入的真實持股', '#0e7490'], shortsell: ['放空', '#0f766e'] };
   const FEE = 0.001425, fee = a => Math.max(20, Math.round(a * FEE));
+  // 放空（融券）：保證金九成、借券費 0.08%，擔保維持率低於 130% 會被強制回補
+  const MARGIN = 0.9, BORROW = 0.0008;
+  const pv = (p, px) => +p.shares >= 0 ? (px || +p.cost / +p.shares) * +p.shares : +p.cost * (1 + MARGIN) - (px || +p.cost / -p.shares) * -p.shares;
+  const SIDE = { buy: ['模擬買進', '買進', 'upc'], sell: ['模擬賣出', '賣出', 'dnc'], short: ['模擬放空', '放空（融券賣出）', 'dnc'], cover: ['模擬回補', '回補（融券買回）', 'upc'] };
 
   // 每個操作前都先確認
   function ask(title, html, okText = '確定', danger) {
@@ -81,14 +85,15 @@
     $('#rf').onclick = () => load(true);
     if (!A0) { $('#vtSeason').textContent = ''; $('#vt').innerHTML = startHtml(false) + adminHtml(); bindStart(); return; }
     $('#vtSeason').textContent = `｜第 ${A0.season} 期，${String(A0.started_at).slice(0, 10)} 開始`;
-    const Q = S.quotes || {}; const P = S.positions || [];
-    const val = P.reduce((a, p) => a + ((Q[p.code] && Q[p.code].price) || +p.cost / +p.shares) * +p.shares, 0);
+    const Q = S.quotes || {}; const PA = S.positions || []; const P = PA.filter(p => +p.shares > 0), SP = PA.filter(p => +p.shares < 0);
+    const val = PA.reduce((a, p) => a + pv(p, Q[p.code] && Q[p.code].price), 0);
     const total = +A0.cash + val, ret = total / +A0.start_cash - 1, ixRet = A0.start_ix && Q.t00 ? Q.t00.price / +A0.start_ix - 1 : NaN;
     const eq = S.equity || []; const prevE = eq.length > 1 ? eq[eq.length - 2] : null; const today = prevE ? total - +prevE.total : NaN;
     const done = (S.orders || []).filter(o => o.status === 'filled');
     const sells = done.filter(o => o.side === 'sell');
     // 照系統買點 vs 自己判斷：用賣出那筆對應的買進標記（同代號最近一次買進）
-    const bySig = {}; for (const s of sells) { const b = done.filter(o => o.side === 'buy' && o.code === s.code && o.filled_at <= s.filled_at).sort((x, y) => x.filled_at < y.filled_at ? 1 : -1)[0]; const k = b ? (b.signal || 'none') : 'real'; const g = bySig[k] || (bySig[k] = { n: 0, w: 0, pnl: 0 }); g.n++; if (+s.pnl > 0) g.w++; g.pnl += +s.pnl; }
+    const covers = done.filter(o => o.side === 'cover'); sells.push(...covers.map(o => ({ ...o, _short: 1 })));
+    const bySig = {}; for (const s of sells) { if (s._short) { const g = bySig.shortsell || (bySig.shortsell = { n: 0, w: 0, pnl: 0 }); g.n++; if (+s.pnl > 0) g.w++; g.pnl += +s.pnl; continue; } const b = done.filter(o => o.side === 'buy' && o.code === s.code && o.filled_at <= s.filled_at).sort((x, y) => x.filled_at < y.filled_at ? 1 : -1)[0]; const k = b ? (b.signal || 'none') : 'real'; const g = bySig[k] || (bySig[k] = { n: 0, w: 0, pnl: 0 }); g.n++; if (+s.pnl > 0) g.w++; g.pnl += +s.pnl; }
     const pending = (S.orders || []).filter(o => o.status === 'pending');
     const cards = (S.pulse && S.pulse.cards) || [];
     $('#vt').innerHTML = `
@@ -103,11 +108,11 @@
 
       <section class="block" id="ticket"><h2>下單</h2>
         <div class="tk">
-          <div class="seg"><button data-side="buy" class="${T.side === 'buy' ? 'on buy' : ''}">買進</button><button data-side="sell" class="${T.side === 'sell' ? 'on sell' : ''}">賣出</button></div>
+          <div class="seg"><button data-side="buy" class="${T.side === 'buy' ? 'on buy' : ''}">買進</button><button data-side="sell" class="${T.side === 'sell' ? 'on sell' : ''}">賣出</button><button data-side="short" class="${T.side === 'short' ? 'on sell' : ''}" title="融券賣出：先賣後買，跌了才賺">放空</button><button data-side="cover" class="${T.side === 'cover' ? 'on buy' : ''}" title="融券買回：把放空的股票買回來">回補</button></div>
           <div class="search tks"><input id="tcode" value="${esc(T.code)}" placeholder="代號或名稱" autocomplete="off"><ul id="wsugg" class="hidden"></ul></div>
           <label class="tq">數量 <input id="tqty" type="number" min="1" step="1" value="${T.qty}"><select id="tunit" class="sel"><option value="lot" ${T.unit === 'lot' ? 'selected' : ''}>張</option><option value="share" ${T.unit === 'share' ? 'selected' : ''}>股（零股）</option></select></label>
           <input id="tnote" class="tnote" value="${esc(T.note)}" placeholder="為什麼買／賣？（選填，之後回頭看很有用）" maxlength="200">
-          <button id="tgo">${T.side === 'buy' ? '模擬買進' : '模擬賣出'}</button>
+          <button id="tgo">${SIDE[T.side][0]}</button>
         </div>
         <div id="tinfo" class="muted small"></div><p id="tmsg" class="small"></p>
       </section>
@@ -118,6 +123,9 @@
           <div id="pulseBox">${pulseCards()}</div>` : '<p class="muted">還沒有模擬持股。可以從「今日買點」或「自選股」按「模擬買進」，或在上面下單。</p>'}
       </section>
 
+      ${SP.length ? `<section class="block vtshort"><h2>放空部位 <span class="count">${SP.length} 檔</span></h2><div class="scroll"><table class="tbl"><tr><th>股票</th><th>放空股數</th><th>賣出均價</th><th>現價</th><th>損益</th><th>擔保維持率</th><th></th></tr>${SP.map(p => { const q = Q[p.code] || {}; const sh = -p.shares; const avg = +p.cost / sh; const pl = q.price ? +p.cost - q.price * sh - fee(q.price * sh) : NaN; const k = q.price ? +p.cost * (1 + MARGIN) / (q.price * sh) : NaN;
+        return `<tr><td><a href="chart.html#${esc(p.code)}">${esc(p.name)} ${esc(p.code)}</a></td><td>${fmt(sh, 0)}</td><td>${fmt(avg)}</td><td>${fmt(q.price)}</td><td class="${cls(pl)}">${Number.isFinite(pl) ? fmt(pl, 0) : '—'}（${pct(pl / +p.cost)}）</td><td class="${k < 1.45 ? 'err' : ''}">${Number.isFinite(k) ? Math.round(k * 100) + '%' : '—'}</td><td><button class="ghost small" data-coverc="${esc(p.code)}" data-sh="${sh}">回補</button></td></tr>`; }).join('')}</table></div>
+        <p class="muted small">放空是股價跌了才賺、漲了就賠，理論上虧損沒有上限。擔保維持率（保證金＋賣出所得 ÷ 現在市值）低於 130% 會被強制回補，大約是股價比你放空時漲了 46%。回測中沒有找到放空有效的訊號，網站不提供放空建議。</p></section>` : ''}
       ${pending.length ? `<section class="block"><h2>舊的預約單</h2><div class="scroll"><table class="tbl"><tr><th>下單時間</th><th>股票</th><th>買賣</th><th>股數</th><th></th></tr>${pending.map(o => `<tr><td>${esc(new Date(o.created_at).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false }).slice(0, -3))}</td><td>${esc(o.name)} ${esc(o.code)}</td><td>${o.side === 'buy' ? '買' : '賣'}</td><td>${fmt(+o.shares, 0)}</td><td><button class="ghost small" data-cancel="${o.id}">取消</button></td></tr>`).join('')}</table></div></section>` : ''}
 
       <section class="block"><h2>成績分析：照系統買點 vs 自己判斷</h2>
@@ -126,7 +134,7 @@
       </section>
 
       <section class="block"><h2>交易紀錄</h2>${done.length || (S.orders || []).some(o => o.status === 'cancelled') ? `<div class="scroll"><table class="tbl"><tr><th>時間</th><th>股票</th><th>買賣</th><th>股數</th><th>成交價</th><th>費用</th><th>損益</th><th>當時</th><th>備註／說明</th></tr>${(S.orders || []).filter(o => o.status !== 'pending').map(o => { const s = o.side === 'buy' ? (SIG[o.signal || 'none'] || SIG.none) : null;
-        return `<tr class="${o.status === 'cancelled' ? 'dim' : ''}"><td>${esc(new Date(o.filled_at || o.created_at).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false }).slice(0, -3))}</td><td>${esc(o.name)} ${esc(o.code)}</td><td>${o.status === 'cancelled' ? '取消' : o.side === 'buy' ? '<b class="upc">買</b>' : '<b class="dnc">賣</b>'}</td><td>${fmt(+o.shares, 0)}</td><td>${o.price ? fmt(+o.price) : '—'}</td><td>${o.fee != null ? fmt(+o.fee + +(o.tax || 0), 0) : '—'}</td><td class="${cls(+o.pnl)}">${o.pnl != null ? fmt(+o.pnl, 0) : ''}</td><td>${s ? `<span class="tag" style="background:${s[1]};color:#fff">${s[0]}</span>` : ''}</td><td class="muted">${esc([o.note, o.reason].filter(Boolean).join('｜'))}</td></tr>`; }).join('')}</table></div>` : '<p class="muted">還沒有交易。</p>'}</section>
+        return `<tr class="${o.status === 'cancelled' ? 'dim' : ''}"><td>${esc(new Date(o.filled_at || o.created_at).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false }).slice(0, -3))}</td><td>${esc(o.name)} ${esc(o.code)}</td><td>${o.status === 'cancelled' ? '取消' : o.side === 'buy' ? '<b class="upc">買</b>' : o.side === 'short' ? '<b class="dnc">放空</b>' : o.side === 'cover' ? '<b class="upc">回補</b>' : '<b class="dnc">賣</b>'}</td><td>${fmt(+o.shares, 0)}</td><td>${o.price ? fmt(+o.price) : '—'}</td><td>${o.fee != null ? fmt(+o.fee + +(o.tax || 0), 0) : '—'}</td><td class="${cls(+o.pnl)}">${o.pnl != null ? fmt(+o.pnl, 0) : ''}</td><td>${s ? `<span class="tag" style="background:${s[1]};color:#fff">${s[0]}</span>` : ''}</td><td class="muted">${esc([o.note, o.reason].filter(Boolean).join('｜'))}</td></tr>`; }).join('')}</table></div>` : '<p class="muted">還沒有交易。</p>'}</section>
 
       <section class="block"><h2>各期紀錄</h2><div class="scroll"><table class="tbl"><tr><th>期別</th><th>開始</th><th>結束</th><th>起始資金</th><th>結束資金</th><th>報酬</th>${S.admin ? '<th></th>' : ''}</tr>${(S.seasons || []).map(x => { const end = x.active ? total : x.end_total; const r = Number.isFinite(end) ? end / +x.start_cash - 1 : NaN;
         return `<tr><td>第 ${x.season} 期</td><td>${esc(String(x.started_at).slice(0, 10))}</td><td>${x.ended_at ? esc(String(x.ended_at).slice(0, 10)) : '進行中'}</td><td>${fmt(+x.start_cash, 0)}</td><td>${Number.isFinite(end) ? fmt(end, 0) + (x.active ? '<span class="muted small">（目前）</span>' : '') : '—'}</td><td class="${cls(r)}">${pct(r, 2)}</td>${S.admin ? `<td><button class="ghost small dangerlink" data-delseason="${x.id}" data-label="自己的第 ${x.season} 期">刪除</button></td>` : ''}</tr>`; }).join('')}</table></div>
@@ -191,7 +199,7 @@
       if (trading && P && P.state && window.LiveSig && BQ.t00 && BQ.t00.date === t.date.replace(/-/g, '')) {
         const L = LiveSig.liveSignals(P, BQ, t.hm > '13:30' ? '13:30' : t.hm, BQ.t00.price); list = L.list.map(x => ({ ...x, types: [...x.types] })); when = t.hm < '13:31' ? `盤中即時 ${t.hm}` : '今天收盤';
       } else { const P1 = todayPlan || PLANS[0]; if (P1) { list = (P1.signals || []).map(s => ({ code: s.code, name: s.name, price: s.close, prev: s.close / (1 + s.chg), val20: s.val20, types: s.types.slice() })); when = `${P1.d} 收盤`; } }
-      const total = +S.account.cash + (S.positions || []).reduce((a, p) => a + (((S.quotes || {})[p.code] || {}).price || +p.cost / +p.shares) * +p.shares, 0);
+      const total = +S.account.cash + (S.positions || []).reduce((a, p) => a + pv(p, ((S.quotes || {})[p.code] || {}).price), 0);
       const per = Math.max(10000, Math.min(total * 0.1, 100000));
       const rank = x => (x.types.includes('swing') ? 2 : 0) + (x.types.includes('short') ? 1 : 0);
       const F = list.filter(x => BMODE === 'all' ? BF.length && BF.every(k => x.types.includes(k)) : x.types.some(k => BF.includes(k))).sort((a, b) => rank(b) - rank(a) || b.val20 - a.val20);
@@ -208,7 +216,7 @@
   // 每一檔模擬持股今天怎麼做
   function perHold() {
     const P = S.positions || []; if (!P.length) return ''; const Q = S.quotes || {}; const A = (S.pulse && S.pulse.advice && S.pulse.advice.items) || []; const cards = (S.pulse && S.pulse.cards) || [];
-    const tot = +S.account.cash + P.reduce((a, p) => a + ((Q[p.code] || {}).price || +p.cost / +p.shares) * +p.shares, 0);
+    const tot = +S.account.cash + P.reduce((a, p) => a + pv(p, (Q[p.code] || {}).price), 0);
     const rows = P.map(p => { const q = Q[p.code] || {}; const px = q.price || +p.cost / +p.shares; const g = px * +p.shares / +p.cost - 1; const w = px * +p.shares / tot; const a = A.find(x => x.code === p.code); const c = cards.find(x => x.code === p.code);
       let act; if (a) { const t = { sellsig: `出現賣點，賣一半（${fmt(a.sh, 0)} 股）`, trim: `比重太高，減碼 ${fmt(a.sh, 0)} 股`, switch: '偏弱，可以賣出換強勢股', 'switch-wait': '偏弱，但先續抱不殺低' }[a.kind] || a.title; act = t; }
       else { const lv = c && c.levels ? c.levels.find(l => l.key === 'lo20') : null; act = '續抱' + (lv ? `：跌破 ${fmt(lv.price)} 再處理` : ''); if (c && (c.sells || []).length && window.SellSig && !SellSig.good(c.sells).length) act += `（有${c.sells.map(t => SellSig.TYPES[t].name).join('、')}，回測沒用）`; }
@@ -221,7 +229,7 @@
     let n = TD.filter(d => d > from && d <= S.now.date).length; if (S.marketOpen && !TD.includes(S.now.date)) n++; return n;
   }
   function rerenderToday() {
-    const el = $('#vttoday'); if (!el) return; const total = +S.account.cash + (S.positions || []).reduce((a, p) => a + (((S.quotes || {})[p.code] || {}).price || +p.cost / +p.shares) * +p.shares, 0);
+    const el = $('#vttoday'); if (!el) return; const total = +S.account.cash + (S.positions || []).reduce((a, p) => a + pv(p, ((S.quotes || {})[p.code] || {}).price), 0);
     el.outerHTML = todayHtml(total); bindToday();
     const pc = $('#pulseBox'); if (pc) pc.innerHTML = pulseCards();
   }
@@ -248,6 +256,7 @@
     inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); pick(list[0] ? list[0].code : inp.value.trim()); } };
     $('#wsugg').onclick = e => { const li = e.target.closest('li[data-i]'); if (li) pick(list[+li.dataset.i].code); };
     inp.onblur = () => setTimeout(() => { $('#wsugg').classList.add('hidden'); if (inp.value.trim() && inp.value.trim() !== T.code && /^[0-9A-Za-z]{4,6}$/.test(inp.value.trim())) pick(inp.value.trim()); }, 200);
+    document.querySelectorAll('[data-coverc]').forEach(b => b.onclick = () => { T.side = 'cover'; T.code = b.dataset.coverc; const sh = +b.dataset.sh; if (sh % 1000 === 0) { T.unit = 'lot'; T.qty = sh / 1000; } else { T.unit = 'share'; T.qty = sh; } render(); quote(T.code); $('#ticket').scrollIntoView({ behavior: 'smooth' }); });
     document.querySelectorAll('[data-sellc]').forEach(b => b.onclick = () => { T.side = 'sell'; T.code = b.dataset.sellc; const sh = +b.dataset.sh; if (sh % 1000 === 0) { T.unit = 'lot'; T.qty = sh / 1000; } else { T.unit = 'share'; T.qty = sh; } render(); quote(T.code); $('#ticket').scrollIntoView({ behavior: 'smooth' }); });
     document.querySelectorAll('[data-qbuy]').forEach(qbuy); document.querySelectorAll('[data-qsell]').forEach(qsell);
     document.querySelectorAll('[data-bt]').forEach(c => c.onchange = () => { BF = [...document.querySelectorAll('[data-bt]:checked')].map(x => x.dataset.bt); try { localStorage.setItem('vtBF', JSON.stringify(BF)); } catch (e) {} c.closest('label').classList.toggle('on', c.checked); BMORE = 30; BHTML = ''; loadBuys(); });
@@ -268,7 +277,10 @@
     if (!TQ || !TQ.price) { el.textContent = `查不到 ${T.code} 的報價`; return; }
     const sh = T.unit === 'lot' ? T.qty * 1000 : T.qty; const amt = TQ.price * sh; const pos = (S.positions || []).find(p => p.code === T.code);
     const chg = TQ.prev ? TQ.price / TQ.prev - 1 : NaN;
-    const lim = T.side === 'buy' && TQ.limitUp && TQ.price >= TQ.limitUp ? '<b class="err">漲停中，買不到</b>｜' : T.side === 'sell' && TQ.limitDown && TQ.price <= TQ.limitDown ? '<b class="err">跌停中，賣不掉</b>｜' : '';
+    const bs = T.side === 'buy' || T.side === 'cover';
+    const lim = bs && TQ.limitUp && TQ.price >= TQ.limitUp ? '<b class="err">漲停中，買不到</b>｜' : !bs && TQ.limitDown && TQ.price <= TQ.limitDown ? '<b class="err">跌停中，賣不掉</b>｜' : '';
+    if (T.side === 'short' || T.side === 'cover') { const sp = pos && +pos.shares < 0 ? -pos.shares : 0; const N = amt - fee(amt) - Math.round(amt * 0.003) - Math.round(amt * BORROW);
+      el.innerHTML = `${lim}<b>${esc(TQ.name)} ${esc(T.code)}</b> 現價 <b class="${cls(chg)}">${fmt(TQ.price)}</b>（${pct(chg, 2)}）｜${fmt(sh, 0)} 股約 ${fmt(amt, 0)} 元｜${T.side === 'short' ? `要付保證金約 <b>${fmt(N * MARGIN, 0)}</b> 元（九成），扣手續費、證交稅、借券費 0.08%｜現金 ${fmt(+S.account.cash, 0)}` : `目前放空 ${fmt(sp, 0)} 股`}`; return; }
     el.innerHTML = `${lim}<b>${esc(TQ.name)} ${esc(T.code)}</b> 現價 <b class="${cls(chg)}">${fmt(TQ.price)}</b>（${pct(chg, 2)}）｜${fmt(sh, 0)} 股約 <b>${fmt(amt, 0)}</b> 元，手續費約 ${fmt(fee(amt), 0)}${T.side === 'sell' ? `、證交稅約 ${fmt(Math.round(amt * 0.003), 0)}` : ''} 元｜${S.marketOpen ? '現在下單用即時價馬上成交' : '現在下單用最新成交價（最後一筆）馬上成交'}${T.side === 'sell' ? `｜持有 ${pos ? fmt(+pos.shares, 0) : 0} 股` : `｜現金 ${fmt(+S.account.cash, 0)}`}`;
   }
   async function submit() {
@@ -278,6 +290,19 @@
     const px = TQ && TQ.price; const amt = px ? px * sh : NaN; const buy = T.side === 'buy';
     const cost = Number.isFinite(amt) ? (buy ? amt + fee(amt) : amt - fee(amt) - Math.round(amt * 0.003)) : NaN;
     const pos = (S.positions || []).find(p => p.code === T.code);
+    if (T.side === 'short' || T.side === 'cover') {
+      const N = amt - fee(amt) - Math.round(amt * 0.003) - Math.round(amt * BORROW); const sp = pos && +pos.shares < 0 ? -pos.shares : 0;
+      const pl = T.side === 'cover' && sp ? +pos.cost * sh / sp - amt - fee(amt) : NaN;
+      const ok2 = await ask(`確認${SIDE[T.side][0]}？`, `<table class="tbl vtconf"><tr><td>股票</td><td><b>${esc(TQ ? TQ.name : '')} ${esc(T.code)}</b></td></tr>
+        <tr><td>${SIDE[T.side][1]}</td><td><b>${fmt(sh, 0)} 股</b></td></tr><tr><td>參考價</td><td>${px ? fmt(px) : '—'}</td></tr>
+        ${T.side === 'short' ? `<tr><td>保證金</td><td><b>${fmt(N * MARGIN, 0)}</b> 元（先從現金扣，回補時退回）</td></tr><tr><td>費用</td><td>手續費、證交稅、借券費約 ${fmt(amt - N, 0)} 元</td></tr>` : `<tr><td>這次回補損益</td><td class="${cls(pl)}"><b>${Number.isFinite(pl) ? fmt(pl, 0) : '—'}</b> 元（約）</td></tr><tr><td>回補後還放空</td><td>${fmt(Math.max(0, sp - sh), 0)} 股</td></tr>`}
+        ${T.note ? `<tr><td>備註</td><td>${esc(T.note)}</td></tr>` : ''}</table>${T.side === 'short' ? '<p class="err small">放空是股價跌了才賺；漲了就賠，而且理論上虧損沒有上限。股價漲約 46% 會被強制回補。回測中沒有找到有效的放空訊號。</p>' : ''}<p class="muted small">這是模擬投資，不會動到真的錢。</p>`, T.side === 'short' ? '確認放空' : '確認回補', T.side === 'short');
+      if (!ok2) { msg.textContent = '已取消，沒有下單。'; return; }
+      $('#tgo').disabled = true; msg.textContent = '送出中…';
+      try { const r = await api('POST', { action: 'order', code: T.code, side: T.side, shares: sh, note: T.note }); T.note = ''; await load(true); $('#tmsg').innerHTML = `✅ 已成交：${SIDE[T.side][1]} ${esc(r.order.name)} ${fmt(sh, 0)} 股 @ ${fmt(+r.order.price)}`; }
+      catch (e) { msg.innerHTML = `<span class="err">${esc(e.message)}</span>`; } finally { const b = $('#tgo'); if (b) b.disabled = false; }
+      return;
+    }
     const ok = await ask(`確認${buy ? '模擬買進' : '模擬賣出'}？`, `<table class="tbl vtconf">
       <tr><td>股票</td><td><b>${esc(TQ ? TQ.name : '')} ${esc(T.code)}</b></td></tr>
       <tr><td>${buy ? '買進' : '賣出'}</td><td><b class="${buy ? 'upc' : 'dnc'}">${fmt(sh, 0)} 股</b>${sh % 1000 === 0 ? `（${sh / 1000} 張）` : '（零股）'}</td></tr>

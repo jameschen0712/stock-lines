@@ -8,6 +8,8 @@
 import { checkup } from '../../shared/gather.js';
 import { decide, RULES as PRULES, heldDays as pHeld } from '../../shared/paper.js';
 import stats from '../../web/data/stats.json';
+import { vdb, processPending as vtPending, snapshot as vtSnap, taipei as vtNow } from '../../shared/vtrade.js';
+import * as VY from '../../shared/yahoo.js';
 
 const UA = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36', Accept: 'application/json' };
 const SITE = 'https://stock-lines.pages.dev';
@@ -237,6 +239,17 @@ async function paperRun(env, opts = {}) {
   return 'paper: ' + out.join('; ');
 }
 
+// ---------- 模擬投資：每天收盤後補成交預約單、記錄每個帳戶的總資產 ----------
+async function vtDaily(env) {
+  const D = vdb(env.SUPABASE_URL, env.SUPABASE_SERVICE_KEY); const now = vtNow();
+  const accts = await D.get('vt_accounts?select=*&active=eq.true'); if (!accts.length) return 'vt: none';
+  for (const a of accts) await vtPending(D, a, now).catch(() => 0);
+  const pos = await D.get(`vt_positions?select=account_id,code&account_id=in.(${accts.map(a => a.id).join(',')})`);
+  const Q = await VY.quotes(['t00', ...new Set(pos.map(p => p.code))]);
+  for (const a of accts) await vtSnap(D, a, Q, now).catch(() => null);
+  return `vt: ${accts.length} accounts`;
+}
+
 // ---------- 盤後報告（17:40，或 /report 隨時要） ----------
 async function daily(env, onlyUser) {
   const D = db(env); const now = tpe();
@@ -311,7 +324,7 @@ export default {
   },
   async scheduled(event, env, ctx) {
     const now = tpe();
-    const job = event.cron.startsWith('40 9 ') ? daily(env) : event.cron.startsWith('10 1 ') ? openBrief(env) : event.cron.startsWith('0 5 ') ? Promise.allSettled([closeJudge(env), paperRun(env)]).then(r => r.map(x => x.status === 'fulfilled' ? x.value : 'ERR ' + (x.reason && x.reason.message)).join(' | ')) : intraday(env);
+    const job = event.cron.startsWith('40 9 ') ? Promise.allSettled([daily(env), vtDaily(env)]).then(r => r.map(x => x.status === 'fulfilled' ? x.value : 'ERR ' + (x.reason && x.reason.message)).join(' | ')) : event.cron.startsWith('10 1 ') ? openBrief(env) : event.cron.startsWith('0 5 ') ? Promise.allSettled([closeJudge(env), paperRun(env)]).then(r => r.map(x => x.status === 'fulfilled' ? x.value : 'ERR ' + (x.reason && x.reason.message)).join(' | ')) : intraday(env);
     ctx.waitUntil(job.then(r => console.log(event.cron, r)).catch(e => console.error(event.cron, e)));
     void now;
   },

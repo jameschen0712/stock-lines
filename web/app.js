@@ -74,7 +74,7 @@
       const rows = Lines.adjust(raw); const L = Lines.compute(rows); const idx = rows.map(r => INDEX[r.d]);
       const rules = await ruleSignals(s.code); const swing = {}; for (const [d, r, ret] of ((SIGS && SIGS.w) || {})[s.code] || []) swing[d] = { r, ret }; cur = { s, rows, L, rules, swing }; chart.set({ rows, L, idx, rules, swing });
       const last = rows.at(-1), prev = rows.at(-2), ch = last.rc - (last.ref ?? prev.rc), pct = ch / (last.ref ?? prev.rc) * 100;
-      $('#title').innerHTML = `<span class="nm">${s.name}</span><span class="cd">${s.code}　${s.market === 'TWSE' ? '上市' : '上櫃'}</span><span class="px ${ch >= 0 ? 'upc' : 'dnc'}">${fmt(last.rc)}</span><span class="${ch >= 0 ? 'upc' : 'dnc'}">${ch >= 0 ? '▲' : '▼'} ${fmt(Math.abs(ch))} (${pct.toFixed(2)}%)</span><span class="muted small">${last.d}</span>`;
+      $('#title').innerHTML = `<span class="nm">${s.name}</span><span class="cd">${s.code}　${s.market === 'TWSE' ? '上市' : '上櫃'}</span><span class="px ${ch >= 0 ? 'upc' : 'dnc'}">${fmt(last.rc)}</span><span class="${ch >= 0 ? 'upc' : 'dnc'}">${ch >= 0 ? '▲' : '▼'} ${fmt(Math.abs(ch))} (${pct.toFixed(2)}%)</span><span class="muted small">${last.d}</span><a class="btnlink vtlink" href="paper.html?buy=${s.code}">模擬買進</a>`;
       localStorage && (() => { try { localStorage.setItem('last', s.code); } catch (e) {} })();
       history.replaceState(null, '', `#${s.code}`);
     } catch (e) { $('#title').innerHTML = `<span class="err">讀取失敗：${e.message || e}</span>`; }

@@ -1,0 +1,171 @@
+// 模擬投資：虛擬資金練習買賣（和真實持股完全分開）。成交一律由伺服器 /api/paper 決定。
+(function () {
+  const A = window.APP; const $ = s => document.querySelector(s);
+  document.querySelectorAll('.brand').forEach(e => e.textContent = A.name);
+  const sb = window.supabase.createClient(A.supabaseUrl, A.supabaseAnonKey);
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const fmt = (v, d) => Number.isFinite(+v) ? (+v).toLocaleString('zh-TW', { minimumFractionDigits: d ?? (Math.abs(v) >= 1000 ? 0 : 2), maximumFractionDigits: d ?? (Math.abs(v) >= 1000 ? 0 : 2) }) : '—';
+  const pct = (v, d = 1) => Number.isFinite(v) ? (v >= 0 ? '+' : '') + (v * 100).toFixed(d) + '%' : '—';
+  const cls = v => v > 0 ? 'upc' : v < 0 ? 'dnc' : '';
+  const SIG = { swing: ['波段買點', '#ff1f1f'], short: ['短線買點', '#fb923c'], other: ['其他買點', '#64748b'], none: ['自己判斷', '#334155'] };
+  const FEE = 0.001425, fee = a => Math.max(20, Math.round(a * FEE));
+
+  async function boot() { const { data } = await sb.auth.getSession(); if (!data.session) { $('#login').classList.remove('hidden'); return; } $('#login').classList.add('hidden'); $('#app').classList.remove('hidden'); start(); }
+  $('#loginForm').addEventListener('submit', async e => { e.preventDefault(); const { error } = await sb.auth.signInWithPassword({ email: (v => v.includes('@') ? v : v + '@gumai.tw')($('#email').value.trim()), password: $('#password').value }); if (error) { $('#loginErr').textContent = '帳號或密碼不正確'; return; } boot(); });
+  $('#logout').addEventListener('click', async () => { await sb.auth.signOut(); location.reload(); });
+
+  const api = async (method, body, qs = '') => {
+    const { data } = await sb.auth.getSession();
+    const r = await fetch('/api/paper' + qs, { method, headers: { Authorization: 'Bearer ' + (data.session ? data.session.access_token : ''), 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+    const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || r.status); return j;
+  };
+  async function all(q) { const out = []; for (let f = 0; ; f += 1000) { const { data, error } = await q().range(f, f + 999); if (error) throw error; out.push(...data); if (data.length < 1000) break; } return out; }
+
+  let S = null, STOCKS = [], T = { code: '', side: 'buy', unit: 'lot', qty: 1, note: '' }, TQ = null, ADMIN = null;
+  const pre = new URLSearchParams(location.search); if (pre.get('buy')) T.code = pre.get('buy'); if (pre.get('sell')) { T.code = pre.get('sell'); T.side = 'sell'; }
+
+  async function load() {
+    try { S = await api('GET'); } catch (e) { $('#vt').innerHTML = `<p class="err block">${esc(e.message)}</p>`; return; }
+    try { ADMIN = await api('GET', null, '?all=1'); } catch (e) { ADMIN = null; }
+    render(); if (T.code) quote(T.code);
+  }
+
+  // ---- 開始／重新開始 ----
+  function startHtml(again) {
+    return `<section class="block"><div class="vtstart"><h2>${again ? '開新的一期' : '開始模擬投資'}</h2>
+      <p class="muted">選一個起始資金。${again ? '目前這一期的成績會保留成紀錄，未成交的預約單會取消。' : '之後可以隨時開新的一期，舊的成績會保留。'}</p>
+      <div class="caps">${[100000, 500000, 1000000].map(v => `<button data-cap="${v}">${v / 10000} 萬</button>`).join('')}<label>自訂 <input id="capx" type="number" min="10000" step="10000" placeholder="例如 300000"></label><button id="capgo" class="ghost">用自訂金額</button></div>
+      ${again ? '<button id="capcancel" class="ghost small">取消</button>' : ''}<p id="capmsg" class="muted small"></p></div></section>`;
+  }
+  function bindStart() {
+    const go = async v => { if (!(v >= 10000)) { $('#capmsg').textContent = '至少 1 萬'; return; } $('#capmsg').textContent = '建立中…'; try { await api('POST', { action: 'open', start_cash: v }); load(); } catch (e) { $('#capmsg').textContent = e.message; } };
+    document.querySelectorAll('[data-cap]').forEach(b => b.onclick = () => go(+b.dataset.cap));
+    $('#capgo').onclick = () => go(+$('#capx').value); const c = $('#capcancel'); if (c) c.onclick = render;
+  }
+
+  // ---- 主畫面 ----
+  function render() {
+    const now = S.now || {}; const A0 = S.account;
+    $('#status').innerHTML = `<span><b>${esc((now.date || '').slice(5).replace('-', '/'))} ${esc(now.hm || '')}</b> <span class="tag ph-${S.marketOpen ? 'open' : 'closed'}">${S.marketOpen ? '盤中：下單即時成交' : '非盤中：下單為預約單'}</span></span><button id="rf" class="ghost small">更新</button>`;
+    $('#rf').onclick = load;
+    if (!A0) { $('#vtSeason').textContent = ''; $('#vt').innerHTML = startHtml(false) + adminHtml(); bindStart(); return; }
+    $('#vtSeason').textContent = `｜第 ${A0.season} 期，${String(A0.started_at).slice(0, 10)} 開始`;
+    const Q = S.quotes || {}; const P = S.positions || [];
+    const val = P.reduce((a, p) => a + ((Q[p.code] && Q[p.code].price) || +p.cost / +p.shares) * +p.shares, 0);
+    const total = +A0.cash + val, ret = total / +A0.start_cash - 1, ixRet = A0.start_ix && Q.t00 ? Q.t00.price / +A0.start_ix - 1 : NaN;
+    const eq = S.equity || []; const prevE = eq.length > 1 ? eq[eq.length - 2] : null; const today = prevE ? total - +prevE.total : NaN;
+    const done = (S.orders || []).filter(o => o.status === 'filled');
+    const sells = done.filter(o => o.side === 'sell');
+    // 照系統買點 vs 自己判斷：用賣出那筆對應的買進標記（同代號最近一次買進）
+    const bySig = {}; for (const s of sells) { const b = done.filter(o => o.side === 'buy' && o.code === s.code && o.filled_at <= s.filled_at).sort((x, y) => x.filled_at < y.filled_at ? 1 : -1)[0]; const k = (b && b.signal) || 'none'; const g = bySig[k] || (bySig[k] = { n: 0, w: 0, pnl: 0 }); g.n++; if (+s.pnl > 0) g.w++; g.pnl += +s.pnl; }
+    const pending = (S.orders || []).filter(o => o.status === 'pending');
+    const cards = (S.pulse && S.pulse.cards) || [];
+    $('#vt').innerHTML = `
+      <section class="block"><div class="vtsum">
+        <div><span class="muted small">總資產</span><b>${fmt(total, 0)}</b><span class="muted small">起始 ${fmt(+A0.start_cash, 0)}</span></div>
+        <div><span class="muted small">報酬</span><b class="${cls(ret)}">${pct(ret, 2)}</b><span class="muted small">同期加權 ${pct(ixRet, 2)}</span></div>
+        <div><span class="muted small">現金</span><b>${fmt(+A0.cash, 0)}</b><span class="muted small">股票 ${fmt(val, 0)}</span></div>
+        <div><span class="muted small">今天</span><b class="${cls(today)}">${Number.isFinite(today) ? fmt(today, 0) : '—'}</b><span class="muted small">已實現 ${fmt(sells.reduce((a, o) => a + +o.pnl, 0), 0)}</span></div>
+      </div>${eq.length >= 2 ? `<div id="eqc" class="eqc"></div><p class="muted small">紫線：模擬總資產；灰虛線：同樣的錢放加權指數（不含息）。</p>` : ''}</section>
+
+      <section class="block" id="ticket"><h2>下單</h2>
+        <div class="tk">
+          <div class="seg"><button data-side="buy" class="${T.side === 'buy' ? 'on buy' : ''}">買進</button><button data-side="sell" class="${T.side === 'sell' ? 'on sell' : ''}">賣出</button></div>
+          <div class="search tks"><input id="tcode" value="${esc(T.code)}" placeholder="代號或名稱" autocomplete="off"><ul id="wsugg" class="hidden"></ul></div>
+          <label class="tq">數量 <input id="tqty" type="number" min="1" step="1" value="${T.qty}"><select id="tunit" class="sel"><option value="lot" ${T.unit === 'lot' ? 'selected' : ''}>張</option><option value="share" ${T.unit === 'share' ? 'selected' : ''}>股（零股）</option></select></label>
+          <input id="tnote" class="tnote" value="${esc(T.note)}" placeholder="為什麼買／賣？（選填，之後回頭看很有用）" maxlength="200">
+          <button id="tgo">${T.side === 'buy' ? '模擬買進' : '模擬賣出'}</button>
+        </div>
+        <div id="tinfo" class="muted small"></div><p id="tmsg" class="small"></p>
+      </section>
+
+      <section class="block"><h2>模擬持股 <span class="count">${P.length ? P.length + ' 檔' : ''}</span></h2>
+        ${P.length ? `<div class="scroll"><table class="tbl vtt"><tr><th>股票</th><th>股數</th><th>平均成本</th><th>現價</th><th>損益</th><th>買進時</th><th></th></tr>${P.map(p => { const q = Q[p.code] || {}; const avg = +p.cost / +p.shares; const pl = q.price ? (q.price * +p.shares) / +p.cost - 1 : NaN; const s = SIG[p.signal || 'none'] || SIG.none;
+          return `<tr><td><a href="chart.html#${esc(p.code)}">${esc(p.name)} ${esc(p.code)}</a></td><td>${fmt(+p.shares, 0)}</td><td>${fmt(avg)}</td><td>${fmt(q.price)}</td><td class="${cls(pl)}">${pct(pl)}（${q.price ? fmt(q.price * +p.shares - +p.cost, 0) : '—'}）</td><td><span class="tag" style="background:${s[1]};color:#fff">${s[0]}</span></td><td><button class="ghost small" data-sellc="${esc(p.code)}" data-sh="${+p.shares}">賣出</button></td></tr>`; }).join('')}</table></div>
+          ${cards.length ? `<details class="vtpulse"><summary>看模擬持股的病歷卡與導師建議</summary><div class="pcs">${cards.filter(c => !c.error).map(c => PulseUI.card(c)).join('')}</div></details>` : ''}` : '<p class="muted">還沒有模擬持股。可以從「今日買點」或「自選股」按「模擬買進」，或在上面下單。</p>'}
+      </section>
+
+      ${pending.length ? `<section class="block"><h2>預約單（下個交易日開盤成交）</h2><div class="scroll"><table class="tbl"><tr><th>下單時間</th><th>股票</th><th>買賣</th><th>股數</th><th></th></tr>${pending.map(o => `<tr><td>${esc(new Date(o.created_at).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false }).slice(0, -3))}</td><td>${esc(o.name)} ${esc(o.code)}</td><td>${o.side === 'buy' ? '買' : '賣'}</td><td>${fmt(+o.shares, 0)}</td><td><button class="ghost small" data-cancel="${o.id}">取消</button></td></tr>`).join('')}</table></div></section>` : ''}
+
+      <section class="block"><h2>成績分析：照系統買點 vs 自己判斷</h2>
+        ${sells.length ? `<div class="scroll"><table class="tbl"><tr><th>買進時是</th><th>已賣出</th><th>賺錢比例</th><th>損益合計</th></tr>${Object.entries(SIG).filter(([k]) => bySig[k]).map(([k, s]) => `<tr><td><span class="tag" style="background:${s[1]};color:#fff">${s[0]}</span></td><td>${bySig[k].n} 筆</td><td>${Math.round(bySig[k].w / bySig[k].n * 100)}%</td><td class="${cls(bySig[k].pnl)}">${fmt(bySig[k].pnl, 0)}</td></tr>`).join('')}</table></div>
+          <p class="muted small">買進時系統有沒有出現買點，是下單當下自動記錄的。累積越多筆越準，可以看出自己的判斷和系統比起來如何。</p>` : '<p class="muted">賣出幾筆之後，這裡會比較「照系統買點買的」和「自己判斷買的」各自賺賠。</p>'}
+      </section>
+
+      <section class="block"><h2>交易紀錄</h2>${done.length || (S.orders || []).some(o => o.status === 'cancelled') ? `<div class="scroll"><table class="tbl"><tr><th>時間</th><th>股票</th><th>買賣</th><th>股數</th><th>成交價</th><th>費用</th><th>損益</th><th>當時</th><th>備註／說明</th></tr>${(S.orders || []).filter(o => o.status !== 'pending').map(o => { const s = o.side === 'buy' ? (SIG[o.signal || 'none'] || SIG.none) : null;
+        return `<tr class="${o.status === 'cancelled' ? 'dim' : ''}"><td>${esc(new Date(o.filled_at || o.created_at).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false }).slice(0, -3))}</td><td>${esc(o.name)} ${esc(o.code)}</td><td>${o.status === 'cancelled' ? '取消' : o.side === 'buy' ? '<b class="upc">買</b>' : '<b class="dnc">賣</b>'}</td><td>${fmt(+o.shares, 0)}</td><td>${o.price ? fmt(+o.price) : '—'}</td><td>${o.fee != null ? fmt(+o.fee + +(o.tax || 0), 0) : '—'}</td><td class="${cls(+o.pnl)}">${o.pnl != null ? fmt(+o.pnl, 0) : ''}</td><td>${s ? `<span class="tag" style="background:${s[1]};color:#fff">${s[0]}</span>` : ''}</td><td class="muted">${esc([o.note, o.reason].filter(Boolean).join('｜'))}</td></tr>`; }).join('')}</table></div>` : '<p class="muted">還沒有交易。</p>'}</section>
+
+      <section class="block"><h2>各期紀錄</h2><div class="scroll"><table class="tbl"><tr><th>期別</th><th>開始</th><th>結束</th><th>起始資金</th><th></th></tr>${(S.seasons || []).map(x => `<tr><td>第 ${x.season} 期</td><td>${esc(String(x.started_at).slice(0, 10))}</td><td>${x.ended_at ? esc(String(x.ended_at).slice(0, 10)) : '進行中'}</td><td>${fmt(+x.start_cash, 0)}</td><td>${x.active ? '' : ''}</td></tr>`).join('')}</table></div>
+        <button id="newseason" class="ghost small">開新的一期</button></section>
+      ${adminHtml()}`;
+    bind(); drawEq(); if (T.code) showInfo();
+  }
+
+  function adminHtml() {
+    if (!ADMIN || !ADMIN.rows) return '';
+    const R = ADMIN.rows.slice().sort((a, b) => b.ret - a.ret);
+    return `<section class="block"><h2>學員成績（只有管理者看得到）</h2>${R.length ? `<div class="scroll"><table class="tbl"><tr><th>學員</th><th>期別</th><th>開始</th><th>起始資金</th><th>總資產</th><th>報酬</th><th>同期加權</th><th>交易</th><th>已賣出賺錢</th><th>照系統買點買</th></tr>${R.map(r => `<tr><td>${esc(r.email)}</td><td>${r.season}</td><td>${esc(String(r.started_at).slice(0, 10))}</td><td>${fmt(r.start_cash, 0)}</td><td>${fmt(r.total, 0)}</td><td class="${cls(r.ret)}">${pct(r.ret, 2)}</td><td>${pct(r.ixRet, 2)}</td><td>${r.trades}</td><td>${r.closed ? `${r.wins}/${r.closed}` : '—'}</td><td>${r.sys}</td></tr>`).join('')}</table></div>` : '<p class="muted">還沒有學員開始模擬投資。</p>'}</section>`;
+  }
+
+  function bind() {
+    document.querySelectorAll('[data-side]').forEach(b => b.onclick = () => { T.side = b.dataset.side; save(); render(); });
+    $('#tqty').oninput = e => { T.qty = Math.max(1, Math.round(+e.target.value || 1)); showInfo(); };
+    $('#tunit').onchange = e => { T.unit = e.target.value; showInfo(); };
+    $('#tnote').oninput = e => { T.note = e.target.value; };
+    $('#tgo').onclick = submit;
+    const inp = $('#tcode'); let list = [];
+    inp.oninput = () => { const q = inp.value.trim(); const ul = $('#wsugg'); if (!q) { ul.classList.add('hidden'); return; } list = STOCKS.filter(s => s.code.startsWith(q.toUpperCase()) || (s.name || '').includes(q)).slice(0, 8);
+      ul.innerHTML = list.map((s, i) => `<li data-i="${i}"><span class="code">${esc(s.code)}</span><span>${esc(s.name)}</span></li>`).join(''); ul.classList.toggle('hidden', !list.length); };
+    inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); pick(list[0] ? list[0].code : inp.value.trim()); } };
+    $('#wsugg').onclick = e => { const li = e.target.closest('li[data-i]'); if (li) pick(list[+li.dataset.i].code); };
+    inp.onblur = () => setTimeout(() => { $('#wsugg').classList.add('hidden'); if (inp.value.trim() && inp.value.trim() !== T.code && /^[0-9A-Za-z]{4,6}$/.test(inp.value.trim())) pick(inp.value.trim()); }, 200);
+    document.querySelectorAll('[data-sellc]').forEach(b => b.onclick = () => { T.side = 'sell'; T.code = b.dataset.sellc; const sh = +b.dataset.sh; if (sh % 1000 === 0) { T.unit = 'lot'; T.qty = sh / 1000; } else { T.unit = 'share'; T.qty = sh; } render(); quote(T.code); $('#ticket').scrollIntoView({ behavior: 'smooth' }); });
+    document.querySelectorAll('[data-cancel]').forEach(b => b.onclick = async () => { try { await api('POST', { action: 'cancel', id: +b.dataset.cancel }); load(); } catch (e) { alert(e.message); } });
+    const ns = $('#newseason'); if (ns) ns.onclick = () => { $('#vt').insertAdjacentHTML('afterbegin', startHtml(true)); bindStart(); window.scrollTo({ top: 0, behavior: 'smooth' }); };
+  }
+  const save = () => { try { sessionStorage.setItem('vtT', JSON.stringify(T)); } catch (e) {} };
+  function pick(code) { T.code = code.toUpperCase(); $('#tcode').value = T.code; $('#wsugg').classList.add('hidden'); quote(T.code); }
+  async function quote(code) {
+    TQ = null; showInfo('查詢報價…');
+    try { const r = await authFetch(sb, '/api/quotes?codes=' + encodeURIComponent(code)); const j = await r.json(); TQ = (j.quotes || {})[code] || null; } catch (e) { TQ = null; }
+    showInfo();
+  }
+  function showInfo(msg) {
+    const el = $('#tinfo'); if (!el) return; if (msg) { el.textContent = msg; return; }
+    if (!T.code) { el.textContent = ''; return; }
+    if (!TQ || !TQ.price) { el.textContent = `查不到 ${T.code} 的報價`; return; }
+    const sh = T.unit === 'lot' ? T.qty * 1000 : T.qty; const amt = TQ.price * sh; const pos = (S.positions || []).find(p => p.code === T.code);
+    const chg = TQ.prev ? TQ.price / TQ.prev - 1 : NaN;
+    el.innerHTML = `<b>${esc(TQ.name)} ${esc(T.code)}</b> 現價 <b class="${cls(chg)}">${fmt(TQ.price)}</b>（${pct(chg, 2)}）｜${fmt(sh, 0)} 股約 <b>${fmt(amt, 0)}</b> 元，手續費約 ${fmt(fee(amt), 0)}${T.side === 'sell' ? `、證交稅約 ${fmt(Math.round(amt * 0.003), 0)}` : ''} 元｜${S.marketOpen ? '現在下單會用即時價成交' : '現在下單是預約單，下個交易日開盤價成交，金額會不一樣'}${T.side === 'sell' ? `｜持有 ${pos ? fmt(+pos.shares, 0) : 0} 股` : `｜現金 ${fmt(+S.account.cash, 0)}`}`;
+  }
+  async function submit() {
+    const msg = $('#tmsg'); if (!T.code) { msg.textContent = '請先輸入股票'; return; }
+    const sh = T.unit === 'lot' ? T.qty * 1000 : T.qty; $('#tgo').disabled = true; msg.textContent = '送出中…';
+    try { const r = await api('POST', { action: 'order', code: T.code, side: T.side, shares: sh, note: T.note }); msg.innerHTML = r.filled ? `✅ 已成交：${r.order.side === 'buy' ? '買進' : '賣出'} ${esc(r.order.name)} ${fmt(sh, 0)} 股 @ ${fmt(+r.order.price)}` : `🕘 已送出預約單，下個交易日開盤價成交`; T.note = ''; await load(); $('#tmsg').innerHTML = msg.innerHTML; }
+    catch (e) { msg.innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+    finally { const b = $('#tgo'); if (b) b.disabled = false; }
+  }
+
+  // 資產曲線（模擬 vs 加權同額）
+  function drawEq() {
+    const el = $('#eqc'); if (!el) return; const E = (S.equity || []).filter(e => +e.total > 0); if (E.length < 2) return;
+    const W = el.clientWidth || 600, H = 180, m = { l: 8, r: 52, t: 8, b: 18 };
+    const ix0 = +S.account.start_ix || +E[0].ix; const base = +S.account.start_cash;
+    const pts = E.map((e, i) => ({ i, d: e.d, a: +e.total, b: e.ix && ix0 ? base * +e.ix / ix0 : null }));
+    const vals = pts.flatMap(p => [p.a, p.b]).filter(Number.isFinite); const lo = Math.min(...vals) * 0.995, hi = Math.max(...vals) * 1.005;
+    const X = i => m.l + (W - m.l - m.r) * i / (pts.length - 1), Yv = v => m.t + (H - m.t - m.b) * (1 - (v - lo) / (hi - lo || 1));
+    const line = k => pts.filter(p => Number.isFinite(p[k])).map((p, j) => `${j ? 'L' : 'M'}${X(p.i).toFixed(1)},${Yv(p[k]).toFixed(1)}`).join('');
+    el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="100%" height="${H}" role="img" aria-label="模擬總資產與加權指數同額比較">
+      <path d="${line('b')}" fill="none" stroke="#64748b" stroke-dasharray="4 3" stroke-width="1.4"/><path d="${line('a')}" fill="none" stroke="#a78bfa" stroke-width="2.2"/>
+      <text x="${W - m.r + 4}" y="${Yv(pts.at(-1).a) + 4}" fill="#c4b5fd" font-size="11">${(pts.at(-1).a / 10000).toFixed(1)}萬</text>
+      <text x="${m.l}" y="${H - 4}" fill="#8391a3" font-size="10">${esc(pts[0].d)}</text><text x="${W - m.r}" y="${H - 4}" fill="#8391a3" font-size="10" text-anchor="end">${esc(pts.at(-1).d)}</text></svg>`;
+  }
+
+  async function start() {
+    try { const s = JSON.parse(sessionStorage.getItem('vtT')); if (s && !pre.get('buy') && !pre.get('sell')) T = { ...T, ...s }; } catch (e) {}
+    STOCKS = await cachedStocks(() => all(() => sb.from('stocks').select('code,name,market').order('code'))).catch(() => []);
+    await load();
+    setInterval(() => { const t = new Date(Date.now() + 8 * 3600e3); const hm = t.toISOString().slice(11, 16), w = t.getUTCDay(); if (!document.hidden && w > 0 && w < 6 && hm >= '09:00' && hm < '13:31') load(); }, 120000);
+  }
+  boot();
+})();

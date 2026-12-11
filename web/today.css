@@ -114,3 +114,19 @@ footer{padding:14px}
 
 .explain{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:8px 12px;margin:8px 0}.explain summary{cursor:pointer;color:var(--accent);font-size:14px}
 .xtbl td{white-space:normal;vertical-align:top;min-width:90px;line-height:1.5}.xtbl td:nth-child(2),.xtbl td:nth-child(3){min-width:200px}
+/* 模擬投資（紫色系，和真實持股一眼分開） */
+.vtbar{background:linear-gradient(90deg,#4c1d95,#6d28d9);color:#ede9fe;padding:8px 14px;font-size:14px;font-weight:600}
+.vtstart{background:#1e1636;border:1px solid #6d28d9;border-radius:14px;padding:16px}.vtstart h2{margin:0 0 6px}
+.caps{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}.caps button{background:#7c3aed;color:#fff;min-width:90px}.caps label{display:flex;gap:6px;align-items:center;color:var(--muted)}.caps input{width:140px;padding:8px}
+.vtsum{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;background:#1e1636;border:1px solid #4c1d95;border-radius:12px;padding:12px 14px}
+.vtsum>div{display:flex;flex-direction:column}.vtsum b{font-size:20px;font-variant-numeric:tabular-nums}
+.eqc{margin-top:10px;background:#140f24;border-radius:10px;padding:4px}
+.tk{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.seg button{background:transparent;color:var(--muted);border-radius:0;padding:9px 16px}.seg button.on.buy{background:#dc2626;color:#fff}.seg button.on.sell{background:#16a34a;color:#fff}
+.tks{position:relative;width:180px;flex:none}.tks input{width:100%;padding:9px 10px}
+.tq{display:flex;gap:6px;align-items:center;color:var(--muted)}.tq input{width:90px;padding:9px}
+.tnote{flex:1 1 220px;padding:9px 10px}#tgo{background:#7c3aed;color:#fff;padding:10px 20px}
+#tinfo{margin-top:8px;line-height:1.6}.vtpulse{margin-top:10px}.vtpulse summary{cursor:pointer;color:#c4b5fd}
+tr.dim{opacity:.5}
+@media (max-width:700px){.vtsum{grid-template-columns:1fr 1fr}.tks{width:100%}.tk>*{flex:1 1 100%}.tq input{flex:1}}
+.btnlink.vtlink{background:#7c3aed;color:#fff}

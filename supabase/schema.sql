@@ -179,3 +179,63 @@ revoke all on public.watchlist from anon;
 grant select, insert, update, delete on public.watchlist to authenticated;
 grant all on public.watchlist to service_role;
 grant usage, select on all sequences in schema public to authenticated;
+-- ===== 模擬投資（使用者自己操作的虛擬帳戶，2026-12-11 加入）=====
+-- 和真實持股（positions）完全分開。成交只由伺服器（service_role）寫入，使用者只能讀自己的。
+create table if not exists public.vt_accounts (
+  id          bigint generated always as identity primary key,
+  user_id     uuid not null references auth.users(id) on delete cascade,
+  email       text,
+  season      integer not null default 1,
+  start_cash  numeric not null,
+  cash        numeric not null,
+  start_ix    numeric,
+  started_at  timestamptz default now(),
+  ended_at    timestamptz,
+  active      boolean not null default true,
+  unique (user_id, season)
+);
+create table if not exists public.vt_orders (
+  id          bigint generated always as identity primary key,
+  account_id  bigint not null references public.vt_accounts(id) on delete cascade,
+  user_id     uuid not null references auth.users(id) on delete cascade,
+  code text not null, name text, side text not null, shares integer not null,
+  status      text not null default 'pending',   -- pending 預約／filled 成交／cancelled 取消
+  price numeric, fee numeric, tax numeric, pnl numeric,
+  signal      text,                               -- 下單當時是不是系統買點：swing／short／other／none
+  note        text, reason text,
+  created_at  timestamptz default now(), filled_at timestamptz, filled_d date
+);
+create table if not exists public.vt_positions (
+  account_id  bigint not null references public.vt_accounts(id) on delete cascade,
+  user_id     uuid not null references auth.users(id) on delete cascade,
+  code text not null, name text, shares integer not null, cost numeric not null, first_buy date, signal text,
+  primary key (account_id, code)
+);
+create table if not exists public.vt_equity (
+  account_id  bigint not null references public.vt_accounts(id) on delete cascade,
+  user_id     uuid not null references auth.users(id) on delete cascade,
+  d date not null, cash numeric, value numeric, total numeric, ix numeric,
+  primary key (account_id, d)
+);
+create table if not exists public.vt_admins (user_id uuid primary key references auth.users(id) on delete cascade);
+alter table public.vt_accounts  enable row level security;
+alter table public.vt_orders    enable row level security;
+alter table public.vt_positions enable row level security;
+alter table public.vt_equity    enable row level security;
+alter table public.vt_admins    enable row level security;
+drop policy if exists "vt own or admin" on public.vt_accounts;
+create policy "vt own or admin" on public.vt_accounts  for select to authenticated using (user_id = auth.uid() or exists (select 1 from public.vt_admins a where a.user_id = auth.uid()));
+drop policy if exists "vt own or admin" on public.vt_orders;
+create policy "vt own or admin" on public.vt_orders    for select to authenticated using (user_id = auth.uid() or exists (select 1 from public.vt_admins a where a.user_id = auth.uid()));
+drop policy if exists "vt own or admin" on public.vt_positions;
+create policy "vt own or admin" on public.vt_positions for select to authenticated using (user_id = auth.uid() or exists (select 1 from public.vt_admins a where a.user_id = auth.uid()));
+drop policy if exists "vt own or admin" on public.vt_equity;
+create policy "vt own or admin" on public.vt_equity    for select to authenticated using (user_id = auth.uid() or exists (select 1 from public.vt_admins a where a.user_id = auth.uid()));
+drop policy if exists "vt admin self" on public.vt_admins;
+create policy "vt admin self" on public.vt_admins for select to authenticated using (user_id = auth.uid());
+revoke all on public.vt_accounts, public.vt_orders, public.vt_positions, public.vt_equity, public.vt_admins from anon;
+grant select on public.vt_accounts, public.vt_orders, public.vt_positions, public.vt_equity, public.vt_admins to authenticated;
+grant all on public.vt_accounts, public.vt_orders, public.vt_positions, public.vt_equity, public.vt_admins to service_role;
+grant usage, select on all sequences in schema public to service_role;
+-- 管理者：lovemanpilot@gmail.com
+insert into public.vt_admins (user_id) select id from auth.users where email = 'lovemanpilot@gmail.com' on conflict do nothing;

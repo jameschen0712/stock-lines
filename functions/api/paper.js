@@ -1,0 +1,98 @@
+// Cloudflare Pages Function：/api/paper 模擬投資
+//   GET              → 我的模擬帳戶（目前這一期）：現金、持股（含即時價與病歷卡）、委託、每日資產、各期成績
+//   GET ?all=1       → 管理者：所有學員目前這一期的成績
+//   POST {action:'open', start_cash}           → 開新的一期（舊的一期保留成紀錄）
+//   POST {action:'order', code, side, shares, note} → 下單：盤中即時價成交；盤後成為預約單，下個交易日開盤價成交
+//   POST {action:'cancel', id}                 → 取消預約單
+// 需要 Cloudflare 環境變數 SUPABASE_SERVICE_KEY（由網站管理者自己填）。使用者只能讀自己的資料，寫入一律經過這裡。
+import * as Y from '../../shared/yahoo.js';
+import { getUser } from '../../shared/edgeauth.js';
+import { vdb, taipei, marketOpen, fill, processPending, signalOf, snapshot, fee } from '../../shared/vtrade.js';
+import { checkup } from '../../shared/gather.js';
+import stats from '../../web/data/stats.json';
+import '../../web/livesig.js';
+
+const URL_ = 'https://diifvlgkysbikxqkvnxc.supabase.co';
+const json = (o, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });
+
+async function ctx(request, env) {
+  const u = await getUser(request, env); if (!u) return { err: json({ error: '請先登入' }, 401) };
+  if (!env.SUPABASE_SERVICE_KEY) return { err: json({ error: '模擬投資還沒啟用：網站需要設定 SUPABASE_SERVICE_KEY。請聯絡管理者。' }, 503) };
+  return { u, D: vdb(env.SUPABASE_URL || URL_, env.SUPABASE_SERVICE_KEY) };
+}
+const activeAcct = async (D, uid) => (await D.get(`vt_accounts?select=*&user_id=eq.${uid}&active=eq.true&order=season.desc&limit=1`))[0] || null;
+
+export async function onRequestGet({ request, env }) {
+  const c = await ctx(request, env); if (c.err) return c.err; const { u, D } = c; const now = taipei();
+  try {
+    const url = new URL(request.url);
+    if (url.searchParams.get('all')) {
+      const adm = await D.get(`vt_admins?select=user_id&user_id=eq.${u.id}`); if (!adm.length) return json({ error: '只有管理者可以看' }, 403);
+      const accts = await D.get('vt_accounts?select=*&active=eq.true&order=started_at');
+      const eq = accts.length ? await D.get(`vt_equity?select=account_id,d,total,ix&account_id=in.(${accts.map(a => a.id).join(',')})&order=d.desc`) : [];
+      const ords = accts.length ? await D.get(`vt_orders?select=account_id,status,side,signal,pnl&account_id=in.(${accts.map(a => a.id).join(',')})&status=eq.filled`) : [];
+      const T = await Y.quotes(['t00']);
+      return json({ rows: accts.map(a => { const e = eq.find(x => x.account_id === a.id); const O = ords.filter(o => o.account_id === a.id); const sells = O.filter(o => o.side === 'sell');
+        return { email: a.email, season: a.season, start_cash: +a.start_cash, started_at: a.started_at, total: e ? +e.total : +a.cash, asOf: e ? e.d : null, ret: (e ? +e.total : +a.cash) / +a.start_cash - 1, ixRet: a.start_ix && T.t00 ? T.t00.price / +a.start_ix - 1 : null, trades: O.length, closed: sells.length, wins: sells.filter(o => +o.pnl > 0).length, sys: O.filter(o => o.side === 'buy' && (o.signal === 'swing' || o.signal === 'short')).length }; }) });
+    }
+    const acct = await activeAcct(D, u.id);
+    const seasons = await D.get(`vt_accounts?select=id,season,start_cash,cash,started_at,ended_at,active&user_id=eq.${u.id}&order=season`);
+    if (!acct) return json({ account: null, seasons, now });
+    await processPending(D, acct, now);
+    const [pos, orders, equity] = await Promise.all([
+      D.get(`vt_positions?select=*&account_id=eq.${acct.id}&order=first_buy`),
+      D.get(`vt_orders?select=*&account_id=eq.${acct.id}&order=created_at.desc&limit=200`),
+      D.get(`vt_equity?select=d,cash,value,total,ix&account_id=eq.${acct.id}&order=d`),
+    ]);
+    const Q = await Y.quotes(['t00', ...pos.map(p => p.code)]);
+    const snap = await snapshot(D, acct, Q, now);
+    let pulse = null;
+    if (pos.length) { try { const plan = (await D.get('daily_plan?select=d,data&order=d.desc&limit=1'))[0]; pulse = await checkup(pos.map(p => ({ code: p.code, shares: +p.shares, buy_price: +p.cost / +p.shares, buy_date: p.first_buy })), [], { stats, plan: plan ? { ...plan.data, d: plan.d } : null, chips: false, peers: false }); } catch (e) { pulse = { error: e.message }; } }
+    return json({ account: acct, seasons, now, positions: pos, quotes: Q, orders, equity: [...equity.filter(e => e.d !== now.date), { d: now.date, cash: Math.round(+acct.cash), value: Math.round(snap.value), total: Math.round(snap.total), ix: snap.ix }], pulse, marketOpen: marketOpen(Q.t00, now) });
+  } catch (e) { return json({ error: '讀取失敗：' + e.message }, 500); }
+}
+
+export async function onRequestPost({ request, env }) {
+  const c = await ctx(request, env); if (c.err) return c.err; const { u, D } = c; const now = taipei();
+  let b; try { b = await request.json(); } catch (e) { return json({ error: '格式不對' }, 400); }
+  try {
+    if (b.action === 'open') {
+      const cash = Math.round(+b.start_cash); if (!(cash >= 10000 && cash <= 100000000)) return json({ error: '起始資金請在 1 萬到 1 億之間' }, 400);
+      const old = await D.get(`vt_accounts?select=id,season&user_id=eq.${u.id}&order=season.desc&limit=1`);
+      if (old.length) { await D.patch(`vt_accounts?user_id=eq.${u.id}&active=eq.true`, { active: false, ended_at: new Date().toISOString() }); await D.patch(`vt_orders?user_id=eq.${u.id}&status=eq.pending`, { status: 'cancelled', reason: '開新的一期，舊的預約單取消' }); }
+      const T = await Y.quotes(['t00']);
+      const [a] = await D.insert('vt_accounts', [{ user_id: u.id, email: u.email, season: old.length ? old[0].season + 1 : 1, start_cash: cash, cash, start_ix: T.t00 ? T.t00.price : null }]);
+      return json({ ok: true, account: a });
+    }
+    const acct = await activeAcct(D, u.id); if (!acct) return json({ error: '還沒有模擬帳戶，請先開始' }, 400);
+    if (b.action === 'cancel') {
+      const o = (await D.get(`vt_orders?select=*&id=eq.${+b.id}&account_id=eq.${acct.id}`))[0]; if (!o || o.status !== 'pending') return json({ error: '這筆不能取消' }, 400);
+      await D.patch(`vt_orders?id=eq.${o.id}`, { status: 'cancelled', reason: '自己取消' }); return json({ ok: true });
+    }
+    if (b.action === 'order') {
+      const code = String(b.code || '').trim().toUpperCase(); const side = b.side === 'sell' ? 'sell' : 'buy'; const shares = Math.round(+b.shares);
+      if (!/^[0-9A-Z]{4,6}$/.test(code) || !(shares >= 1 && shares <= 10000000)) return json({ error: '代號或股數不對' }, 400);
+      await processPending(D, acct, now);
+      const Q = await Y.quotes(['t00', code]); const q = Q[code]; if (!q || !q.name) return json({ error: `查不到 ${code}` }, 400);
+      // 系統買點標記：今天收盤／盤中即時／昨天收盤的計畫
+      const plans = (await D.get('daily_plan?select=d,data&order=d.desc&limit=2')).map(r => ({ d: r.d, ...r.data }));
+      let liveTypes = [];
+      const prev = plans.find(p => p.d < now.date);
+      if (side === 'buy' && prev && prev.state && prev.state[code] && marketOpen(Q.t00, now) && globalThis.LiveSig) { const L = globalThis.LiveSig.liveSignals({ ...prev, state: { [code]: prev.state[code] } }, Q, now.hm, Q.t00.price); const x = L.list.find(y => y.code === code); if (x) liveTypes = x.types; }
+      const signal = side === 'buy' ? signalOf(plans, code, liveTypes, now) : null;
+      const base = { account_id: acct.id, user_id: u.id, code, name: q.name, side, shares, signal, note: (b.note || '').slice(0, 200) || null };
+      if (marketOpen(q, now) && q.price) {
+        if (side === 'buy' && q.limitUp && q.price >= q.limitUp && q.low >= q.limitUp) return json({ error: '這檔鎖漲停，買不到' }, 400);
+        const r = await fill(D, acct, base, q.price, now);
+        if (r.cancel) return json({ error: r.cancel }, 400);
+        const [o] = await D.insert('vt_orders', [{ ...base, ...r, reason: `盤中 ${q.hm || now.hm} 以 ${q.price} 成交` }]);
+        return json({ ok: true, order: o, filled: true });
+      }
+      // 盤後：預約單（先粗略檢查，成交時再確認）
+      if (side === 'buy') { const est = (q.price || q.prev || 0) * shares; if (+acct.cash < est + fee(est)) return json({ error: `現金不夠（估計需要 ${Math.round(est + fee(est)).toLocaleString()} 元）` }, 400); }
+      const [o] = await D.insert('vt_orders', [{ ...base, status: 'pending' }]);
+      return json({ ok: true, order: o, filled: false });
+    }
+    return json({ error: '不認得的動作' }, 400);
+  } catch (e) { return json({ error: '失敗：' + e.message }, 500); }
+}

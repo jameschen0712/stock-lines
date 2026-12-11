@@ -60,7 +60,7 @@
           <span class="px ${cls(chg)}">${fmt(q.price)}</span><span class="${cls(chg)}">${pct(chg, 2)}</span><span class="chev">▾</span></div>
         <div class="wnote"><input data-note="${w.id}" value="${esc(w.note || '')}" placeholder="備註（例如：等回到 20 日線再看）" maxlength="200"></div>
         <div class="mini hidden"><div class="mtitle muted small">讀取中…</div><canvas></canvas>
-          <div class="btns"><a class="btnlink" href="chart.html#${esc(w.code)}">完整走勢</a><a class="btnlink ghostlink" href="pulse.html#${esc(w.code)}">把脈</a><button class="ghost small" data-del="${w.id}">移除</button></div></div>
+          <div class="btns"><a class="btnlink" href="chart.html#${esc(w.code)}">完整走勢</a><a class="btnlink ghostlink" href="pulse.html#${esc(w.code)}">把脈</a><a class="btnlink vtlink" href="paper.html?buy=${esc(w.code)}">模擬買進</a><button class="ghost small" data-del="${w.id}">移除</button></div></div>
       </article>`;
     }).join('') : '<p class="muted">還沒有自選股。在上面輸入代號或名稱加入，例如 2330。</p>';
     document.querySelectorAll('.buyc .tap').forEach(row => row.onclick = () => { const c = row.closest('.buyc'); const m = c.querySelector('.mini'); const opening = m.classList.contains('hidden'); m.classList.toggle('hidden'); c.classList.toggle('open', opening); if (opening && !m.dataset.done) { m.dataset.done = '1'; MiniChart(sb, c.dataset.code, m, PLANS); } });

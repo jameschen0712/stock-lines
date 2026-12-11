@@ -45,7 +45,7 @@
       ${x.whys.length ? `<p class="why">${x.whys.map(esc).join('')}</p>` : ''}
       ${extra}
       <div class="mini hidden"><div class="mtitle muted small">讀取中…</div><canvas></canvas>
-        <div class="btns"><a class="btnlink" href="chart.html#${esc(x.code)}">完整走勢</a><a class="btnlink ghostlink" href="pulse.html#${esc(x.code)}">把脈</a></div></div>
+        <div class="btns"><a class="btnlink" href="chart.html#${esc(x.code)}">完整走勢</a><a class="btnlink ghostlink" href="pulse.html#${esc(x.code)}">把脈</a><a class="btnlink vtlink" href="paper.html?buy=${esc(x.code)}">模擬買進</a></div></div>
     </article>`;
   }
 

@@ -216,3 +216,10 @@ a.mcard.mlink{display:block;color:inherit;text-decoration:none;cursor:pointer}a.
   .tbl.mct tr.krow td{flex:1 1 100%}
 }
 @media (max-width:700px){.tbl.mct td:not(:first-child):not(:last-child)[data-l]::before{content:attr(data-l) ' ';color:#7b8796;font-size:11px;font-weight:400}}
+/* 一般看盤模式的 K 線工具列、排行榜分頁 */
+.bctool{display:flex;flex-wrap:wrap;gap:6px 12px;margin:6px 0}
+.bctool .bcg{display:flex;flex-wrap:wrap;gap:4px}
+.bctool button.on{background:#1e293b;border-color:#64748b;color:#fff}
+.rtabs{grid-template-columns:repeat(6,1fr)}
+.rtabs button{padding:6px 4px}
+@media (max-width:640px){.rtabs{grid-template-columns:repeat(3,1fr)}}

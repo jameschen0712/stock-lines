@@ -151,8 +151,9 @@
     const adv = A && A.items && A.items.length ? A.items.map(x => { const d = todayAct(x);
       return `<div class="adv a-${x.level}"><div class="at">${x.level === 'red' ? '🔴' : x.level === 'yellow' ? '🟡' : '🟢'} ${esc(x.name || '')}${x.name ? '：' : ''}<b>${esc(d.t)}</b>${d.sell ? ` <button class="small" data-qsell="${esc(d.sell[0])}" data-sh="${d.sell[1]}">帶入賣出</button>` : ''}</div><details><summary>為什麼？</summary><p>${esc(x.title)}。${esc(x.why)}</p>${x.history ? `<p class="small muted">${esc(x.history)}</p>` : ''}</details></div>`; }).join('') : (P.length ? '<p class="muted small">模擬持股今天不用動。</p>' : '');
     // 波段持有到期提醒（波段買點抱 40 個交易日，約 8 週）
-    const due = P.filter(p => p.signal === 'swing' && p.first_buy).map(p => { const days = Math.round((Date.parse(S.now.date) - Date.parse(p.first_buy)) / 86400e3 * 5 / 7); return { p, days }; });
-    const dueH = due.length ? `<p class="small">${due.map(({ p, days }) => `${esc(p.name)}：波段已抱約 ${days} 個交易日${days >= 40 ? '，<b class="dnc">已到 40 天，照規則可以賣出</b>' : `，還有約 ${40 - days} 天`}`).join('<br>')}</p>` : '';
+    // 抱了幾個交易日：用加權指數有交易的日子來數（含國定假日、颱風假），不是日曆天
+    const due = P.filter(p => p.signal === 'swing' && p.first_buy).map(p => ({ p, days: tdays(p.first_buy) })).filter(x => x.days != null);
+    const dueH = due.length ? `<p class="small">${due.map(({ p, days }) => `${esc(p.name)}：波段已抱 ${days} 個交易日${days >= 40 ? '，<b class="dnc">已到 40 個交易日，照規則可以賣出</b>' : `，還有約 ${40 - days} 個交易日`}`).join('<br>')}</p>` : '';
     const sw = TD && TD.swing.length ? `<div class="scroll"><table class="tbl"><tr><th>波段買點</th><th>${esc(TD.d.slice(5).replace('-', '/'))} 收盤</th><th>現價</th><th>建議買</th><th></th></tr>${TD.swing.map(x => { const q = Q[x.code] || {}; const px = q.price || x.close; const has = P.some(p => p.code === x.code);
       return `<tr><td><a href="chart.html#${esc(x.code)}">${esc(x.name)} ${esc(x.code)}</a> <span class="tag" style="background:#ff1f1f;color:#fff">${x.rules.includes('P') ? '恐慌日' : ''}${x.rules.includes('A') ? '強勢急殺' : ''}</span></td><td>${fmt(x.close)}</td><td>${q.price ? fmt(q.price) : '—'}</td><td>${has ? '已持有' : `${lots(px)} 張（約 ${fmt(lots(px) * px * 1000, 0)}）`}</td><td>${has ? '' : `<button class="small" data-qbuy="${esc(x.code)}" data-lots="${lots(px)}">帶入下單</button>`}</td></tr>`; }).join('')}</table></div>
       <p class="muted small">系統規則：下午 1 點左右進場，抱 40 個交易日。每筆約總資產 10%（最多 10 萬），最多同時 10 檔。回測勝率約 85%，但也出現過單筆 −37%。</p>` : `<p class="muted small">${TD ? `${esc(TD.d)} 收盤沒有波段買點。` : '計畫還沒產生。'}沒有買點時，照回測把閒置資金放在大盤（例如 0050）表現最好。</p>`;
@@ -213,6 +214,11 @@
       else { const lv = c && c.levels ? c.levels.find(l => l.key === 'lo20') : null; act = '續抱' + (lv ? `：跌破 ${fmt(lv.price)} 再處理` : ''); if (c && (c.sells || []).length && window.SellSig && !SellSig.good(c.sells).length) act += `（有${c.sells.map(t => SellSig.TYPES[t].name).join('、')}，回測沒用）`; }
       return `<tr><td><a href="chart.html#${esc(p.code)}">${esc(p.name)}</a></td><td class="${cls(g)}">${pct(g)}</td><td>${Math.round(w * 100)}%</td><td>${c ? esc(c.ind.stateName) : '—'}</td><td><b>${esc(act)}</b></td><td>${a && a.sh ? `<button class="small" data-qsell="${esc(p.code)}" data-sh="${a.sh}">帶入賣出</button>` : ''}</td></tr>`; });
     return `<h3>每一檔今天怎麼做</h3><div class="scroll"><table class="tbl"><tr><th>股票</th><th>損益</th><th>占總資產</th><th>狀態</th><th>今天</th><th></th></tr>${rows.join('')}</table></div>${S.pulse ? '' : '<p class="muted small">建議計算中…</p>'}`;
+  }
+  let TD = null, TDL = false;
+  function tdays(from) { // 從買進日之後到今天的交易日數
+    if (!TD) { if (!TDL) { TDL = true; sb.from('index_daily').select('d').gte('d', new Date(Date.now() - 200 * 864e5).toISOString().slice(0, 10)).order('d').limit(1000).then(({ data }) => { TD = (data || []).map(r => r.d); rerenderToday(); }); } return null; }
+    let n = TD.filter(d => d > from && d <= S.now.date).length; if (S.marketOpen && !TD.includes(S.now.date)) n++; return n;
   }
   function rerenderToday() {
     const el = $('#vttoday'); if (!el) return; const total = +S.account.cash + (S.positions || []).reduce((a, p) => a + (((S.quotes || {})[p.code] || {}).price || +p.cost / +p.shares) * +p.shares, 0);

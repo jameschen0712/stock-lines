@@ -67,7 +67,7 @@ export function readIndex(name, bars, q) {
   parts.push(`${name} ${fmt(price)}（${pct(chg, 2)}）`);
   parts.push(price > m60 ? `在 60 日線（${fmt(m60)}）之上` : `在 60 日線（${fmt(m60)}）之下`);
   parts.push(`多空狀態：${STATE_NAMES[st] || '—'}`);
-  if (price < lo20) parts.push('跌破近 20 天低點');
+  if (price < lo20) parts.push('跌破近 20 個交易日低點');
   let mood = chg <= -0.03 ? '重挫' : chg <= -0.01 ? '偏弱' : chg >= 0.03 ? '大漲' : chg >= 0.01 ? '偏強' : '平盤附近';
   return { name, price, prev, chg, m20, m60, above60: price > m60, state: st, stateName: STATE_NAMES[st] || '—', lo20, mood, text: parts.join('，') + '。', date: bars[n].d };
 }
@@ -81,7 +81,7 @@ export function readIndex(name, bars, q) {
 //   hold   { shares, cost, stop, target, alert, rule, buy_date }（沒持有就 null）
 //   plan   daily_plan 的 data；stats 勝算表；total 持股總市值（算比重）
 export function diagnose({ q, bars, ix, taiex, inst, cred, peers, hold, plan, stats, total, now }) {
-  if (!bars || bars.length < 80) return { code: q && q.code, name: q && q.name, error: `歷史資料不足（${bars ? bars.length : 0} 天）` };
+  if (!bars || bars.length < 80) return { code: q && q.code, name: q && q.name, error: `歷史資料不足（${bars ? bars.length : 0} 個交易日）` };
   const today = now && now.date;
   const live = !!(q && q.traded && q.date === today && bars.at(-1).d === today);
   const n = bars.length - 1;
@@ -112,7 +112,7 @@ export function diagnose({ q, bars, ix, taiex, inst, cred, peers, hold, plan, st
     state: st, stateName: STATE_NAMES[st] || '—', mom: L.mom[n], trend: L.trend[n], flow: L.flow[n], lastSig, marketAbove60: above };
 
   const odds = cell ? { n: cell.n, up5: cell.up5, med5: cell.med5, up20: cell.up20, med20: cell.med20, lo20: cell.r20q[0], hi20: cell.r20q[4], ddMed: cell.dd20q[2], ddBad: cell.dd20q[0],
-    text: `歷史上和現在相似的情況（${STATE_NAMES[st]}、動能 ${pct(L.mom[n])}、加權${above ? '在' : '在'} 60 日線${above ? '上' : '下'}）共 ${cell.n.toLocaleString()} 次，20 天後上漲機率 ${p0(cell.up20)}，中位數 ${pct(cell.med20)}。` } : null;
+    text: `歷史上和現在相似的情況（${STATE_NAMES[st]}、動能 ${pct(L.mom[n])}、加權${above ? '在' : '在'} 60 日線${above ? '上' : '下'}）共 ${cell.n.toLocaleString()} 次，20 個交易日後上漲機率 ${p0(cell.up20)}，中位數 ${pct(cell.med20)}。` } : null;
 
   // ---- 籌碼 ----
   let chips = null;
@@ -124,11 +124,11 @@ export function diagnose({ q, bars, ix, taiex, inst, cred, peers, hold, plan, st
     const mg = R[0] ? R[0].margin : null, mg5 = R[5] ? R[5].margin : null, mg20 = R[Math.min(19, R.length - 1)] ? R[Math.min(19, R.length - 1)].margin : null;
     let streak = 0; for (const r of I) { if (!streak) streak = Math.sign(r.foreign) || 0; else if (Math.sign(r.foreign) === Math.sign(streak)) streak += Math.sign(streak); else break; }
     const read = [];
-    if (I.length) read.push(`外資近 5 天${zhang(f5)}、近 20 天${zhang(f20)}${Math.abs(streak) >= 3 ? `（連 ${Math.abs(streak)} 天${streak > 0 ? '買' : '賣'}）` : ''}`);
-    if (I.length && (Math.abs(t5) >= 50 || Math.abs(t20) >= 200)) read.push(`投信近 5 天${zhang(t5)}`);
+    if (I.length) read.push(`外資近 5 個交易日${zhang(f5)}、近 20 個交易日${zhang(f20)}${Math.abs(streak) >= 3 ? `（連 ${Math.abs(streak)} 個交易日${streak > 0 ? '買' : '賣'}）` : ''}`);
+    if (I.length && (Math.abs(t5) >= 50 || Math.abs(t20) >= 200)) read.push(`投信近 5 個交易日${zhang(t5)}`);
     if (mg != null && mg20 != null && mg20 > 0) {
       const c20 = mg / mg20 - 1;
-      read.push(`融資餘額 ${mg.toLocaleString()} 張，20 天${c20 >= 0 ? '增加' : '減少'} ${Math.abs(c20 * 100).toFixed(0)}%` + (c20 > 0.05 && ret(20) < 0 ? '（股價跌、融資卻增加：散戶在接，籌碼變亂）' : c20 < -0.05 && ret(20) < 0 ? '（融資退場，籌碼變乾淨）' : ''));
+      read.push(`融資餘額 ${mg.toLocaleString()} 張，20 個交易日${c20 >= 0 ? '增加' : '減少'} ${Math.abs(c20 * 100).toFixed(0)}%` + (c20 > 0.05 && ret(20) < 0 ? '（股價跌、融資卻增加：散戶在接，籌碼變亂）' : c20 < -0.05 && ret(20) < 0 ? '（融資退場，籌碼變乾淨）' : ''));
     }
     chips = { f5, f20, t5, t20, d5, streak, fHold, fHoldChg20: fHold != null && fHold20 != null ? fHold - fHold20 : null,
       margin: mg, marginChg5: mg != null && mg5 ? mg / mg5 - 1 : null, marginChg20: mg != null && mg20 ? mg / mg20 - 1 : null,
@@ -149,8 +149,8 @@ export function diagnose({ q, bars, ix, taiex, inst, cred, peers, hold, plan, st
   const levels = [];
   const add = (key, label, p, why, exact) => { if (Number.isFinite(p) && p > 0) levels.push({ key, label, price: exact ? +(+p).toFixed(2) : rnd(p), why, dist: p / price - 1 }); };
   // 下方
-  add('lo20', '短線防守', lo20, '近 20 天最低價。收盤跌破＝短線再破底');
-  if (lo60 < lo20 * 0.995) add('lo60', '最後防線', lo60, '近 60 天最低價。跌破代表新一段下跌');
+  add('lo20', '短線防守', lo20, '近 20 個交易日最低價。收盤跌破＝短線再破底');
+  if (lo60 < lo20 * 0.995) add('lo60', '最後防線', lo60, '近 60 個交易日最低價。跌破代表新一段下跌');
   // 上方
   if (m20 > price) add('m20', '轉強線', m20, '20 日線。收盤站回，短線才算止跌');
   if (m60 > price) add('m60', '反彈壓力', m60, '60 日線（季線）。空頭時反彈常在這裡停下');
@@ -210,8 +210,8 @@ export function diagnose({ q, bars, ix, taiex, inst, cred, peers, hold, plan, st
   const f = (good, t) => factors.push({ good, t });
   f(st === 0 || st === 1, `多空狀態：${STATE_NAMES[st] || '—'}`);
   f(price > m60, price > m60 ? '在季線（60 日線）之上' : '在季線（60 日線）之下');
-  const rs = ret(20) - ixRet(20); f(rs > 0, `近 20 天${rs > 0 ? '強於' : '弱於'}大盤 ${Math.abs(rs * 100).toFixed(1)}%`);
-  if (chips && inst && inst.length) f(chips.f20 > 0, `外資近 20 天${chips.f20 > 0 ? '買超' : '賣超'}`);
+  const rs = ret(20) - ixRet(20); f(rs > 0, `近 20 個交易日${rs > 0 ? '強於' : '弱於'}大盤 ${Math.abs(rs * 100).toFixed(1)}%`);
+  if (chips && inst && inst.length) f(chips.f20 > 0, `外資近 20 個交易日${chips.f20 > 0 ? '買超' : '賣超'}`);
   if (chips && chips.marginChg20 != null) f(!(chips.marginChg20 > 0.05 && ret(20) < 0), chips.marginChg20 > 0.05 && ret(20) < 0 ? '跌勢中融資增加' : '融資沒有亂增');
   const score = factors.reduce((a, x) => a + (x.good ? 1 : -1), 0);
   let light = score >= 2 ? 'green' : score <= -2 ? 'red' : 'yellow';
@@ -288,8 +288,8 @@ export function headline(cards, market, plan) {
 // 回測依據（research/winrate/data/mentor.txt，2015–2026 上市普通股、扣成本、之後 60 個交易日）：
 //   大盤在季線上：弱勢股平均 +1.5%（全部 +3.1%），深套股 -2.3%（上漲機率 39%）→ 換股有道理
 //   大盤在季線下：深套股平均 +12.8%（上漲機率 69%，集中在大跌後的反彈），強勢股 +5.2% 但一半以上下跌 → 不宜殺低換股
-//   弱勢股等反彈到 20 日線再賣：比馬上賣平均多 0.6%，60% 的情況比較好；45% 等不到（20 天後照賣）
-//   強勢股：平均報酬高、中位數為負，20 天內跌逾 20% 的機率約 9%（一般股票 3%）
+//   弱勢股等反彈到 20 日線再賣：比馬上賣平均多 0.6%，60% 的情況比較好；45% 等不到（20 個交易日後照賣）
+//   強勢股：平均報酬高、中位數為負，20 個交易日內跌逾 20% 的機率約 9%（一般股票 3%）
 export const MENTOR_CAP = 0.3;
 const lotsTxt = sh => sh >= 1000 ? `約 ${Math.floor(sh / 1000)} 張${sh % 1000 >= 100 ? ` ${Math.round((sh % 1000) / 100) * 100} 股` : ''}` : `約 ${sh} 股（零股）`;
 export function advise(cards, market, plan, cap = MENTOR_CAP) {
@@ -321,9 +321,9 @@ export function advise(cards, market, plan, cap = MENTOR_CAP) {
       const sh = Math.floor((w - cap) * total / c.price);
       items.push({ kind: 'trim', level: w > 0.5 ? 'red' : 'yellow', code: c.code, name: c.name,
         title: `${c.name} 占 ${Math.round(w * 100)}%，建議降到 ${Math.round(cap * 100)}% 以下`,
-        action: `減碼 ${lotsTxt(sh)}（約 ${fmt(Math.round(sh * c.price))} 元）：${sellAt}；20 天內等不到就照賣。`,
+        action: `減碼 ${lotsTxt(sh)}（約 ${fmt(Math.round(sh * c.price))} 元）：${sellAt}；20 個交易日內等不到就照賣。`,
         why: `一檔占太多，它出事你的整體資產就跟著大傷。這一步不是預測它會跌，而是控制風險：單檔不超過 ${Math.round(cap * 100)}%，任何一檔腰斬，總資產最多少 ${Math.round(cap * 50)}%。`,
-        history: belowM20 ? '回測：弱勢股等反彈到 20 日線再賣，比馬上賣平均多賣到 0.6%，60% 的情況比較好；但約 45% 的時候 20 天內等不到反彈。' : '',
+        history: belowM20 ? '回測：弱勢股等反彈到 20 日線再賣，比馬上賣平均多賣到 0.6%，60% 的情況比較好；但約 45% 的時候 20 個交易日內等不到反彈。' : '',
         ifWrong: `如果之後它大漲，你少賺的只有超出 ${Math.round(cap * 100)}% 的那部分；如果大跌，損失會小很多。`,
         sh, price: belowM20 ? rnd(m20) : c.price });
     }
@@ -333,14 +333,14 @@ export function advise(cards, market, plan, cap = MENTOR_CAP) {
           title: `${c.name} 偏弱，但現在不建議殺低換股`,
           action: `先續抱，守 ${fmt((c.levels.find(l => l.key === 'lo20') || {}).price)}（跌破才處理）。等兩件事其中一件發生再換：①大盤站回季線 ${fmt(Math.round(market.t00.m60))}；②這檔反彈到 ${fmt(rnd(m20))}（20 日線）。到時候換到 ${strongTxt}。`,
           why: deep ? '大盤在季線下時，像這樣從高點跌超過 4 成的股票，歷史上常在大跌後出現強力反彈；這時殺低去追強勢股，常常剛好賣在低點。' : '大盤在季線下時，弱勢股和強勢股的差距不明顯，強勢股反而更容易急跌；換股時機不對，等於多付一次手續費和稅。',
-          history: deep ? '回測：大盤在季線下的深套股，之後 60 天平均 +12.8%、69% 上漲（主要來自 2018 年底、2020 年 3 月、2025 年 4 月幾次大跌後的反彈；2022 年連續幾個月是負的）。同期強勢股平均 +5.2%，但一半以上是跌的。' : '回測：大盤在季線下，弱勢股之後 60 天平均 +3.9%，強勢股 +5.2% 但中位數是 -2.3%。',
+          history: deep ? '回測：大盤在季線下的深套股，之後 60 個交易日平均 +12.8%、69% 上漲（主要來自 2018 年底、2020 年 3 月、2025 年 4 月幾次大跌後的反彈；2022 年連續幾個月是負的）。同期強勢股平均 +5.2%，但一半以上是跌的。' : '回測：大盤在季線下，弱勢股之後 60 個交易日平均 +3.9%，強勢股 +5.2% 但中位數是 -2.3%。',
           ifWrong: '如果繼續破底（跌破防守價），就不要再等反彈，照防守價處理。' });
       } else {
         items.push({ kind: 'switch', level: 'yellow', code: c.code, name: c.name,
           title: `${c.name} 偏弱，建議換到強勢股`,
           action: `${sellAt}，換到 ${strongTxt}。換進去的股票一樣設好防守價。`,
           why: '大盤在季線上（多頭）時，弱勢股常常是「別人在漲它不漲」，資金卡在這裡等於浪費時間；換到趨勢向上的股票，比較跟得上大盤。',
-          history: `回測：大盤在季線上時，弱勢股之後 60 天平均 +1.5%（全部股票 +3.1%），深套股 -2.3%、只有 39% 上漲。強勢股平均 +8.1%，但中位數是 -1.6%，20 天內跌逾 20% 的機率約 9%——所以換進去後一定要設防守價。`,
+          history: `回測：大盤在季線上時，弱勢股之後 60 個交易日平均 +1.5%（全部股票 +3.1%），深套股 -2.3%、只有 39% 上漲。強勢股平均 +8.1%，但中位數是 -1.6%，20 個交易日內跌逾 20% 的機率約 9%——所以換進去後一定要設防守價。`,
           ifWrong: '如果剛換掉它就反彈，不要追回來；換股是看整體機率，不是看單一次。' });
       }
     }

@@ -1,4 +1,4 @@
-// 今日買點：波段（13:00 尾盤買、抱 40 天）＋短線（隔天開盤買），點開直接看 K 線
+// 今日買點：波段（13:00 尾盤買、抱 40 個交易日）＋短線（隔天開盤買），點開直接看 K 線
 (function () {
   const A = window.APP; const $ = s => document.querySelector(s);
   document.querySelectorAll('.brand').forEach(e => e.textContent = A.name);
@@ -26,7 +26,7 @@
       const p = q.price, S25 = w.pMom * 25.1 / 0.9, mom = p / ((S25 + p) / 26) - 1, r20 = p / w.base20 - 1;
       if (!(p < w.pMom)) continue;
       const base = { code: w.code, name: w.name, price: p, prev: w.prevClose, mom, r20, val20: w.val20 };
-      if (r20 >= PLAN.r20cut) hits.push({ ...base, rule: 'A', why: `現價比 26 日均線低 ${(-mom * 100).toFixed(1)}%，近 20 天漲跌 ${(r20 * 100).toFixed(1)}% 仍在前 20%（強勢股急殺）。` });
+      if (r20 >= PLAN.r20cut) hits.push({ ...base, rule: 'A', why: `現價比 26 日均線低 ${(-mom * 100).toFixed(1)}%，近 20 個交易日漲跌 ${(r20 * 100).toFixed(1)}% 仍在前 20%（強勢股急殺）。` });
       if (ix && ix < PLAN.market.thrNext && q.low > w.prevHigh) hits.push({ ...base, rule: 'B', why: `現價比 26 日均線低 ${(-mom * 100).toFixed(1)}%，大盤在季線下，今天最低 ${fmt(q.low)} 仍高於昨天最高 ${fmt(w.prevHigh)}（超跌跳空）。` });
       if (q.open && p / q.open - 1 > 0.04 && p > w.prevClose) panic.push({ ...base, rule: 'P', why: `比 26 日均線低 ${(-mom * 100).toFixed(1)}%，從開盤拉上 ${pct(p / q.open - 1)}。` });
     }
@@ -54,10 +54,10 @@
   const TYPES = {
     swing: { name: '波段買點', color: '#ff1f1f', good: true, stat: '13:00 尾盤買、抱 40 個交易日：回測 581 次、85% 賺錢、平均 +23%' },
     short: { name: '短線買點', color: '#fb923c', good: true, stat: '隔天開盤買、漲 3～5% 賣：回測勝率 95～97%，每筆平均 +2～4%' },
-    three: { name: '三線翻多', color: '#64748b', good: false, stat: '回測 20 天平均 +0.4%、46% 賺錢，和隨便買（+0.45%、46%）差不多' },
-    flip: { name: '短線翻多', color: '#64748b', good: false, stat: '回測 20 天平均 +0.3%、46% 賺錢，和隨便買差不多' },
-    breakout: { name: '帶量突破', color: '#64748b', good: false, stat: '回測 40 天平均 +2.7%、46% 賺錢，和隨便買差不多' },
-    pullback: { name: '多頭拉回轉強', color: '#64748b', good: false, stat: '回測 40 天平均 +3.7%、48% 賺錢，和隨便買差不多' },
+    three: { name: '三線翻多', color: '#64748b', good: false, stat: '回測 20 個交易日平均 +0.4%、46% 賺錢，和隨便買（+0.45%、46%）差不多' },
+    flip: { name: '短線翻多', color: '#64748b', good: false, stat: '回測 20 個交易日平均 +0.3%、46% 賺錢，和隨便買差不多' },
+    breakout: { name: '帶量突破', color: '#64748b', good: false, stat: '回測 40 個交易日平均 +2.7%、46% 賺錢，和隨便買差不多' },
+    pullback: { name: '多頭拉回轉強', color: '#64748b', good: false, stat: '回測 40 個交易日平均 +3.7%、48% 賺錢，和隨便買差不多' },
   };
   const LS = { get: (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (e) { return d; } }, set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
   let F = LS.get('buyFilter', { types: Object.keys(TYPES), a60: false, trend: false, val: false, price: '', sort: 'rank', q: '' });

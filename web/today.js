@@ -221,8 +221,8 @@
       </details></div>`).join('');
     const S = A.strong || [];
     const st = S.length ? `<details class="strong"><summary>強勢股觀察名單（換股候選，${esc((P.plan && P.plan.d) || '')} 收盤）</summary>
-      <div class="scroll"><table class="tbl"><tr><th>股票</th><th>收盤</th><th>半年漲幅</th><th>近 20 天</th><th>20 日線</th></tr>${S.map(s => `<tr><td><a href="pulse.html#${esc(s.code)}">${esc(s.name)} ${esc(s.code)}</a></td><td>${fmt(s.close)}</td><td class="upc">${pct(s.r120, 0)}</td><td class="${cls(s.r20)}">${pct(s.r20)}</td><td>${fmt(s.m20)}</td></tr>`).join('')}</table></div>
-      <p class="muted small">條件：半年漲幅最強、長線趨勢向上、在季線上、還沒過熱。<b>這不是買進訊號</b>：回測中這類股票平均報酬高，但一半以上 20 天後是跌的，20 天內跌逾 20% 的機率約 9%。換進去要設防守價（20 日線或近 20 天低點），買點建議等拉回 20 日線附近。</p></details>` : '<p class="muted small">強勢股觀察名單：等收盤更新程式跑完後出現。</p>';
+      <div class="scroll"><table class="tbl"><tr><th>股票</th><th>收盤</th><th>半年漲幅</th><th>近 20 個交易日</th><th>20 日線</th></tr>${S.map(s => `<tr><td><a href="pulse.html#${esc(s.code)}">${esc(s.name)} ${esc(s.code)}</a></td><td>${fmt(s.close)}</td><td class="upc">${pct(s.r120, 0)}</td><td class="${cls(s.r20)}">${pct(s.r20)}</td><td>${fmt(s.m20)}</td></tr>`).join('')}</table></div>
+      <p class="muted small">條件：半年漲幅最強、長線趨勢向上、在季線上、還沒過熱。<b>這不是買進訊號</b>：回測中這類股票平均報酬高，但一半以上 20 個交易日後是跌的，20 個交易日內跌逾 20% 的機率約 9%。換進去要設防守價（20 日線或近 20 個交易日低點），買點建議等拉回 20 日線附近。</p></details>` : '<p class="muted small">強勢股觀察名單：等收盤更新程式跑完後出現。</p>';
     return `<div class="mentor"><h3>導師建議 <span class="muted small">大盤${A.bull === false ? '在季線下（空頭）' : A.bull ? '在季線上（多頭）' : ''}｜單檔上限 ${Math.round(A.cap * 100)}%</span></h3>${it}${st}</div>`;
   }
 
@@ -251,7 +251,7 @@
   }
   function healthHtml(p, now, ph) {
     const h = healthOf(p.code, now, ph);
-    if (!h) return `<p class="muted small">健檢：${HIST[p.code] ? '歷史資料不足 80 天' : '讀取歷史資料中…'}</p>`;
+    if (!h) return `<p class="muted small">健檢：${HIST[p.code] ? '歷史資料不足 80 個交易日' : '讀取歷史資料中…'}</p>`;
     if (h.stale) return `<p class="muted small">健檢：歷史股價還在補（目前補到 ${esc(h.stale)}），補完就會出現。</p>`;
     const warn = [], good = [];
     if (h.st != null) (h.st >= 2 ? warn : good).push(`狀態 ${STN[h.st][0]}`);
@@ -375,7 +375,7 @@
       const p = q.price, S25 = w.pMom * 25.1 / 0.9, mom = p / ((S25 + p) / 26) - 1, r20 = p / w.base20 - 1;
       if (!(p < w.pMom)) continue;
       const base = { w, q, p, mom, r20 };
-      if (r20 >= PLAN.r20cut) hits.push({ ...base, rule: 'A', repeat: !!w.todayA, why: `現價 ${fmt(p)}，比 26 日均線低 ${(-mom * 100).toFixed(1)}%；近 20 天仍漲 ${(r20 * 100).toFixed(1)}%（前 20% 門檻約 ${(PLAN.r20cut * 100).toFixed(1)}%）。` });
+      if (r20 >= PLAN.r20cut) hits.push({ ...base, rule: 'A', repeat: !!w.todayA, why: `現價 ${fmt(p)}，比 26 日均線低 ${(-mom * 100).toFixed(1)}%；近 20 個交易日仍漲 ${(r20 * 100).toFixed(1)}%（前 20% 門檻約 ${(PLAN.r20cut * 100).toFixed(1)}%）。` });
       if (idx && idx < PLAN.market.thrNext && q.low > w.prevHigh && !w.todayB) hits.push({ ...base, rule: 'B', why: `現價 ${fmt(p)}，比 26 日均線低 ${(-mom * 100).toFixed(1)}%；加權 ${fmt(idx, 0)} 在 60 日線（約 ${fmt(PLAN.market.thrNext, 0)}）下；今天最低 ${fmt(q.low)} 仍高於昨天最高 ${fmt(w.prevHigh)}。` });
       if (q.open && p / q.open - 1 > 0.04 && p > w.prevClose && !w.todayP) panic.push({ ...base, rule: 'P', why: `現價 ${fmt(p)}，比 26 日均線低 ${(-mom * 100).toFixed(1)}%；從開盤 ${fmt(q.open)} 拉上 ${pct(p / q.open - 1)}。` });
     }

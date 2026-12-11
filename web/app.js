@@ -14,8 +14,18 @@
   } : {
     stocks: () => all(() => sb.from('stocks').select('code,name,market').order('code')),
     index: () => all(() => sb.from('index_daily').select('d,c').order('d')),
-    prices: code => all(() => sb.from('prices').select('d,o,h,l,c,v,ref').eq('code', code).order('d'))
+    prices: async code => {
+      // 資料庫的長歷史 + Yahoo 最近一年半（補上資料庫還沒更新的日子，含今天盤中）
+      const [db, y] = await Promise.all([all(() => sb.from('prices').select('d,o,h,l,c,v,ref').eq('code', code).order('d')).catch(() => []), recent(code)]);
+      const last = db.length ? db.at(-1).d : '';
+      const add = (y && y.bars ? y.bars : []).filter(b => b.d > last).map(b => ({ d: b.d, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v * 1000, ref: null }));
+      if (y && y.index) for (const r of y.index) if (!(r.d in INDEX)) INDEX[r.d] = r.c;
+      return db.concat(add);
+    }
   };
+  async function recent(code) {
+    try { const { data } = await sb.auth.getSession(); const r = await fetch('/api/chart?code=' + encodeURIComponent(code), { headers: { Authorization: 'Bearer ' + (data.session ? data.session.access_token : '') } }); return r.ok ? r.json() : null; } catch (e) { return null; }
+  }
 
   // ---------- 登入 ----------
   async function boot() {

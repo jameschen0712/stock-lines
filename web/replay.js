@@ -424,7 +424,7 @@
       const J = await LinesAPI(sb, code, { tf: 'd', until: d, n: 300, basic: 1 });
       if (!J.rows || J.rows.length < 30) throw new Error('這段期間資料不足'); if (OPEN !== code) return;
       const rows = J.rows; const raw = rows.map(r => ({ d: r.d, o: r.ro, h: r.rh, l: r.rl, c: r.rc, v: r.v }));
-      const canvas = cv.cloneNode(); cv.replaceWith(canvas); $('#kfc').innerHTML = '';
+      const canvas = cv.cloneNode(); canvas.classList.add('bc'); cv.replaceWith(canvas); $('#kfc').innerHTML = '';
       const data = { rows, chips: J.chips, blind: !!R.blind };
       KC = new BasicChart(canvas, i => { title.textContent = `${R.blind ? blindLbl(rows[i].d) : rows[i].d}　${BasicChart.info(data, i)}`; });
       const tb = $('#ktool'); if (tb) { tb.innerHTML = ''; tb.appendChild(BasicChart.toolbar(KC, !!J.chips)); }

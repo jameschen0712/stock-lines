@@ -70,8 +70,8 @@
     // K 線：顏色＝多空狀態（多頭強紅、多頭整理橘、空頭反彈藍、空頭綠）；資料不足時灰色
     const cw = Math.max(1, Math.min(14, bw * 0.66));
     for (let i = a; i < b; i++) {
-      const r = rows[i], s0 = L.state[i], col = r.ghost ? (r.c >= r.o ? '#f87171' : '#4ade80') : s0 == null ? '#64748b' : C.state[s0], x = X(i);
-      g.globalAlpha = r.ghost ? 0.45 : 1;
+      const r = rows[i], s0 = L.state[i], col = s0 == null ? '#64748b' : C.state[s0], x = X(i);
+      g.globalAlpha = r.ghost ? 0.55 : 1; // 模擬的 K 棒：和真的一樣用多空狀態上色，半透明區分
       g.strokeStyle = col; g.fillStyle = col; g.lineWidth = 1;
       g.beginPath(); g.moveTo(Math.round(x) + .5, Y(r.h)); g.lineTo(Math.round(x) + .5, Y(r.l)); g.stroke();
       const y1 = Y(Math.max(r.o, r.c)), y2 = Y(Math.min(r.o, r.c));

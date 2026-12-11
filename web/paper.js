@@ -140,7 +140,15 @@
     const A = S.pulse && S.pulse.advice; const TD = S.today; const Q = S.quotes || {}; const P = S.positions || [];
     const per = Math.max(10000, Math.min(total * 0.1, 100000)); // 每筆約總資產 10%，最多 10 萬（和回測一樣）
     const lots = px => Math.max(1, Math.floor(per / (px * 1000)));
-    const adv = A && A.items && A.items.length ? A.items.map(x => `<div class="adv a-${x.level}"><div class="at">${x.level === 'red' ? '🔴' : x.level === 'yellow' ? '🟡' : '🟢'} ${esc(x.title)}</div><p class="aa"><b>怎麼做：</b>${esc(x.action)}</p><details><summary>為什麼？</summary><p>${esc(x.why)}</p>${x.history ? `<p><b>歷史上：</b>${esc(x.history)}</p>` : ''}</details></div>`).join('') : (P.length ? '<p class="muted small">模擬持股目前沒有需要調整的地方。</p>' : '');
+    // 模擬操作只講「今天要做什麼」，一句話＋一鍵帶入
+    const todayAct = x => { const q = Q[x.code] || {}; const px = q.price; const p = P.find(y => y.code === x.code);
+      if (x.kind === 'trim') { const sh = x.sh >= 1000 ? Math.floor(x.sh / 1000) * 1000 : x.sh; const ready = px && x.price && px >= x.price * 0.995;
+        return ready ? { t: `今天賣出 ${fmt(sh, 0)} 股，把比重降到 ${Math.round(A.cap * 100)}% 以下`, sell: [x.code, sh] } : { t: `今天先不動；漲到 ${fmt(x.price)} 再賣 ${fmt(sh, 0)} 股` }; }
+      if (x.kind === 'switch') return { t: `今天賣出${p ? ` ${fmt(+p.shares, 0)} 股` : ''}，錢換到強勢股`, sell: p ? [x.code, +p.shares] : null };
+      if (x.kind === 'switch-wait') return { t: '今天續抱，不換股' };
+      return { t: '今天不用動' }; };
+    const adv = A && A.items && A.items.length ? A.items.map(x => { const d = todayAct(x);
+      return `<div class="adv a-${x.level}"><div class="at">${x.level === 'red' ? '🔴' : x.level === 'yellow' ? '🟡' : '🟢'} ${esc(x.name || '')}${x.name ? '：' : ''}<b>${esc(d.t)}</b>${d.sell ? ` <button class="small" data-qsell="${esc(d.sell[0])}" data-sh="${d.sell[1]}">帶入賣出</button>` : ''}</div><details><summary>為什麼？</summary><p>${esc(x.title)}。${esc(x.why)}</p></details></div>`; }).join('') : (P.length ? '<p class="muted small">模擬持股今天不用動。</p>' : '');
     // 波段持有到期提醒（波段買點抱 40 個交易日，約 8 週）
     const due = P.filter(p => p.signal === 'swing' && p.first_buy).map(p => { const days = Math.round((Date.parse(S.now.date) - Date.parse(p.first_buy)) / 86400e3 * 5 / 7); return { p, days }; });
     const dueH = due.length ? `<p class="small">${due.map(({ p, days }) => `${esc(p.name)}：波段已抱約 ${days} 個交易日${days >= 40 ? '，<b class="dnc">已到 40 天，照規則可以賣出</b>' : `，還有約 ${40 - days} 天`}`).join('<br>')}</p>` : '';
@@ -186,6 +194,7 @@
       const m = $('#blmore'); if (m) m.onclick = () => { BMORE += 30; loadBuys(); };
     } catch (e) { box.innerHTML = `<p class="err small">買點讀取失敗：${esc(e.message || e)}</p>`; }
   }
+  const qsell = b => b.onclick = () => { T.side = 'sell'; T.code = b.dataset.qsell; const sh = +b.dataset.sh; if (sh % 1000 === 0) { T.unit = 'lot'; T.qty = sh / 1000; } else { T.unit = 'share'; T.qty = sh; } T.note = '照導師建議'; render(); quote(T.code); $('#ticket').scrollIntoView({ behavior: 'smooth' }); };
   const qbuy = b => b.onclick = () => { T.side = 'buy'; T.code = b.dataset.qbuy; T.unit = 'lot'; T.qty = +b.dataset.lots; T.note = b.dataset.note || '照系統波段買點'; render(); quote(T.code); $('#ticket').scrollIntoView({ behavior: 'smooth' }); };
 
   function rerenderToday() {
@@ -217,7 +226,7 @@
     $('#wsugg').onclick = e => { const li = e.target.closest('li[data-i]'); if (li) pick(list[+li.dataset.i].code); };
     inp.onblur = () => setTimeout(() => { $('#wsugg').classList.add('hidden'); if (inp.value.trim() && inp.value.trim() !== T.code && /^[0-9A-Za-z]{4,6}$/.test(inp.value.trim())) pick(inp.value.trim()); }, 200);
     document.querySelectorAll('[data-sellc]').forEach(b => b.onclick = () => { T.side = 'sell'; T.code = b.dataset.sellc; const sh = +b.dataset.sh; if (sh % 1000 === 0) { T.unit = 'lot'; T.qty = sh / 1000; } else { T.unit = 'share'; T.qty = sh; } render(); quote(T.code); $('#ticket').scrollIntoView({ behavior: 'smooth' }); });
-    document.querySelectorAll('[data-qbuy]').forEach(qbuy);
+    document.querySelectorAll('[data-qbuy]').forEach(qbuy); document.querySelectorAll('[data-qsell]').forEach(qsell);
     document.querySelectorAll('[data-bt]').forEach(c => c.onchange = () => { BF = [...document.querySelectorAll('[data-bt]:checked')].map(x => x.dataset.bt); try { localStorage.setItem('vtBF', JSON.stringify(BF)); } catch (e) {} c.closest('label').classList.toggle('on', c.checked); BMORE = 30; loadBuys(); });
     loadBuys();
     document.querySelectorAll('[data-cancel]').forEach(b => b.onclick = async () => { if (!await ask('取消這筆預約單？', '<p>取消後不會成交。</p>', '取消預約單', true)) return; try { await api('POST', { action: 'cancel', id: +b.dataset.cancel }); load(); } catch (e) { alert(e.message); } });

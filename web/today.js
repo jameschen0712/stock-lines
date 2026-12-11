@@ -1,0 +1,275 @@
+// 今日操作：要賣的、今天開盤要買的、盤中預備名單、持股登記
+(function () {
+  const A = window.APP; const $ = s => document.querySelector(s);
+  document.querySelectorAll('.brand').forEach(e => e.textContent = A.name);
+  const params = new URLSearchParams(location.search);
+  const demo = params.has('demo') || !A.supabaseUrl;
+  if (demo) document.querySelectorAll('a[data-keep]').forEach(a => a.href += '?demo');
+  const sb = !demo && window.supabase ? window.supabase.createClient(A.supabaseUrl, A.supabaseAnonKey) : null;
+  const SLOTS = 10, PRIORITY = { P: 0, A: 1, B: 2 };
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const fmt = (v, d) => Number.isFinite(v) ? v.toLocaleString('zh-TW', { minimumFractionDigits: d ?? (Math.abs(v) >= 1000 ? 0 : 2), maximumFractionDigits: d ?? (Math.abs(v) >= 1000 ? 0 : 2) }) : '—';
+  const pct = (v, d = 1) => Number.isFinite(v) ? (v >= 0 ? '+' : '') + (v * 100).toFixed(d) + '%' : '—';
+  const cls = v => v > 0 ? 'upc' : v < 0 ? 'dnc' : '';
+  // 台股升降單位
+  const tick = p => p < 10 ? 0.01 : p < 50 ? 0.05 : p < 100 ? 0.1 : p < 500 ? 0.5 : p < 1000 ? 1 : 5;
+  const roundUp = p => { const t = tick(p); return +(Math.ceil(p / t - 1e-9) * t).toFixed(2); };
+
+  // ---------- 時間 ----------
+  function taipeiNow() {
+    if (demo && params.get('t')) { const [d, hm] = params.get('t').split('T'); return { date: d, hm }; }
+    if (demo) return { date: '2026-12-11', hm: '13:22' };
+    const s = new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Taipei' }); return { date: s.slice(0, 10), hm: s.slice(11, 16) };
+  }
+  const weekday = d => new Date(d + 'T00:00:00Z').getUTCDay();
+  const isWeekday = d => weekday(d) > 0 && weekday(d) < 6;
+  function addTradingDays(d, n) { let t = Date.parse(d + 'T00:00:00Z'); while (n > 0) { t += 86400e3; const w = new Date(t).getUTCDay(); if (w > 0 && w < 6) n--; } return new Date(t).toISOString().slice(5, 10).replace('-', '/'); }
+
+  // ---------- 資料 ----------
+  const LS = { get: (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (e) { return d; } }, set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
+  async function all(q) { const out = []; for (let f = 0; ; f += 1000) { const { data, error } = await q().range(f, f + 999); if (error) throw error; out.push(...data); if (data.length < 1000) break; } return out; }
+  const api = demo ? {
+    plan: () => fetch('demo/plan.json').then(r => r.json()),
+    dates: () => fetch('demo/index.json').then(r => r.json()).then(a => a.map(r => r.d)),
+    stocks: () => fetch('demo/stocks.json').then(r => r.json()),
+    quotes: () => fetch('demo/quotes.json').then(r => r.json()),
+    positions: async () => LS.get('demo_positions', null) ?? demoPositions(),
+    addPos: async p => { const a = await api.positions(); a.push({ ...p, id: Date.now() }); LS.set('demo_positions', a); },
+    updPos: async (id, ch) => { const a = await api.positions(); LS.set('demo_positions', a.map(p => p.id === id ? { ...p, ...ch } : p)); },
+    delPos: async id => { const a = await api.positions(); LS.set('demo_positions', a.filter(p => p.id !== id)); },
+    capital: async () => LS.get('demo_capital', 1000000),
+    setCapital: async v => LS.set('demo_capital', v),
+  } : {
+    plan: async () => { const { data, error } = await sb.from('daily_plan').select('d,data').order('d', { ascending: false }).limit(1); if (error) throw error; return data[0] ? data[0].data : null; },
+    dates: async () => { const { data, error } = await sb.from('index_daily').select('d').order('d', { ascending: false }).limit(80); if (error) throw error; return data.map(r => r.d).reverse(); },
+    stocks: () => all(() => sb.from('stocks').select('code,name,market').order('code')),
+    quotes: async codes => { const { data } = await sb.auth.getSession(); const r = await fetch('/api/quotes?codes=' + codes.join(','), { headers: { Authorization: 'Bearer ' + (data.session ? data.session.access_token : '') } }); if (!r.ok) throw new Error('即時行情 ' + r.status); return r.json(); },
+    positions: async () => { const { data, error } = await sb.from('positions').select('*').order('buy_date'); if (error) throw error; return data; },
+    addPos: async p => { const { error } = await sb.from('positions').insert(p); if (error) throw error; },
+    updPos: async (id, ch) => { const { error } = await sb.from('positions').update(ch).eq('id', id); if (error) throw error; },
+    delPos: async id => { const { error } = await sb.from('positions').delete().eq('id', id); if (error) throw error; },
+    capital: async () => { const { data } = await sb.from('settings').select('capital').limit(1); return data && data[0] ? +data[0].capital : 1000000; },
+    setCapital: async v => { const { data: u } = await sb.auth.getUser(); const { error } = await sb.from('settings').upsert({ user_id: u.user.id, capital: v }); if (error) throw error; },
+  };
+  function demoPositions() {
+    const a = [
+      { id: 1, code: '2305', name: '全友', rule: 'B', buy_date: '2026-12-10', buy_price: 33.15, shares: 3000, tp: 0.03, max_days: 20 },
+      { id: 2, code: '2454', name: '聯發科', rule: 'P', buy_date: '2026-11-10', buy_price: 3940, shares: 25, tp: 0.05, max_days: 20 },
+      { id: 3, code: '7711', name: '永擎', rule: 'B', buy_date: '2026-12-10', buy_price: 410.5, shares: 243, tp: 0.03, max_days: 20 },
+    ];
+    LS.set('demo_positions', a); return a;
+  }
+
+  // ---------- 登入 ----------
+  async function boot() {
+    if (sb) { const { data } = await sb.auth.getSession(); if (!data.session) { $('#login').classList.remove('hidden'); return; } }
+    $('#login').classList.add('hidden'); $('#app').classList.remove('hidden'); start();
+  }
+  $('#loginForm').addEventListener('submit', async e => {
+    e.preventDefault(); $('#loginErr').textContent = '';
+    const { error } = await sb.auth.signInWithPassword({ email: $('#email').value.trim(), password: $('#password').value });
+    if (error) { $('#loginErr').textContent = '帳號或密碼不正確'; return; } boot();
+  });
+  $('#logout').addEventListener('click', async () => { if (sb) await sb.auth.signOut(); location.reload(); });
+  if (demo) $('#logout').classList.add('hidden');
+
+  // ---------- 狀態 ----------
+  let PLAN = null, DATES = [], NAMES = {}, POS = [], CAP = 1000000, Q = {}, QAT = null, QERR = '', timer = null;
+  const RULE = r => (PLAN && PLAN.rules[r]) || { name: '自己買的', tp: null, maxDays: null };
+
+  function phase(now) {
+    if (!isWeekday(now.date)) return { k: 'closed', t: '休市（週末）' };
+    const ix = Q.t00; if (ix && ix.date && ix.date !== now.date.replace(/-/g, '') && now.hm >= '09:05') return { k: 'closed', t: '休市' };
+    if (now.hm < '09:00') return { k: 'pre', t: '盤前' };
+    if (now.hm < '13:30') return { k: 'open', t: '盤中' };
+    return { k: 'post', t: '收盤後' };
+  }
+  // 計畫是「今天」用的，還是收盤後算好給「明天」用的
+  function planRole(now) {
+    if (!PLAN) return 'none';
+    if (PLAN.d === now.date) return 'tomorrow';
+    // 計畫日和今天之間還隔著平日 → 中間有交易日的資料沒更新（遇到連假也會這樣，所以文字寫「可能」）
+    let gap = 0; for (let t = Date.parse(PLAN.d + 'T00:00:00Z') + 86400e3; t < Date.parse(now.date + 'T00:00:00Z'); t += 86400e3) { const w = new Date(t).getUTCDay(); if (w > 0 && w < 6) gap++; }
+    return gap > 0 ? 'stale' : 'today';
+  }
+  function heldDays(buyDate, now, ph) {
+    let n = DATES.filter(d => d > buyDate && d <= now.date).length;
+    if (isWeekday(now.date) && !DATES.includes(now.date) && now.date > buyDate && ph.k !== 'pre' && ph.k !== 'closed') n++;
+    return n;
+  }
+  const lotsFor = price => { const amt = CAP / SLOTS; const lots = Math.floor(amt / (price * 1000)); return lots >= 1 ? { lots, odd: 0, cost: lots * 1000 * price } : { lots: 0, odd: Math.floor(amt / price), cost: Math.floor(amt / price) * price }; };
+  const qtyText = q => q.lots ? `${q.lots} 張` : `${q.odd} 股（零股）`;
+
+  // ---------- 畫面 ----------
+  function render() {
+    const now = taipeiNow(), ph = phase(now), role = planRole(now);
+    const ix = Q.t00, mk = PLAN && PLAN.market;
+    const idxNow = ix && ix.price; const idxCh = ix && ix.prev ? idxNow / ix.prev - 1 : NaN;
+    // 即時重新檢查預備名單
+    const live = evalWatch(ph, role);
+    $('#status').innerHTML = `
+      <span><b>${now.date.slice(5).replace('-', '/')} ${now.hm}</b> <span class="tag ph-${ph.k}">${ph.t}</span></span>
+      <span>加權 <b class="${cls(idxCh)}">${fmt(idxNow ?? (mk && mk.close))}</b> ${Number.isFinite(idxCh) ? `<span class="${cls(idxCh)}">${pct(idxCh, 2)}</span>` : ''}</span>
+      ${mk ? `<span>60 日線約 <b>${fmt(role === 'today' ? mk.thrNext : mk.ma60, 0)}</b>（${(idxNow ?? mk.close) < (role === 'today' ? mk.thrNext : mk.ma60) ? '<b class="dnc">大盤在線下</b>' : '<b class="upc">大盤在線上</b>'}）</span>` : ''}
+      ${live ? `<span>恐慌計數 <b class="${live.panicCount >= PLAN.panicN ? 'upc' : ''}">${live.panicCount}</b> / ${PLAN.panicN} 檔</span>` : mk ? `<span>昨日恐慌計數 <b>${mk.panicCount}</b> / ${PLAN.panicN}</span>` : ''}
+      <span class="muted small">計畫資料 ${PLAN ? PLAN.d : '—'}｜行情 ${QAT ? QAT : '—'}${QERR ? `｜<span class="err">${esc(QERR)}</span>` : ''}</span>
+      <button id="refresh" class="ghost small">更新</button>`;
+    $('#refresh').onclick = () => load(true);
+    $('#capTxt').textContent = fmt(CAP, 0);
+    const n = $('#notice');
+    if (role === 'stale') { n.textContent = `操作計畫停在 ${PLAN.d}。如果中間不是連假，代表收盤資料沒有更新（每天 16:40、19:20 自動更新），下面的買進名單可能已過期。`; n.classList.remove('hidden'); }
+    else if (role === 'none') { n.textContent = '還沒有操作計畫：收盤更新程式第一次執行後就會出現。'; n.classList.remove('hidden'); }
+    else n.classList.add('hidden');
+    renderSells(now, ph); renderBuys(now, ph, role); renderWatch(live, ph, role); renderClosed();
+  }
+
+  function renderSells(now, ph) {
+    const open = POS.filter(p => !p.sell_date);
+    const items = open.map(p => {
+      const q = Q[p.code] || {}; const price = q.price; const rule = RULE(p.rule); const tp = p.tp ?? rule.tp; const maxD = p.max_days ?? rule.maxDays ?? 20;
+      const target = tp ? roundUp(p.buy_price * (1 + tp)) : null; const n = heldDays(p.buy_date, now, ph);
+      const pl = Number.isFinite(price) ? price / p.buy_price - 1 : NaN;
+      let act, lvl;
+      if (!tp) { act = '自己買的股票：不提供賣出建議，只顯示損益。'; lvl = 0; }
+      else if (q.high >= target && q.date === now.date.replace(/-/g, '')) { act = `今天最高 ${fmt(q.high)} 已碰到停利價 <b>${fmt(target)}</b>：有掛停利單應已成交；沒掛的話，現在就賣。`; lvl = 3; }
+      else if (Number.isFinite(price) && price >= target) { act = `現價已到停利價 <b>${fmt(target)}</b>，賣出。`; lvl = 3; }
+      else if (n >= maxD) { act = `已持有 ${n} 個交易日，到期：<b>今天 13:25 前賣出</b>${n > maxD ? '（已超過期限）' : ''}。`; lvl = 2; }
+      else if (n === maxD - 1) { act = `續抱，停利單掛 <b>${fmt(target)}</b>。明天是第 ${maxD} 個交易日，明天收盤前一定要賣。`; lvl = 1; }
+      else { act = `續抱，停利單掛 <b>${fmt(target)}</b>（${Number.isFinite(price) ? `還差 ${pct(target / price - 1)}` : '漲 ' + (tp * 100) + '%'}）。最晚第 ${maxD} 個交易日（約 ${addTradingDays(now.date, maxD - n)}）收盤前賣。`; lvl = 0; }
+      return { p, q, price, target, n, maxD, pl, act, lvl, rule };
+    }).sort((a, b) => b.lvl - a.lvl);
+    $('#sellCount').textContent = items.filter(x => x.lvl >= 2).length ? `${items.filter(x => x.lvl >= 2).length} 檔要動作` : (items.length ? `持有 ${items.length} 檔` : '');
+    $('#sells').innerHTML = items.length ? items.map(x => `
+      <article class="card2 lvl${x.lvl}">
+        <div class="row1"><a class="nm" href="chart.html${demo ? '?demo' : ''}#${esc(x.p.code)}">${esc(x.p.name || NAMES[x.p.code] || '')} <span class="cd">${esc(x.p.code)}</span></a><span class="tag r${esc(x.p.rule)}">${esc(x.rule.name)}</span>
+          <span class="px ${cls(x.pl)}">${fmt(x.price)}</span><span class="${cls(x.pl)}">${pct(x.pl)}</span></div>
+        <p class="act">${x.lvl >= 2 ? '🔔 ' : ''}${x.act}</p>
+        <p class="muted small">${esc(x.p.buy_date)} 以 ${fmt(x.p.buy_price)} 買 ${x.p.shares >= 1000 && x.p.shares % 1000 === 0 ? x.p.shares / 1000 + ' 張' : x.p.shares + ' 股'}｜已持有 ${x.n} / ${x.maxD} 個交易日｜未實現 ${Number.isFinite(x.price) ? fmt((x.price - x.p.buy_price) * x.p.shares, 0) + ' 元' : '—'}（未扣費用）</p>
+        <div class="btns"><button class="ghost small" data-sell="${x.p.id}">已賣出</button><button class="ghost small" data-del="${x.p.id}">刪除</button>
+          <span class="sellf hidden" id="sf${x.p.id}"><input type="number" step="0.01" placeholder="賣出價" value="${Number.isFinite(x.price) ? x.price : ''}"><button class="small" data-sellok="${x.p.id}">確定</button></span></div>
+      </article>`).join('') : '<p class="muted">目前沒有登記的持股。買進後在下方「持股登記」填一筆，這裡就會提醒你什麼時候賣。</p>';
+  }
+
+  function buyList() {
+    const seen = {}; const out = [];
+    for (const b of [...PLAN.buys].sort((a, b) => PRIORITY[a.rule] - PRIORITY[b.rule] || b.val20 - a.val20)) {
+      if (seen[b.code]) { seen[b.code].also.push(b); continue; } const x = { ...b, also: [] }; seen[b.code] = x; out.push(x);
+    }
+    return out;
+  }
+  function renderBuys(now, ph, role) {
+    $('#buyTitle').firstChild.textContent = role === 'tomorrow' ? '明天開盤要買 ' : '今天開盤要買 ';
+    if (!PLAN || role === 'none') { $('#buys').innerHTML = ''; $('#buyCount').textContent = ''; $('#buySub').textContent = ''; return; }
+    const held = new Set(POS.filter(p => !p.sell_date).map(p => p.code));
+    const free = Math.max(0, SLOTS - POS.filter(p => !p.sell_date).length);
+    const list = buyList(); let used = 0;
+    $('#buyCount').textContent = list.length ? `${list.length} 檔` : '';
+    $('#buySub').textContent = list.length ? `訊號來自 ${PLAN.d} 收盤。每筆用總資金的十分之一（${fmt(CAP / SLOTS, 0)} 元），目前還有 ${free} 個名額；同時太多檔時，回測是先買成交值大的。` : '';
+    $('#buys').innerHTML = list.length ? list.map(b => {
+      const q = Q[b.code] || {}; const rule = RULE(b.rule); const isHeld = held.has(b.code);
+      const ok = !isHeld && used < free; if (ok) used++;
+      const ref = role !== 'tomorrow' && ph.k !== 'pre' && q.open ? q.open : b.close; const qty = lotsFor(ref); const target = roundUp(ref * (1 + rule.tp));
+      let act;
+      if (isHeld) act = '已登記持有，不重複買。';
+      else if (!ok) act = '名額已滿，這檔略過。';
+      else if (role === 'tomorrow' || ph.k === 'pre') act = `${role === 'tomorrow' ? '明天' : '今天'} <b>09:00 開盤市價買 ${qtyText(qty)}</b>（以昨收 ${fmt(b.close)} 估約 ${fmt(qty.cost, 0)} 元）。買到後立刻掛停利單：成交價 × ${1 + rule.tp}。`;
+      else act = `回測是用<b>開盤價 ${fmt(q.open)}</b> 買進；${qtyText(qty)} 約 ${fmt(qty.cost, 0)} 元。停利單掛 <b>${fmt(target)}</b>（開盤價 +${rule.tp * 100}%）${q.high >= target ? '，<b class="upc">今天已經碰過停利價</b>，回測這筆已經賺到，現在追價不在回測範圍內' : ''}。`;
+      return `<article class="card2 ${ok ? 'lvl2' : 'dim'}">
+        <div class="row1"><a class="nm" href="chart.html${demo ? '?demo' : ''}#${esc(b.code)}">${esc(b.name)} <span class="cd">${esc(b.code)}</span></a>
+          ${[b, ...b.also].map(x => `<span class="tag r${x.rule}">${esc(RULE(x.rule).name)}</span>`).join('')}
+          ${q.price ? `<span class="px ${cls(q.price - (q.prev || b.close))}">${fmt(q.price)}</span><span class="${cls(q.price - (q.prev || b.close))}">${pct(q.price / (q.prev || b.close) - 1, 2)}</span>` : `<span class="px">${fmt(b.close)}</span><span class="muted small">昨收</span>`}</div>
+        <p class="act">${act}</p>
+        <p class="why"><b>原因：</b>${esc(b.why)}${b.also.map(x => ' ' + esc(x.why)).join('')}</p>
+        <p class="muted small">${esc(rule.how)}。${esc(rule.stats)}。最晚第 ${rule.maxDays} 個交易日收盤前賣。</p>
+        ${ok ? `<div class="btns"><button class="ghost small" data-fill='${esc(JSON.stringify({ code: b.code, name: b.name, rule: b.rule, price: q.open || '', lots: qty.lots, odd: qty.odd }))}'>我買了，登記</button></div>` : ''}
+      </article>`;
+    }).join('') : `<p class="muted">${PLAN.d} 收盤沒有出現買進訊號。這三條規則一年只出現十幾到幾十次，沒訊號就不用動作。</p>`;
+  }
+
+  // 盤中即時檢查預備名單：價格跌破 pMom 代表動能 < −10%
+  function evalWatch(ph, role) {
+    if (!PLAN || role !== 'today' || !(ph.k === 'open' || ph.k === 'post') || !Object.keys(Q).length) return null;
+    const idx = Q.t00 && Q.t00.price; const hits = []; const panic = [];
+    for (const w of PLAN.watch) {
+      const q = Q[w.code]; if (!q || !q.traded || !q.price) continue;
+      const p = q.price, S25 = w.pMom * 25.1 / 0.9, mom = p / ((S25 + p) / 26) - 1, r20 = p / w.base20 - 1;
+      if (!(p < w.pMom)) continue;
+      const base = { w, q, p, mom, r20 };
+      if (r20 >= PLAN.r20cut && !w.todayA) hits.push({ ...base, rule: 'A', why: `現價 ${fmt(p)}，比 26 日均線低 ${(-mom * 100).toFixed(1)}%；近 20 天仍漲 ${(r20 * 100).toFixed(1)}%（前 20% 門檻約 ${(PLAN.r20cut * 100).toFixed(1)}%）。` });
+      if (idx && idx < PLAN.market.thrNext && q.low > w.prevHigh && !w.todayB) hits.push({ ...base, rule: 'B', why: `現價 ${fmt(p)}，比 26 日均線低 ${(-mom * 100).toFixed(1)}%；加權 ${fmt(idx, 0)} 在 60 日線（約 ${fmt(PLAN.market.thrNext, 0)}）下；今天最低 ${fmt(q.low)} 仍高於昨天最高 ${fmt(w.prevHigh)}。` });
+      if (q.open && p / q.open - 1 > 0.04 && p > w.prevClose && !w.todayP) panic.push({ ...base, rule: 'P', why: `現價 ${fmt(p)}，比 26 日均線低 ${(-mom * 100).toFixed(1)}%；從開盤 ${fmt(q.open)} 拉上 ${pct(p / q.open - 1)}。` });
+    }
+    const isPanic = panic.length >= PLAN.panicN;
+    if (isPanic) panic.sort((a, b) => b.w.val20 - a.w.val20).slice(0, 10).forEach(x => hits.push({ ...x, why: `全市場已有 ${panic.length} 檔同時超跌又拉長紅（門檻 ${PLAN.panicN}）。` + x.why }));
+    return { hits, panicCount: panic.length, isPanic };
+  }
+  function renderWatch(live, ph, role) {
+    const el = $('#watch');
+    if (!live) { $('#watchCount').textContent = ''; el.innerHTML = `<p class="muted">${role === 'tomorrow' ? '今天已收盤，明天盤中會在這裡即時檢查。' : ph.k === 'pre' ? '開盤後開始即時檢查（' + (PLAN ? PLAN.watch.length : 0) + ' 檔在觀察名單內）。' : ph.k === 'closed' ? '今天休市。' : '等待即時行情…'}</p>`; return; }
+    const held = new Set(POS.filter(p => !p.sell_date).map(p => p.code));
+    const seen = {}; const list = [];
+    for (const h of live.hits.sort((a, b) => PRIORITY[a.rule] - PRIORITY[b.rule] || b.w.val20 - a.w.val20)) { if (seen[h.w.code]) { seen[h.w.code].also.push(h); continue; } const x = { ...h, also: [] }; seen[h.w.code] = x; list.push(x); }
+    $('#watchCount').textContent = list.length ? `${list.length} 檔` : '';
+    el.innerHTML = list.length ? list.map(h => {
+      const rule = RULE(h.rule); const qty = lotsFor(h.p); const target = roundUp(h.p * (1 + rule.tp));
+      return `<article class="card2 lvl1">
+        <div class="row1"><a class="nm" href="chart.html${demo ? '?demo' : ''}#${esc(h.w.code)}">${esc(h.w.name)} <span class="cd">${esc(h.w.code)}</span></a>
+          ${[h, ...h.also].map(x => `<span class="tag r${x.rule}">${esc(RULE(x.rule).name)}</span>`).join('')}<span class="tag warn">尾盤買入未回測</span>
+          <span class="px ${cls(h.p - h.w.prevClose)}">${fmt(h.p)}</span><span class="${cls(h.p - h.w.prevClose)}">${pct(h.p / h.w.prevClose - 1, 2)}</span></div>
+        <p class="act">${held.has(h.w.code) ? '已持有。' : `若 13:25 前條件仍成立：以現價附近買 ${qtyText(qty)}（約 ${fmt(qty.cost, 0)} 元），停利單掛 <b>${fmt(target)}</b>（+${rule.tp * 100}%）。不想冒險就等收盤確認、明天開盤買。`}</p>
+        <p class="why"><b>目前條件：</b>${esc(h.why)}${h.also.map(x => ' ' + esc(x.why)).join('')}</p>
+        <p class="muted small">${esc(rule.how)}。${esc(rule.stats)}。</p>
+      </article>`;
+    }).join('') : `<p class="muted">目前沒有股票符合（觀察 ${PLAN.watch.length} 檔，恐慌計數 ${live.panicCount} / ${PLAN.panicN}）。</p>`;
+  }
+
+  function renderClosed() {
+    const c = POS.filter(p => p.sell_date).sort((a, b) => b.sell_date.localeCompare(a.sell_date));
+    $('#closed').innerHTML = c.length ? `<table class="tbl"><tr><th>股票</th><th>規則</th><th>買</th><th>賣</th><th>報酬</th><th></th></tr>${c.map(p => { const r = p.sell_price / p.buy_price - 1; return `<tr><td>${esc(p.name || '')} ${esc(p.code)}</td><td>${esc(RULE(p.rule).name)}</td><td>${esc(p.buy_date)} ${fmt(+p.buy_price)}</td><td>${esc(p.sell_date)} ${fmt(+p.sell_price)}</td><td class="${cls(r)}">${pct(r)}</td><td><button class="ghost small" data-del="${p.id}">刪除</button></td></tr>`; }).join('')}</table>` : '<p class="muted small">還沒有賣出紀錄。</p>';
+  }
+
+  // ---------- 互動 ----------
+  document.addEventListener('click', async e => {
+    const t = e.target;
+    if (t.dataset.fill) { const f = JSON.parse(t.dataset.fill); $('#pCode').value = f.code; $('#pName').value = f.name; $('#pDate').value = taipeiNow().date; $('#pPrice').value = f.price; $('#pLots').value = f.lots; $('#pOdd').value = f.odd; $('#pRule').value = f.rule; $('#posForm').scrollIntoView({ behavior: 'smooth' }); $('#pPrice').focus(); }
+    if (t.dataset.sell) $('#sf' + t.dataset.sell).classList.toggle('hidden');
+    if (t.dataset.sellok) { const id = +t.dataset.sellok; const v = +$('#sf' + id + ' input').value; if (!(v > 0)) return; await api.updPos(id, { sell_date: taipeiNow().date, sell_price: v }); await reloadPos(); }
+    if (t.dataset.del) { const id = +t.dataset.del; if (t.dataset.confirm !== '1') { t.dataset.confirm = '1'; t.textContent = '確定刪除？'; return; } await api.delPos(id); await reloadPos(); }
+  });
+  $('#pCode').addEventListener('input', () => { const c = $('#pCode').value.trim(); if (NAMES[c]) $('#pName').value = NAMES[c]; });
+  $('#posForm').addEventListener('submit', async e => {
+    e.preventDefault(); const rule = $('#pRule').value; const R = RULE(rule);
+    const shares = (+$('#pLots').value || 0) * 1000 + (+$('#pOdd').value || 0);
+    if (!(shares > 0)) { $('#posMsg').textContent = '請填張數或零股股數'; return; }
+    try {
+      await api.addPos({ code: $('#pCode').value.trim(), name: $('#pName').value.trim() || NAMES[$('#pCode').value.trim()] || null, rule, buy_date: $('#pDate').value, buy_price: +$('#pPrice').value, shares, tp: R.tp, max_days: R.maxDays });
+      $('#posMsg').textContent = '已登記'; e.target.reset(); $('#pDate').value = taipeiNow().date; await reloadPos(); load(true);
+    } catch (err) { $('#posMsg').textContent = '登記失敗：' + (err.message || err); }
+  });
+  $('#capBtn').addEventListener('click', () => {
+    const s = $('#status'); if ($('#capEdit')) return;
+    s.insertAdjacentHTML('beforeend', `<span id="capEdit">總資金 <input type="number" step="10000" min="0" value="${CAP}" style="width:130px"> 元 <button class="small" id="capOk">儲存</button></span>`);
+    $('#capOk').onclick = async () => { const v = +$('#capEdit input').value; if (v > 0) { CAP = v; await api.setCapital(v); } render(); };
+  });
+
+  async function reloadPos() { POS = (await api.positions()).map(p => ({ ...p, buy_price: +p.buy_price, sell_price: p.sell_price == null ? null : +p.sell_price })); render(); }
+  async function load(force) {
+    const codes = ['t00', ...new Set([...(PLAN ? PLAN.buys.map(b => b.code) : []), ...POS.filter(p => !p.sell_date).map(p => p.code), ...(PLAN ? PLAN.watch.map(w => w.code) : [])])];
+    try { const r = await api.quotes(codes); Q = r.quotes || {}; QAT = r.at ? new Date(r.at).toLocaleTimeString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false }) : null; QERR = r.failed ? `部分行情抓取失敗（${r.failed} 批）` : ''; }
+    catch (e) { QERR = '即時行情讀取失敗：' + (e.message || e); }
+    render();
+  }
+  async function start() {
+    $('#pDate').value = taipeiNow().date;
+    try {
+      const [plan, dates, stocks, cap] = await Promise.all([api.plan(), api.dates(), api.stocks().catch(() => []), api.capital()]);
+      PLAN = plan; DATES = dates; CAP = cap; stocks.forEach(s => NAMES[s.code] = s.name);
+      if (PLAN) [...PLAN.buys, ...PLAN.watch].forEach(s => NAMES[s.code] = NAMES[s.code] || s.name);
+      await reloadPos(); await load();
+      // 盤中每 60 秒更新一次
+      timer = setInterval(() => { const ph = phase(taipeiNow()); if (ph.k === 'open' && !document.hidden) load(); }, 60000);
+      document.addEventListener('visibilitychange', () => { if (!document.hidden && phase(taipeiNow()).k === 'open') load(); });
+    } catch (e) { $('#status').innerHTML = `<span class="err">讀取失敗：${esc(e.message || e)}</span>`; }
+  }
+  boot();
+})();

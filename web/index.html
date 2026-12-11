@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0e1520">
+<title>股脈｜今日操作</title>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="today.css">
+</head>
+<body>
+<div id="login" class="screen hidden">
+  <form id="loginForm" class="card">
+    <h1 class="brand"></h1>
+    <p class="muted">請用管理者給你的帳號登入</p>
+    <input id="email" type="email" placeholder="Email" autocomplete="username" required>
+    <input id="password" type="password" placeholder="密碼" autocomplete="current-password" required>
+    <button type="submit">登入</button>
+    <p id="loginErr" class="err"></p>
+  </form>
+</div>
+
+<div id="app" class="today hidden">
+  <header>
+    <span class="brand"></span>
+    <nav class="nav"><a class="on" href="./">今日操作</a><a href="chart.html" data-keep>個股走勢</a></nav>
+    <span class="grow"></span>
+    <button id="capBtn" class="ghost" title="設定總資金">資金 <b id="capTxt">—</b></button>
+    <button id="logout" class="ghost" title="登出">登出</button>
+  </header>
+
+  <section id="status" class="status"></section>
+  <p id="notice" class="notice hidden"></p>
+
+  <section class="block" id="sellBlock">
+    <h2>要賣出 <span class="count" id="sellCount"></span></h2>
+    <div id="sells" class="cards"></div>
+  </section>
+
+  <section class="block" id="buyBlock">
+    <h2 id="buyTitle">今天開盤要買 <span class="count" id="buyCount"></span></h2>
+    <p class="muted small" id="buySub"></p>
+    <div id="buys" class="cards"></div>
+  </section>
+
+  <section class="block" id="watchBlock">
+    <h2>盤中預備：尾盤可先買 <span class="count" id="watchCount"></span></h2>
+    <p class="muted small">盤中即時檢查，條件若撐到收盤就會成為正式訊號。回測顯示「訊號日收盤價買」和「隔天開盤買」結果相近（勝率 93–98%），但盤中成立的訊號到收盤可能消失，這種買法沒有回測過。建議 13:20 以後再看。</p>
+    <div id="watch" class="cards"></div>
+  </section>
+
+  <section class="block">
+    <h2>持股登記</h2>
+    <form id="posForm" class="posform">
+      <label>代號<input id="pCode" required placeholder="2330" autocomplete="off"></label>
+      <label>名稱<input id="pName" placeholder="自動帶入"></label>
+      <label>買進日<input id="pDate" type="date" required></label>
+      <label>買進價<input id="pPrice" type="number" step="0.01" min="0" required></label>
+      <label>張數<input id="pLots" type="number" step="1" min="0" value="1"></label>
+      <label>零股（股）<input id="pOdd" type="number" step="1" min="0" value="0"></label>
+      <label>依哪條規則
+        <select id="pRule"><option value="A">強勢股急殺（漲 5% 賣）</option><option value="B">超跌跳空（漲 3% 賣）</option><option value="P">恐慌反轉日（漲 5% 賣）</option><option value="X">自己買的（不給賣出建議）</option></select>
+      </label>
+      <button type="submit">登記</button>
+      <span id="posMsg" class="muted small"></span>
+    </form>
+    <details class="closed"><summary>已賣出紀錄</summary><div id="closed"></div></details>
+  </section>
+
+  <footer>
+    <p class="muted small">三條規則都是「收盤出訊號、隔天開盤買、漲到停利價就賣、最多抱 20 個交易日」，只用上市普通股回測（2015–2026，含手續費與證交稅），上櫃股票還沒驗證。每筆用總資金的十分之一，最多同時 10 檔。歷史回測不保證未來獲利，單筆仍可能大虧，本頁不構成投資建議。即時行情來自證交所基本市況報導，可能延遲數秒到數十秒。</p>
+  </footer>
+</div>
+
+<script src="vendor/supabase.js"></script>
+<script src="config.js"></script>
+<script src="today.js"></script>
+</body>
+</html>

@@ -1,0 +1,96 @@
+// 收盤後算出「明天的操作計畫」：明天開盤要買的股票、盤中要盯的預備名單、大盤狀態。
+// 規則與參數來自 2015–2026 回測（研究程式 research/winrate/）。只用上市普通股（上櫃尚未回測）。
+//
+// 輸入：stocks [{code,name,market}]，rowsByCode {code: [{d,o,h,l,c,v,ref}] 依日期排序，未還原}，index [{d,c}]
+// 輸出：{ d, market, rules, buys:[...], watch:[...], r20cut }
+
+const RULES = {
+  A: { name: '強勢股急殺', tp: 0.05, maxDays: 20,
+       how: '近一個月漲幅排在前 20% 的強勢股，收盤卻跌到 26 日均線下 10% 以上',
+       stats: '2015–2026 回測 337 筆，勝率 95%，每筆平均 +4.2%，最差一筆 −18%' },
+  B: { name: '超跌跳空', tp: 0.03, maxDays: 20,
+       how: '股價跌到 26 日均線下 10% 以上、大盤在 60 日線下，當天最低價還高於前一天最高價（跳空沒回補）',
+       stats: '2015–2026 回測 1353 筆，勝率 97%，每筆平均 +2.1%，最差一筆 −33%' },
+  P: { name: '恐慌反轉日', tp: 0.05, maxDays: 20,
+       how: '同一天有 30 檔以上上市股跌到 26 日均線下 10% 以上又收長紅（漲超過 4%），買其中成交值最大的 10 檔',
+       stats: '2015–2026 共 18 次，18 次都賺；158 筆，勝率 96%，每筆平均 +4.3%，最差一筆 −18%' },
+};
+const MIN_VALUE = 5e7, PANIC_N = 30;
+
+const sma = (a, n) => { const o = new Array(a.length).fill(NaN); let s = 0; for (let i = 0; i < a.length; i++) { s += a[i]; if (i >= n) s -= a[i - n]; if (i >= n - 1) o[i] = s / n; } return o; };
+
+// 減法還原（和網頁 lines.js 相同）；除權息日若沒有參考價，用開盤缺口估計配息
+function adjust(rows) {
+  const n = rows.length, gap = new Array(n).fill(0);
+  for (let i = 1; i < n; i++) {
+    const pc = rows[i - 1].c, r = rows[i]; let g = 0;
+    if (r.ref != null && r.ref > 0) g = pc - r.ref;
+    else if (r.c / pc < 0.6) { const k = Math.round(pc / r.c); if (k >= 2) g = pc * (1 - 1 / k); }
+    else if (r.ref == null && r.x) g = Math.min(Math.max(pc - r.o, 0), pc * 0.15);
+    if (g > 0.011) gap[i] = g;
+  }
+  const out = new Array(n); let A = 0;
+  for (let i = n - 1; i >= 0; i--) { const r = rows[i]; out[i] = { ...r, o: r.o - A, h: r.h - A, l: r.l - A, c: r.c - A, raw: r }; A += gap[i]; }
+  return out;
+}
+
+function buildPlan(stocks, rowsByCode, index) {
+  const days = index.map(r => r.d); const N = days.length; const d = days[N - 1];
+  const IX = index.map(r => +r.c); const TX60 = sma(IX, 60);
+  const market = { d, close: IX[N - 1], ma60: TX60[N - 1], below60: IX[N - 1] < TX60[N - 1],
+    thrNext: IX.slice(N - 59).reduce((a, b) => a + b, 0) / 59 }; // 明天收盤低於這個數字 = 在 60 日線下
+  const U = [];
+  for (const st of stocks) {
+    if (st.market !== 'TWSE' || !/^[1-9]\d{3}$/.test(st.code)) continue;
+    const raw = rowsByCode[st.code]; if (!raw || raw.length < 151) continue;
+    if (raw[raw.length - 1].d !== d) continue; // 今天沒成交
+    const R = adjust(raw); const n = R.length;
+    // 流動性：近 20 天每天都有成交、平均成交值 ≥ 5000 萬
+    const last20 = raw.slice(n - 20); if (last20.length < 20 || days.indexOf(last20[0].d) !== N - 20) continue;
+    const val20 = last20.reduce((a, r) => a + r.c * r.v, 0) / 20; if (val20 < MIN_VALUE) continue;
+    const C = R.map(r => r.c); const m26 = sma(C, 26);
+    const mom = k => C[k] / m26[k] - 1;
+    U.push({ code: st.code, name: st.name, R, C, n, val20, mom0: mom(n - 1), mom1: mom(n - 2),
+      r20: C[n - 1] / C[n - 21] - 1, r20p: C[n - 2] / C[n - 22] - 1 });
+  }
+  // 月漲幅排名（前 20%）
+  const cut = arr => { const s = arr.filter(Number.isFinite).sort((a, b) => b - a); return s[Math.floor(s.length * 0.2)]; };
+  const r20cut = cut(U.map(u => u.r20)), r20cutPrev = cut(U.map(u => u.r20p));
+  const below60Prev = IX[N - 2] < TX60[N - 2];
+  const condA = (mom, r20, c) => mom < -0.10 && r20 >= c;
+  const condB = (u, k, below) => mom(u, k) < -0.10 && below && u.R[k].l > u.R[k - 1].h;
+  function mom(u, k) { return k === u.n - 1 ? u.mom0 : u.mom1; }
+  const condP = (u, k) => mom(u, k) < -0.10 && u.R[k].c / u.R[k].o - 1 > 0.04 && u.R[k].c > u.R[k - 1].c;
+  const buys = []; const k0 = u => u.n - 1, k1 = u => u.n - 2;
+  const panicList = U.filter(u => condP(u, k0(u)) && !condP(u, k1(u)));
+  market.panicCount = panicList.length; market.panic = panicList.length >= PANIC_N;
+  const pct = x => (x * 100).toFixed(1) + '%';
+  for (const u of U) {
+    const last = u.R[u.n - 1], prev = u.R[u.n - 2];
+    const base = { code: u.code, name: u.name, close: last.raw.c, high: last.raw.h, low: last.raw.l, open: last.raw.o, prevHigh: prev.raw.h, mom: +u.mom0.toFixed(4), r20: +u.r20.toFixed(4), val20: Math.round(u.val20) };
+    if (condA(u.mom0, u.r20, r20cut) && !condA(u.mom1, u.r20p, r20cutPrev))
+      buys.push({ ...base, rule: 'A', why: `收盤 ${last.raw.c} 元，比 26 日均線低 ${pct(-u.mom0)}；但近 20 天仍漲 ${pct(u.r20)}，排在上市股前 20%（門檻 ${pct(r20cut)}）。` });
+    if (condB(u, k0(u), market.below60) && !condB(u, k1(u), below60Prev))
+      buys.push({ ...base, rule: 'B', why: `收盤 ${last.raw.c} 元，比 26 日均線低 ${pct(-u.mom0)}；大盤 ${market.close.toFixed(0)} 在 60 日線 ${market.ma60.toFixed(0)} 下；今天最低 ${last.raw.l} 高於昨天最高 ${prev.raw.h}，跳空沒回補。` });
+  }
+  if (market.panic) panicList.sort((a, b) => b.val20 - a.val20).slice(0, 10).forEach(u => {
+    const last = u.R[u.n - 1];
+    buys.push({ code: u.code, name: u.name, close: last.raw.c, high: last.raw.h, low: last.raw.l, open: last.raw.o, mom: +u.mom0.toFixed(4), r20: +u.r20.toFixed(4), val20: Math.round(u.val20), rule: 'P',
+      why: `今天共 ${panicList.length} 檔同時超跌又收長紅（門檻 30 檔）。這檔比 26 日均線低 ${pct(-u.mom0)}，今天從 ${last.raw.o} 拉到 ${last.raw.c}（+${pct(last.raw.c / last.raw.o - 1)}），成交值排在這批前 10。` });
+  });
+  // 明天盤中預備名單：明天價格只要跌到 pMom 以下，動能就 < −10%。只留跌停內碰得到的股票
+  const watch = [];
+  for (const u of U) {
+    const n = u.n, last = u.R[n - 1];
+    const S25 = u.C.slice(n - 25).reduce((a, b) => a + b, 0);
+    const pMom = 0.9 * S25 / 25.1; // p < pMom ⇔ p / ((S25 + p)/26) − 1 < −10%
+    if (pMom < last.raw.c * 0.9) continue;
+    watch.push({ code: u.code, name: u.name, prevClose: last.raw.c, prevHigh: last.raw.h, pMom: +pMom.toFixed(3),
+      base20: +u.C[n - 20].toFixed(3), // 明天的 20 日漲幅 = 明天價格 ÷ base20 − 1
+      val20: Math.round(u.val20),
+      todayA: condA(u.mom0, u.r20, r20cut), todayB: condB(u, n - 1, market.below60), todayP: condP(u, n - 1) });
+  }
+  watch.sort((a, b) => b.val20 - a.val20);
+  return { d, generated: new Date().toISOString(), market, rules: RULES, r20cut: +r20cut.toFixed(4), panicN: PANIC_N, buys, watch };
+}
+module.exports = { buildPlan, RULES, adjust };

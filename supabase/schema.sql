@@ -1,0 +1,88 @@
+-- 三線看盤 資料庫結構（在 Supabase SQL Editor 整份執行一次）
+-- 原始資料只存「未還原」價格與每日參考價；還原、三條線、訊號都在網頁上計算。
+
+create table if not exists public.stocks (
+  code   text primary key,          -- 2330, 6488, 00631L ...
+  name   text not null,
+  market text not null check (market in ('TWSE','TPEx'))
+);
+
+create table if not exists public.prices (
+  code text    not null references public.stocks(code) on delete cascade,
+  d    date    not null,
+  o    numeric not null,
+  h    numeric not null,
+  l    numeric not null,
+  c    numeric not null,
+  v    bigint  not null,            -- 成交股數
+  ref  numeric,                     -- 當日參考價（用來算除權息、分割的還原）
+  primary key (code, d)
+);
+create index if not exists prices_d_idx on public.prices (d);
+
+create table if not exists public.index_daily (
+  d date primary key,
+  c numeric not null                -- 加權指數收盤
+);
+
+-- 權限：登入的人只能讀；寫入只有更新程式（service_role，會略過 RLS）
+alter table public.stocks      enable row level security;
+alter table public.prices      enable row level security;
+alter table public.index_daily enable row level security;
+
+drop policy if exists "read stocks" on public.stocks;
+drop policy if exists "read prices" on public.prices;
+drop policy if exists "read index"  on public.index_daily;
+create policy "read stocks" on public.stocks      for select to authenticated using (true);
+create policy "read prices" on public.prices      for select to authenticated using (true);
+create policy "read index"  on public.index_daily for select to authenticated using (true);
+
+-- 匿名（未登入）完全不能讀
+revoke all on public.stocks, public.prices, public.index_daily from anon;
+grant select on public.stocks, public.prices, public.index_daily to authenticated;
+
+-- ===== 今日操作（2026-12-11 加入）=====
+-- 每天收盤後算好的「明天操作計畫」（買進名單、盤中預備名單、大盤狀態），一天一筆 JSON
+create table if not exists public.daily_plan (
+  d    date primary key,
+  data jsonb not null
+);
+alter table public.daily_plan enable row level security;
+drop policy if exists "read plan" on public.daily_plan;
+create policy "read plan" on public.daily_plan for select to authenticated using (true);
+revoke all on public.daily_plan from anon;
+grant select on public.daily_plan to authenticated;
+
+-- 每個人自己的持股紀錄：只有本人看得到、改得到
+create table if not exists public.positions (
+  id         bigint generated always as identity primary key,
+  user_id    uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  code       text not null,
+  name       text,
+  rule       text not null default 'X',      -- A 強勢股急殺、B 超跌跳空、P 恐慌反轉日、X 自己買的
+  buy_date   date not null,
+  buy_price  numeric not null,
+  shares     integer not null,               -- 股數（1 張 = 1000 股）
+  tp         numeric,                        -- 停利幅度，例如 0.05
+  max_days   integer default 20,
+  sell_date  date,
+  sell_price numeric,
+  note       text,
+  created_at timestamptz default now()
+);
+alter table public.positions enable row level security;
+drop policy if exists "own positions" on public.positions;
+create policy "own positions" on public.positions for all to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());
+revoke all on public.positions from anon;
+grant select, insert, update, delete on public.positions to authenticated;
+
+-- 每個人的設定（總資金）
+create table if not exists public.settings (
+  user_id uuid primary key default auth.uid() references auth.users(id) on delete cascade,
+  capital numeric not null default 1000000
+);
+alter table public.settings enable row level security;
+drop policy if exists "own settings" on public.settings;
+create policy "own settings" on public.settings for all to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());
+revoke all on public.settings from anon;
+grant select, insert, update on public.settings to authenticated;

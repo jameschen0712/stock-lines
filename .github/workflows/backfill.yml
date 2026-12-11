@@ -1,0 +1,19 @@
+name: 回補歷史股價（手動執行）
+on:
+  workflow_dispatch:
+    inputs:
+      start:
+        description: '從哪天開始（YYYY-MM-DD）'
+        default: '2023-06-01'
+jobs:
+  backfill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - run: node updater/run.js backfill ${{ github.event.inputs.start }}
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}

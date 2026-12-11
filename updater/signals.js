@@ -1,0 +1,27 @@
+// 收盤更新後產生明天的操作計畫，寫入 Supabase daily_plan。
+// 用法：node updater/signals.js（需要 SUPABASE_URL、SUPABASE_SERVICE_KEY）
+const db = require('./db'); const { buildPlan } = require('./plan');
+const DAYS = 200;
+async function selectAll(path) { const out = []; for (let off = 0; ; off += 1000) { const r = await db.select(`${path}&offset=${off}&limit=1000`); out.push(...r); if (r.length < 1000) break; } return out; }
+async function makePlan() {
+  const index = (await db.select(`index_daily?select=d,c&order=d.desc&limit=${DAYS}`)).reverse().map(r => ({ d: r.d, c: +r.c }));
+  if (index.length < 160) throw new Error('加權指數資料不足 160 天，先跑回補');
+  const from = index[0].d;
+  const stocks = (await selectAll('stocks?select=code,name,market&market=eq.TWSE&order=code')).filter(s => /^[1-9]\d{3}$/.test(s.code));
+  const rows = {}; const want = new Set(stocks.map(s => s.code)); const days = new Set(index.map(r => r.d));
+  // 一次抓一段代號，避免單一查詢太大
+  for (let i = 0; i < stocks.length; i += 40) {
+    const codes = stocks.slice(i, i + 40).map(s => s.code).join(',');
+    const part = await selectAll(`prices?select=code,d,o,h,l,c,v,ref&code=in.(${codes})&d=gte.${from}&order=code,d`);
+    for (const r of part) { if (!want.has(r.code) || !days.has(r.d)) continue; (rows[r.code] = rows[r.code] || []).push({ d: r.d, o: +r.o, h: +r.h, l: +r.l, c: +r.c, v: +r.v, ref: r.ref == null ? null : +r.ref, x: r.ref == null }); }
+  }
+  for (const k in rows) if (rows[k].length) rows[k][0].x = false;
+  return buildPlan(stocks, rows, index);
+}
+async function run() {
+  const plan = await makePlan();
+  await db.upsert('daily_plan', [{ d: plan.d, data: plan }], 'd');
+  console.log('操作計畫', plan.d, '明天開盤買', plan.buys.length, '檔', plan.buys.map(b => b.rule + b.code).join(' '), '｜盤中預備', plan.watch.length, '檔｜恐慌計數', plan.market.panicCount);
+}
+module.exports = { run };
+if (require.main === module) run().catch(e => { console.error(e); process.exit(1); });

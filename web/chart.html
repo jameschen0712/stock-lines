@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0e1520">
+<title>股脈</title>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="today.css">
+</head>
+<body>
+<div id="login" class="screen hidden">
+  <form id="loginForm" class="card">
+    <h1 class="brand"></h1>
+    <p class="muted">請用管理者給你的帳號登入</p>
+    <input id="email" type="email" placeholder="Email" autocomplete="username" required>
+    <input id="password" type="password" placeholder="密碼" autocomplete="current-password" required>
+    <button type="submit">登入</button>
+    <p id="loginErr" class="err"></p>
+  </form>
+</div>
+
+<div id="app" class="hidden">
+  <header>
+    <span class="brand"></span>
+    <div class="search">
+      <input id="q" placeholder="輸入代號或名稱，例如 2330、聯發科" autocomplete="off" spellcheck="false">
+      <ul id="sugg" class="hidden"></ul>
+    </div>
+    <nav class="nav"><a href="./" data-keep>今日操作</a><a class="on" href="chart.html">個股走勢</a></nav>
+    <button id="logout" class="ghost" title="登出">登出</button>
+  </header>
+  <section id="title"></section>
+  <section id="info"></section>
+  <div id="chartWrap"><canvas id="cv"></canvas><div id="loading" class="hidden">讀取中…</div></div>
+  <footer>
+    <div class="legend">
+      <span class="muted">K 棒顏色：</span><span><i style="background:#ef4444"></i>多頭強</span><span><i style="background:#f59e0b"></i>多頭整理</span>
+      <span><i style="background:#38bdf8"></i>空頭反彈</span><span><i style="background:#22c55e"></i>空頭</span>
+      <span><b class="dot buy"></b>買點</span><span><b class="dot sell"></b>賣點</span><span><i class="dash"></i>加權指數</span>
+    </div>
+    <p class="muted small">拖曳左右移動、滾輪或雙指縮放、點一下看當天資料（鍵盤 ← → 逐日）。資料來源：證交所、櫃買中心，收盤後更新。僅供研究參考，不構成任何投資建議。</p>
+  </footer>
+</div>
+
+<script src="vendor/supabase.js"></script>
+<script src="config.js"></script>
+<script src="lines.js"></script>
+<script src="chart.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

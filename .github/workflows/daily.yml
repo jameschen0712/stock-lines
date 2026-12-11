@@ -1,0 +1,18 @@
+name: 每日更新股價
+on:
+  schedule:
+    - cron: '40 8 * * 1-5'   # 台北時間 16:40（週一到週五）
+    - cron: '20 11 * * 1-5'  # 台北時間 19:20 再跑一次，補當天晚到的資料
+  workflow_dispatch: {}
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - run: node updater/run.js daily
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}

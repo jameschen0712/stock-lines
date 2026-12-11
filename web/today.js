@@ -183,6 +183,7 @@
   const LIGHT = PulseUI.LIGHT, p0 = PulseUI.p0;
   function renderBrief() {
     const el = $('#brief'); if (!el) return;
+    if (!PULSE && demo) { el.innerHTML = '<p class="muted">示範模式沒有持股把脈：登入後這裡會顯示一句話結論、整體持股、導師建議和每檔病歷卡。</p>'; return; }
     if (!PULSE) { el.innerHTML = PERR ? `<p class="err">${esc(PERR)}</p>` : '<p class="muted">把脈中…（第一次約 5 秒）</p>'; return; }
     const P = PULSE, pf = P.portfolio, h = P.headline;
     const cards = P.cards.filter(c => !c.error && c.hold);

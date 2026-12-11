@@ -169,5 +169,5 @@ tr.dim{opacity:.5}
 .rph3{margin:12px 0 6px;font-size:15px;color:#a5f3fc}
 .vtshort{border-left:3px solid #0f766e;padding-left:12px}
 a.mcard.mlink{display:block;color:inherit;text-decoration:none;cursor:pointer}a.mcard.mlink:hover{border-color:#38bdf8}
-.wview{background:#0f1b27;border:1px solid #1f3b50;border-radius:12px;padding:10px 12px;margin:8px 0 12px;position:sticky;top:0;z-index:4}.wvhead{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}.wview .mini canvas{width:100%;height:380px;display:block}
+.wview{background:#0f1b27;border:1px solid #1f3b50;border-radius:12px;padding:10px 12px;margin:8px 0 12px}.wvhead{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}.wview .mini canvas{width:100%;height:380px;display:block}
 @media (max-width:700px){.wview{position:static}.wview .mini canvas{height:320px}}

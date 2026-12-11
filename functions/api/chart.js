@@ -11,7 +11,8 @@ export async function onRequestGet({ request, env }) {
   if (!/^[0-9A-Za-z]{2,7}$/.test(code)) return json({ error: '代號不對' }, 400);
   try {
     const Q = await Y.quotes([code]); const q = Q[code]; if (!q) return json({ error: '查不到這個代號' }, 404);
-    const D = await Y.charts([q.symbol, '^TWII'], 'd');
-    return json({ code, name: q.name, exchange: q.exchange, bars: D[code] || [], index: (D.t00 || []).map(b => ({ d: b.d, c: b.c })) });
+    const tf = new URL(request.url).searchParams.get('tf') || 'd'; if (!['d', 'w', '1m', '5m', '15m', '30m', '60m'].includes(tf)) return json({ error: '週期不對' }, 400);
+    const D = await Y.charts([q.symbol, '^TWII'], tf);
+    return json({ code, name: q.name, exchange: q.exchange, tf, bars: D[code] || [], index: (D.t00 || []).map(b => ({ d: b.d, hm: b.hm, c: b.c })) });
   } catch (e) { return json({ error: e.message }, 502); }
 }

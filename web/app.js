@@ -74,13 +74,42 @@
   $('#sugg').addEventListener('click', e => { const li = e.target.closest('li[data-i]'); if (li) open(list[+li.dataset.i]); });
   document.addEventListener('click', e => { if (!e.target.closest('.search')) $('#sugg').classList.add('hidden'); });
 
+  // K 線週期：1／5／15／30／60 分、日、週（分 K 來自 Yahoo：1 分只有今天、5 分約 8 天、15 分約 1 個月、60 分約 3 個多月）
+  const TFS = [['1m', '1分'], ['5m', '5分'], ['15m', '15分'], ['30m', '30分'], ['60m', '60分'], ['d', '日'], ['w', '週']];
+  let TF = (() => { try { return localStorage.getItem('tf') || 'd'; } catch (e) { return 'd'; } })();
+  function tfBar() { const b = $('#tfbar'); if (!b) return; b.innerHTML = TFS.map(([k, t]) => `<button class="ghost small ${TF === k ? 'on' : ''}" data-tf="${k}">${t}</button>`).join('') + `<span class="muted small">${TF === 'd' ? '日 K' : TF === 'w' ? '週 K（每根是一週）' : '分 K（' + { '1m': '只有今天', '5m': '約最近 8 個交易日', '15m': '約最近 1 個月', '30m': '約最近 2 個月', '60m': '約最近 3 個多月' }[TF] + '）'}；三條線用同樣算法套在這個週期上，買賣點標記只看日 K</span>`;
+    b.querySelectorAll('[data-tf]').forEach(x => x.onclick = () => { TF = x.dataset.tf; try { localStorage.setItem('tf', TF); } catch (e) {} if (cur) open(cur.s); }); }
+  // 日 K（已還原）合成週 K
+  function weekly(rows) { const out = []; let w = null, key = '';
+    for (const r of rows) { const t = new Date(r.d + 'T00:00:00Z'); const mon = new Date(t - ((t.getUTCDay() + 6) % 7) * 864e5).toISOString().slice(0, 10);
+      if (mon !== key) { if (w) out.push(w); key = mon; w = { ...r, ref: null }; } else { w.h = Math.max(w.h, r.h); w.l = Math.min(w.l, r.l); w.rh = Math.max(w.rh, r.rh); w.rl = Math.min(w.rl, r.rl); w.c = r.c; w.rc = r.rc; w.v += r.v; w.d = r.d; } }
+    if (w) out.push(w); return out; }
+  async function openTF(s) {
+    $('#sugg').classList.add('hidden'); $('#q').value = ''; $('#q').blur(); $('#loading').classList.remove('hidden'); tfBar();
+    try {
+      let rows, idx;
+      if (TF === 'w') { const raw = (await api.prices(s.code)).map(r => ({ d: r.d, o: +r.o, h: +r.h, l: +r.l, c: +r.c, v: +r.v, ref: r.ref == null ? null : +r.ref })); rows = weekly(Lines.adjust(raw)); idx = rows.map(r => INDEX[r.d]); }
+      else { const r = await authFetch(sb, `/api/chart?code=${encodeURIComponent(s.code)}&tf=${TF}`); const j = await r.json(); if (!r.ok) throw new Error(j.error || r.status);
+        const IX = Object.fromEntries((j.index || []).map(x => [x.d + ' ' + x.hm, x.c]));
+        rows = (j.bars || []).map(b => ({ d: b.d + ' ' + b.hm, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v, ref: null, ro: b.o, rh: b.h, rl: b.l, rc: b.c, adj: 0 })); idx = rows.map(r => IX[r.d]); }
+      if (rows.length < 30) { $('#title').innerHTML = `<span class="nm">${s.name}</span><span class="cd">${s.code}</span><span class="muted">這個週期資料不足（${rows.length} 根）</span>`; return; }
+      const L = Lines.compute(rows); cur = { s, rows, L, rules: {}, swing: {}, sells: null }; chart.set({ rows, L, idx, rules: {}, swing: {}, tf: TF });
+      if ($('#fc')) $('#fc').innerHTML = TF === 'w' ? '' : '';
+      const last = rows.at(-1), prev = rows.at(-2), ch = last.rc - prev.rc, pct = ch / prev.rc * 100;
+      $('#title').innerHTML = `<span class="nm">${s.name}</span><span class="cd">${s.code}　${(TFS.find(x => x[0] === TF) || [])[1]} K</span><span class="px ${ch >= 0 ? 'upc' : 'dnc'}">${fmt(last.rc)}</span><span class="${ch >= 0 ? 'upc' : 'dnc'}">${ch >= 0 ? '▲' : '▼'} ${fmt(Math.abs(ch))} (${pct.toFixed(2)}%，和前一根比)</span><span class="muted small">${last.d}</span>`;
+      { const k = L.state.findIndex(v => v != null); const n = document.getElementById('warm') || Object.assign(document.createElement('p'), { id: 'warm', className: 'muted small warm' }); $('#info').after(n); n.textContent = k > 0 ? `前面 ${k} 根是灰色：三條線需要約 143 根 K 線的歷史才算得出來，這個週期目前有 ${rows.length} 根。` : ''; }
+      history.replaceState(null, '', `#${s.code}`);
+    } catch (e) { $('#title').innerHTML = `<span class="err">讀取失敗：${e.message || e}</span>`; }
+    finally { $('#loading').classList.add('hidden'); }
+  }
   async function open(s) {
+    if (TF !== 'd' && s) return openTF(s);
     if (!s) return; $('#sugg').classList.add('hidden'); $('#q').value = ''; $('#q').blur();
     $('#loading').classList.remove('hidden');
     try {
       const raw = (await api.prices(s.code)).map(r => ({ d: r.d, o: +r.o, h: +r.h, l: +r.l, c: +r.c, v: +r.v, ref: r.ref == null ? null : +r.ref }));
       if (raw.length < 30) { $('#title').innerHTML = `<span class="nm">${s.name}</span><span class="cd">${s.code}</span><span class="muted">資料不足</span>`; return; }
-      const rows = Lines.adjust(raw); const L = Lines.compute(rows); const idx = rows.map(r => INDEX[r.d]);
+      const rows = Lines.adjust(raw); const L = Lines.compute(rows); const idx = rows.map(r => INDEX[r.d]); tfBar();
       const rules = await ruleSignals(s.code); const swing = {}; for (const [d, r, ret] of ((SIGS && SIGS.w) || {})[s.code] || []) swing[d] = { r, ret }; const sells = window.SellSig ? SellSig.series(rows, L) : null; cur = { s, rows, L, rules, swing, sells }; chart.set({ rows, L, idx, rules, swing, sells });
       if (window.Forecast && $('#fc')) { if (s.market === 'IDX') $('#fc').innerHTML = ''; else Forecast.mount($('#fc'), () => Forecast.fromLines(rows, L, idx), rows.at(-1).raw ? rows.at(-1).raw.c : rows.at(-1).c); }
       const last = rows.at(-1), prev = rows.at(-2), ch = last.rc - (last.ref ?? prev.rc), pct = ch / (last.ref ?? prev.rc) * 100;

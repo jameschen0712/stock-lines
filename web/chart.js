@@ -131,7 +131,10 @@
     // ---- 日期軸 ----
     g.fillStyle = C.axis; g.textAlign = 'center';
     let lastM = null;
-    if (!this.data.blind) for (let i = a; i < b; i++) { const m = rows[i].d.slice(0, 7); if (m !== lastM) { if (lastM) { const x = X(i) - bw / 2; g.fillText(+m.slice(5) === 1 ? m.slice(0, 4) : String(+m.slice(5)) + '月', x, lay.axisY + 15); g.fillStyle = C.grid; g.fillRect(x, lay.P.main[0], 1, lay.axisY - lay.P.main[0]); g.fillStyle = C.axis; } lastM = m; } }
+    const TFX = this.data.tf; // 分 K：換日時標日期（1 分 K 標整點）；週 K：每季標一次
+    if (TFX && TFX !== 'w') { let last = null; for (let i = a; i < b; i++) { const d = rows[i].d; const key = TFX === '1m' ? d.slice(11, 13) : d.slice(5, 10); if (key !== last) { if (last != null) { const x = X(i) - bw / 2; g.fillText(TFX === '1m' ? key + ':00' : key.replace('-', '/'), x, lay.axisY + 15); g.fillStyle = C.grid; g.fillRect(x, lay.P.main[0], 1, lay.axisY - lay.P.main[0]); g.fillStyle = C.axis; } last = key; } } }
+    else if (TFX === 'w') { let last = null; for (let i = a; i < b; i++) { const m = rows[i].d.slice(0, 7); const q = m.slice(0, 4) + 'Q' + Math.ceil(+m.slice(5) / 3); if (q !== last) { if (last != null && /Q1|Q3/.test(q)) { const x = X(i) - bw / 2; g.fillText(q.endsWith('Q1') ? q.slice(0, 4) : '7月', x, lay.axisY + 15); g.fillStyle = C.grid; g.fillRect(x, lay.P.main[0], 1, lay.axisY - lay.P.main[0]); g.fillStyle = C.axis; } last = q; } } }
+    else if (!this.data.blind) for (let i = a; i < b; i++) { const m = rows[i].d.slice(0, 7); if (m !== lastM) { if (lastM) { const x = X(i) - bw / 2; g.fillText(+m.slice(5) === 1 ? m.slice(0, 4) : String(+m.slice(5)) + '月', x, lay.axisY + 15); g.fillStyle = C.grid; g.fillRect(x, lay.P.main[0], 1, lay.axisY - lay.P.main[0]); g.fillStyle = C.axis; } lastM = m; } }
 
     // ---- 十字線 ----
     if (this.pick != null && this.pick >= a && this.pick < b) {

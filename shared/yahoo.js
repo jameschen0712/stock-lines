@@ -68,7 +68,9 @@ export async function charts(symbols, mode = 'd') {
   await Promise.all(symbols.map(async sy => {
     const part = [sy];
     const arg = encodeURIComponent(JSON.stringify(part));
-    const j = await J(`FinanceChartService.ApacLibraCharts;${mode === 'd' ? 'period=d;' : ''}symbols=${arg}${mode === 'd' ? '' : ';type=tick'}`, mode === 'd' ? TTL.daily : TTL.tick);
+    // mode：d 日線、tick 今天 1 分鐘、其他（1m、5m、15m、30m、60m、w）直接當 period
+    const per = mode === 'd' ? 'period=d;' : mode === 'tick' ? '' : `period=${mode};`;
+    const j = await J(`FinanceChartService.ApacLibraCharts;${per}symbols=${arg}${mode === 'tick' ? ';type=tick' : ''}`, mode === 'd' || mode === 'w' ? TTL.daily : TTL.tick);
     for (const x of j || []) {
       const c = x.chart; if (!c || !c.timestamp) continue; const q = c.indicators.quote[0];
       const bars = [];

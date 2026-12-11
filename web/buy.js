@@ -63,7 +63,7 @@
 
   function items() {
     const t = now(); const open = t.dow > 0 && t.dow < 6 && t.hm >= '09:00' && t.hm < '13:31';
-    const todayPlan = PLANS.find(p => p.d === t.date) || null; const P0 = PLANS[0];
+    const todayPlan = PLANS.find(p => p.d === t.date) || null; const P0 = PLANS[0]; PLAN = PLANS.find(p => p.d < t.date) || null;
     const m = {};
     const put = (code, name, extra) => { const x = m[code] || (m[code] = { code, name, types: new Set(), whys: [], when: extra.when }); Object.assign(x, { ...extra, types: x.types, whys: x.whys }); return x; };
     // 收盤資料（今天收盤後是今天，盤中是昨天）

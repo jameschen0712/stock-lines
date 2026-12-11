@@ -19,12 +19,12 @@ header .brand{font-size:18px}
 .upc{color:#ef4444}.dnc{color:#22c55e}
 #info{display:flex;flex-wrap:wrap;gap:4px 16px;padding:6px 14px 8px;color:var(--muted);font-variant-numeric:tabular-nums;min-height:44px}#info b{color:var(--text);font-weight:600}
 .tag{display:inline-block;padding:1px 8px;border-radius:99px;font-size:12px;color:#0b121b;font-weight:600}
-#chartWrap{position:relative;flex:1;min-height:420px;padding:0 6px}#cv{width:100%;height:100%;display:block;touch-action:none;cursor:crosshair}
+#chartWrap{position:relative;flex:1;min-height:420px;padding:0 6px}#cv{width:100%;height:100%;display:block;touch-action:pan-y;cursor:crosshair}
 #loading{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--muted)}
 footer{padding:8px 14px 14px;border-top:1px solid var(--line)}.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12px;color:var(--muted)}
 .legend i{display:inline-block;width:12px;height:8px;border-radius:2px;margin-right:5px;vertical-align:middle}.legend i.dash{height:0;border-top:2px dashed #8a9bc4;width:16px}
 .dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px;vertical-align:middle}.dot.buy{background:#ef4444}.dot.sell{border:2px solid #22c55e;width:8px;height:8px}
-@media (max-width:640px){header .brand{display:none}#chartWrap{min-height:520px}#title .px{font-size:20px}}
+@media (max-width:640px){header .brand{display:none}#chartWrap{min-height:min(520px,68vh)}#title .px{font-size:20px}}
 a.brand{text-decoration:none;cursor:pointer}
 
 /* ===== 手機版（≤ 700px） ===== */
@@ -53,4 +53,4 @@ a.brand{text-decoration:none;cursor:pointer}
 
 /* 手機長按或拖曳圖表時，不要選取文字、不要跳出「拷貝／搜尋」選單 */
 #chartWrap,#cv,#info,#title,.mini,.mini canvas,.legend{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
-#cv,.mini canvas{touch-action:none}
+#cv,.mini canvas{touch-action:pan-y}

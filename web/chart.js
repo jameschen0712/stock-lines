@@ -177,7 +177,9 @@
       } else if (e.pointerType === 'mouse') { this.pick = this._idxAt(p.x); this.draw(); this._emit(); }
     });
     const up = e => { const p = rel(e); if (pts.has(e.pointerId) && moved < 6 && pts.size === 1) { this.pick = this._idxAt(p.x); this.draw(); this._emit(); } pts.delete(e.pointerId); if (pts.size < 2) pinch = null; if (!pts.size) dragX = null; };
-    cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+    cv.addEventListener('pointerup', up);
+    // 手機上下滑動時，瀏覽器接手捲動頁面並送出 pointercancel：只清狀態，不當成點選
+    cv.addEventListener('pointercancel', e => { pts.delete(e.pointerId); if (pts.size < 2) pinch = null; if (!pts.size) dragX = null; });
     cv.addEventListener('wheel', e => { e.preventDefault(); if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) this.pan(-e.deltaX / (this.view ? this.view.bw : 8)); else this.zoom(e.deltaY > 0 ? 1.15 : 1 / 1.15, rel(e).x); }, { passive: false });
     window.addEventListener('keydown', e => { if (e.target.tagName === 'INPUT') return; if (e.key === 'ArrowLeft') this.step(-1); if (e.key === 'ArrowRight') this.step(1); if (e.key === '+' || e.key === '=') this.zoom(1 / 1.2); if (e.key === '-') this.zoom(1.2); });
   };

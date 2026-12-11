@@ -86,3 +86,8 @@ drop policy if exists "own settings" on public.settings;
 create policy "own settings" on public.settings for all to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());
 revoke all on public.settings from anon;
 grant select, insert, update on public.settings to authenticated;
+
+-- 更新程式（service_role）要能寫入所有資料表。新版 Supabase 預設不自動開放新資料表，所以明確給權限
+grant usage on schema public to service_role, authenticated;
+grant all on all tables in schema public to service_role;
+grant usage, select on all sequences in schema public to service_role, authenticated;

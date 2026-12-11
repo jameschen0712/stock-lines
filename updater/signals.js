@@ -16,11 +16,12 @@ async function makePlan() {
     for (const r of part) { if (!want.has(r.code) || !days.has(r.d)) continue; (rows[r.code] = rows[r.code] || []).push({ d: r.d, o: +r.o, h: +r.h, l: +r.l, c: +r.c, v: +r.v, ref: r.ref == null ? null : +r.ref, x: r.ref == null }); }
   }
   for (const k in rows) if (rows[k].length) rows[k][0].x = false;
-  return buildPlan(stocks, rows, index);
+  return { plan: buildPlan(stocks, rows, index), rows };
 }
 async function run() {
-  const plan = await makePlan();
+  const { plan, rows } = await makePlan();
   await db.upsert('daily_plan', [{ d: plan.d, data: plan }], 'd');
+  try { console.log(require('./replay').appendDay(plan, rows)); } catch (e) { console.log('歷史練習資料沒更新：', e.message); }
   console.log('操作計畫', plan.d, '明天開盤買', plan.buys.length, '檔', plan.buys.map(b => b.rule + b.code).join(' '), '｜盤中預備', plan.watch.length, '檔｜恐慌計數', plan.market.panicCount);
 }
 module.exports = { run };

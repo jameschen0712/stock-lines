@@ -172,6 +172,7 @@ async function closeJudge(env, onlyUser) {
 
 // ---------- 13:00 模擬帳號（紙上交易）：照導師建議＋今日操作自動下單 ----------
 // 規則寫在 shared/paper.js 開頭。模擬帳號由使用者在 Supabase 建立，並在 paper_accounts 填 sim_user_id／src_user_id。
+// 已停用：使用者決定不接這套（2026-12-11），改用網站的「模擬投資」「歷史練習」。保留程式碼以備日後參考。
 async function paperRun(env, opts = {}) {
   const D = db(env); const now = tpe();
   let accts = await D.get('paper_accounts?select=*&active=eq.true'); if (opts.src) accts = accts.filter(a => a.src_user_id === opts.src); if (!accts.length) return 'paper: no accounts';
@@ -302,7 +303,7 @@ async function webhook(env, request) {
   } else if (/^\/stop/.test(m.text)) { await D.patch(`settings?tg_chat_id=eq.${chat}`, { notify: false }); await send(env, chat, '已暫停通知。輸入 /go 恢復。'); }
   else if (/^\/go/.test(m.text)) { await D.patch(`settings?tg_chat_id=eq.${chat}`, { notify: true }); await send(env, chat, '已恢復通知。'); }
   else if (/^\/now/.test(m.text)) { const rows = await D.get(`settings?select=user_id&tg_chat_id=eq.${chat}`); if (rows.length) await closeJudge(env, rows[0].user_id); else await send(env, chat, '還沒綁定。'); }
-  else if (/^\/paper/.test(m.text)) { const rows = await D.get(`settings?select=user_id&tg_chat_id=eq.${chat}`); const r = rows.length ? await paperRun(env, { src: rows[0].user_id }) : 'not linked'; if (/closed|no accounts|already/.test(r)) await send(env, chat, r.includes('closed') ? '現在不是盤中（09:05～13:30），模擬帳號只在盤中執行。' : r.includes('already') ? '模擬帳號今天已經執行過了。' : '還沒有模擬帳號（paper_accounts 沒有你的資料）。'); }
+  else if (/^\/paper/.test(m.text) && env.PAPER_ON) { /* 舊的自動模擬帳號：已停用 */ const rows = await D.get(`settings?select=user_id&tg_chat_id=eq.${chat}`); const r = rows.length ? await paperRun(env, { src: rows[0].user_id }) : 'not linked'; if (/closed|no accounts|already/.test(r)) await send(env, chat, r.includes('closed') ? '現在不是盤中（09:05～13:30），模擬帳號只在盤中執行。' : r.includes('already') ? '模擬帳號今天已經執行過了。' : '還沒有模擬帳號（paper_accounts 沒有你的資料）。'); }
   else if (/^\/report/.test(m.text)) { const rows = await D.get(`settings?select=user_id&tg_chat_id=eq.${chat}`); if (rows.length) await daily(env, rows[0].user_id); else await send(env, chat, '還沒綁定。請到股脈網站產生綁定代碼。'); }
   else await send(env, chat, '請到股脈網站「今日操作」→「Telegram 提醒」產生綁定代碼，再傳 /start 代碼 給我。');
   return new Response('ok');
@@ -324,7 +325,7 @@ export default {
   },
   async scheduled(event, env, ctx) {
     const now = tpe();
-    const job = event.cron.startsWith('40 9 ') ? Promise.allSettled([daily(env), vtDaily(env)]).then(r => r.map(x => x.status === 'fulfilled' ? x.value : 'ERR ' + (x.reason && x.reason.message)).join(' | ')) : event.cron.startsWith('10 1 ') ? openBrief(env) : event.cron.startsWith('0 5 ') ? Promise.allSettled([closeJudge(env), paperRun(env)]).then(r => r.map(x => x.status === 'fulfilled' ? x.value : 'ERR ' + (x.reason && x.reason.message)).join(' | ')) : intraday(env);
+    const job = event.cron.startsWith('40 9 ') ? Promise.allSettled([daily(env), vtDaily(env)]).then(r => r.map(x => x.status === 'fulfilled' ? x.value : 'ERR ' + (x.reason && x.reason.message)).join(' | ')) : event.cron.startsWith('10 1 ') ? openBrief(env) : event.cron.startsWith('0 5 ') ? Promise.allSettled([closeJudge(env)]).then(r => r.map(x => x.status === 'fulfilled' ? x.value : 'ERR ' + (x.reason && x.reason.message)).join(' | ')) : intraday(env);
     ctx.waitUntil(job.then(r => console.log(event.cron, r)).catch(e => console.error(event.cron, e)));
     void now;
   },

@@ -4,6 +4,8 @@ on:
     - cron: '40 8 * * 1-5'   # 台北時間 16:40（週一到週五）
     - cron: '20 11 * * 1-5'  # 台北時間 19:20 再跑一次，補當天晚到的資料
   workflow_dispatch: {}
+permissions:
+  contents: write
 jobs:
   update:
     runs-on: ubuntu-latest
@@ -16,3 +18,10 @@ jobs:
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+      # 歷史練習的資料（每天多一天）推回 repo，網站會自動重新部署
+      - name: 推送歷史練習資料
+        run: |
+          git config user.name "gumai-bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add web/data/replay
+          if git diff --cached --quiet; then echo "沒有變更"; else git commit -m "歷史練習資料：每日更新" && git pull --rebase && git push; fi

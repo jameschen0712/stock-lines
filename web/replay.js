@@ -24,7 +24,7 @@
   const getJ = u => fetch(u).then(r => { if (!r.ok) throw new Error(u + ' ' + r.status); return r.json(); });
   async function month(ym) { if (!MON[ym]) MON[ym] = await getJ(`data/replay/${ym}.json`); return MON[ym]; }
   const dayData = d => MON[d.slice(0, 7)];
-  async function allDays() { const out = []; for (const ym of IDX.months) out.push(...(await month(ym)).days); return out; }
+  async function allDays() { const out = []; for (const ym of IDX.months) { if (IDX.playFrom && ym < IDX.playFrom.slice(0, 7)) continue; out.push(...(await month(ym)).days.filter(d => !IDX.playFrom || d >= IDX.playFrom)); } return out; } // playFrom：資料庫股價夠舊的起點（K 線要有足夠歷史）
   // 持股每天的收盤：從資料庫拿（只拿到「今天」為止）
   async function loadPx(codes, D) {
     const need = codes.filter(c => !PX[c] || PX[c].to < D); if (!need.length) return;
@@ -69,11 +69,11 @@
       <p>系統會帶你回到過去某一天。你每天看到的<b>買點、建議和 K 線都只到「那一天」為止</b>，就像真的在那天操作一樣。決定好了按「下一天」，一天一天過，到期後結算賺賠。</p>
       <div class="rpopt"><h3>1. 練習多久？</h3><div class="seg3" id="oLen">${[[20, '1 個月', '約 20 個交易日，適合第一次'], [60, '3 個月', '約 60 個交易日'], [120, '6 個月', '約 120 個交易日，可以練完整的波段']].map(([n, t, d], k) => `<button data-len="${n}" class="${k === 0 ? 'on' : ''}"><b>${t}</b><span>${d}</span></button>`).join('')}</div></div>
       <div class="rpopt"><h3>2. 從什麼時候開始？</h3><div class="seg3" id="oWhen"><button data-when="rand" class="on"><b>隨機（推薦）</b><span>不知道之後的行情，最像真的</span></button><button data-when="pick"><b>自己選月份</b><span>想練某段行情（例如大跌）</span></button></div>
-        <select id="oMonth" class="sel hidden">${months.map(m => `<option value="${m}">${m.replace('-', ' 年 ')} 月</option>`).join('')}</select></div>
+        <select id="oMonth" class="sel hidden">${months.filter(m => !IDX.playFrom || m >= IDX.playFrom.slice(0, 7)).map(m => `<option value="${m}">${m.replace('-', ' 年 ')} 月</option>`).join('')}</select></div>
       <div class="rpopt"><label class="rpblind"><input type="checkbox" id="oBlind"> <b>盲測模式</b>：隱藏日期（K 線也不顯示月份），避免想起當時的行情，結算時才揭曉</label></div>
       <div class="rpopt"><h3>3. 起始資金</h3><div class="seg3" id="oCap">${[[100000, '10 萬'], [500000, '50 萬'], [1000000, '100 萬']].map(([v, t], k) => `<button data-cap="${v}" class="${k === 0 ? 'on' : ''}"><b>${t}</b></button>`).join('')}</div></div>
       <button id="go" class="rpgo">開始練習 ▶</button> <button id="tut" class="ghost">先看新手教學</button>
-      <p class="muted small">可以練習的期間：${esc(IDX.first)} ～ ${esc(IDX.last)}。</p></section>
+      <p class="muted small">可以練習的期間：${esc(IDX.playFrom || IDX.first)} ～ ${esc(IDX.last)}。</p></section>
       <div id="chBox"></div><div id="srvHist"></div>
       ${H.length ? `<section class="block" id="localHist"><h2>我的練習紀錄</h2><div class="scroll"><table class="tbl"><tr><th>結算日</th><th>期間</th><th>天數</th><th>起始資金</th><th>結束資金</th><th>報酬</th><th>同期大盤</th><th>交易</th></tr>${H.slice().reverse().map(h => `<tr><td>${esc(h.at.slice(0, 10))}</td><td>${esc(h.from)} ～ ${esc(h.to)}</td><td>${h.n}</td><td>${fmt(h.cash0, 0)}</td><td>${fmt(h.total, 0)}</td><td class="${cls(h.ret)}">${pct(h.ret, 2)}</td><td class="${cls(h.ixRet)}">${pct(h.ixRet, 2)}</td><td>${h.trades}</td></tr>`).join('')}</table></div></section>` : ''}`;
     const pickOne = (box, attr) => $(box).onclick = e => { const b = e.target.closest(`[data-${attr}]`); if (!b) return; $(box).querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); if (attr === 'when') $('#oMonth').classList.toggle('hidden', b.dataset.when !== 'pick'); };

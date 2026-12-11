@@ -323,7 +323,7 @@
       const ma = n => raw.length >= n ? raw.slice(-n).reduce((a, r) => a + r.c, 0) / n : NaN; const chg = prev ? last.c / prev.c - 1 : NaN;
       const sg = ((dayData(d).s[d] || []).find(x => x[0] === code) || [, , , ''])[3]; const p = R.pos[code];
       const per = Math.max(10000, Math.min((R.cash + valueAt()) * 0.1, 100000)); const lots = Math.max(1, Math.floor(per / (last.c * 1000)));
-      info.innerHTML = `<b class="kname">${esc(NAMES[code] || code)} ${esc(code)}</b> ${last.d === d ? '' : `<span class="err">（今天沒有成交，顯示最近一天）</span>`}
+      info.innerHTML = `<b class="kname">${esc(NAMES[code] || code)} ${esc(code)}</b> ${last.d === d ? '' : `<span class="err">（${esc(dl(d))} 這檔沒有交易，可能是停止買賣（減資、換股等）；圖只畫到最後有交易的 ${esc(dl(last.d))}，今天不能買賣）</span>`}
         收盤 <b class="${cls(chg)}">${fmt(last.c)}</b>（${pct(chg, 2)}）｜成交值 ${eok(v0)}（20 日均 ${eok(v20)}，${(v0 / v20).toFixed(1)} 倍）｜20 日線 ${fmt(ma(20))}、60 日線 ${fmt(ma(60))}｜${ST[L.state.at(-1)] || ''}
         ${SECT[code] ? `｜族群 <b>${esc(SECT[code])}</b>` : ''}
         ${sg ? [...sg].map(k => `<span class="tag" style="background:${TY[k][1]};color:#fff">${TY[k][0]}</span>`).join(' ') : ''}${p ? `｜持有 ${fmt(p.sh, 0)} 股，損益 <b class="${cls(last.c * p.sh - p.cost)}">${fmt(last.c * p.sh - p.cost, 0)}</b>` : ''}
@@ -366,6 +366,7 @@
   }
   async function sell(code, sh0) {
     const p = R.pos[code]; if (!p) return; await loadPx([code], D()); const b = barAt(code, D()); if (!b) return;
+    if (b.d !== D()) { await ask('今天賣不掉', `<p>${esc(p.name)} 在 ${esc(dl(D()))} 沒有交易（可能停止買賣，例如減資或換股），等恢復交易那天才能賣。持股市值暫時用最後一天的收盤價 ${fmt(b.c)} 計算。</p>`, '知道了'); return; }
     if (b.prev && b.c / b.prev - 1 <= -0.095 && b.c <= b.l) { await ask('賣不掉', `<p>${esc(p.name)} 今天收在跌停，賣不掉。</p>`, '知道了'); return; }
     const sh = await askQty(`賣出 ${p.name} ${code}`, b.c, Math.min(sh0, p.sh), 'sell', p.sh); if (!sh) return;
     const amt = b.c * sh, f = fee(amt), t = tax(amt); const costPart = p.cost * sh / p.sh; const pnl = Math.round(amt - f - t - costPart);

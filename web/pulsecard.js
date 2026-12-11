@@ -5,7 +5,7 @@
   const pct = (v, d = 1) => Number.isFinite(v) ? (v >= 0 ? '+' : '') + (v * 100).toFixed(d) + '%' : '—';
   const cls = v => v > 0 ? 'upc' : v < 0 ? 'dnc' : '';
   const p0 = v => Number.isFinite(v) ? Math.round(v * 100) + '%' : '—';
-  const LIGHT = { green: ['偏強', '#16a34a'], yellow: ['觀望', '#d97706'], red: ['偏弱', '#dc2626'] };
+  const LIGHT = { green: ['偏強', '#dc2626'], yellow: ['觀望', '#d97706'], red: ['偏弱', '#16a34a'] }; // 台股習慣：紅＝強、綠＝弱
   const card = (c, open) => {
       const L = LIGHT[c.light], H = c.hold || {}, n = c.now;
       const lv = c.levels.filter(l => ['lo20', 'm20', 'm60', 'cost', 'stop', 'target'].includes(l.key));

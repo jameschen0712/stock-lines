@@ -196,3 +196,4 @@ a.mcard.mlink{display:block;color:inherit;text-decoration:none;cursor:pointer}a.
   .rptop b{font-size:17px}.vtsum b{font-size:17px}
   button,.btnlink{min-height:36px}
 }
+@media (max-width:700px){.tfbar span{display:none}.tfbar button{flex:1;min-width:0;padding:6px 0}}

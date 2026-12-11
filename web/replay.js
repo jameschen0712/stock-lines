@@ -284,7 +284,7 @@
       <section class="block" id="tPos"><h2>我的持股 <span class="count">${P.length ? P.length + ' 檔' : ''}</span></h2>
         ${P.length ? `<div class="scroll"><table class="tbl mct"><tr><th>股票</th><th>股數</th><th>成本</th><th>今天收盤</th><th>損益</th><th>抱了</th><th>停損／停利</th><th>買進時</th><th></th></tr>${P.map(([c, p]) => { const b = barAt(c, d); const px = b ? b.c : NaN; const pl = px * p.sh / p.cost - 1;
           return `<tr><td><a href="#" data-k="${esc(c)}">${esc(p.name)} ${esc(c)}</a>${p.note ? `<div class="muted small">${esc(p.note)}</div>` : ''}</td><td>${fmt(p.sh, 0)}</td><td>${fmt(p.cost / p.sh)}</td><td>${fmt(px)}</td><td class="${cls(pl)}">${pct(pl)}（${fmt(px * p.sh - p.cost, 0)}）</td><td>${R.i - p.i0} 個交易日${p.sig === 'w' ? `<span class="muted small">／40</span>` : ''}</td><td class="small">${p.stop ? `<span class="${px <= p.stop ? 'err' : ''}">${fmt(p.stop)}</span>` : '—'}／${p.tp ? `<span class="${px >= p.tp ? 'upc' : ''}">${fmt(p.tp)}</span>` : '—'} <a href="#" data-stp="${esc(c)}">改</a></td><td><span class="tag" style="background:${p.sig === 'w' ? '#ff1f1f' : p.sig === 's' ? '#fb923c' : p.sig === 'o' ? '#64748b' : '#334155'};color:#fff">${SIGN[p.sig] || '自己判斷'}</span></td><td><button class="ghost small" data-k="${esc(c)}">走勢</button> <button class="small" data-sell="${esc(c)}" data-sh="${p.sh}">賣出</button></td></tr>`; }).join('')}</table></div>`
-          : '<p class="muted">還沒有持股。從下面的「今日買點」挑一檔按「買進」，或在搜尋框輸入代號。</p>'}
+          : `<p class="muted">還沒有持股。從下面的${BASIC() ? '「排行榜」' : '「今日買點」'}挑一檔按「買進」，或在搜尋框輸入代號。</p>`}
       </section>
       ${BASIC() ? rankHtml() : `<section class="block" id="tBuy"><h2>今日買點 <span class="muted small">${esc(dl(d))} 收盤</span></h2>
         <div class="bltypes" id="tTypes">${Object.entries(TY).map(([k, t]) => { const n = (M.s[d] || []).filter(x => x[3].includes(k)).length; return `<label class="tchip ${BF.includes(k) ? 'on' : ''}" style="--c:${t[1]}" title="${esc(t[3])}"><input type="checkbox" data-bt="${k}" ${BF.includes(k) ? 'checked' : ''}>${t[0]}<b>${n}</b>${t[2] ? '<i>回測有效</i>' : ''}</label>`; }).join('')}</div>
@@ -652,7 +652,7 @@
 
   // ---------- 新手任務 ----------
   function taskHtml() {
-    const T = R.tasks; const L = [['chart', '按任一檔的「K線」，看它到今天為止的走勢'], ['buy', '照「今天建議的操作」或紅色波段買點，買進一檔'], ['next', '按「下一天 ▶」，看看隔天的變化'], ['sell', '在「我的持股」賣出一檔（或照建議賣）']];
+    const T = R.tasks; const L = [['chart', BASIC() ? '點任一檔的名稱，看它到今天為止的 K 線、均線和法人' : '按任一檔的「K線」，看它到今天為止的走勢'], ['buy', BASIC() ? '從排行榜或族群挑一檔，看完 K 線後買進' : '照「今天建議的操作」或紅色波段買點，買進一檔'], ['next', '按「下一天 ▶」，看看隔天的變化'], ['sell', '在「我的持股」賣出一檔（或照建議賣）']];
     const n = L.filter(([k]) => T[k]).length;
     return `<section class="block rptask" id="tTask"><h2>新手任務 <span class="muted small">${n} / 4</span></h2><ul>${L.map(([k, t]) => `<li class="${T[k] ? 'ok' : ''}">${T[k] ? '✅' : '⬜'} ${esc(t)}</li>`).join('')}</ul>${n === 4 ? '<p>🎉 全部完成！你已經會用歷史練習了。接下來就一天一天照自己的判斷操作，練完會結算成績。<button id="taskok" class="small">收起任務</button></p>' : ''}</section>`;
   }

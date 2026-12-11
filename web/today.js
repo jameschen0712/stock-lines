@@ -161,6 +161,8 @@
   const STN = [['多頭強', '#ef4444'], ['多頭整理', '#f59e0b'], ['空頭反彈', '#38bdf8'], ['空頭', '#22c55e']];
   function healthOf(code, now, ph) {
     const raw = HIST[code]; if (!raw || raw.length < 80) return null;
+    // 歷史資料還沒補到最近（例如回補中）就不要算，免得把今天的價格接在很久以前的資料後面
+    if ((Date.parse(now.date) - Date.parse(raw.at(-1).d)) / 86400e3 > 10) return { stale: raw.at(-1).d };
     let rows = raw.map(r => ({ d: r.d, o: +r.o, h: +r.h, l: +r.l, c: +r.c, v: +r.v, ref: r.ref == null ? null : +r.ref }));
     const q = Q[code];
     if (q && q.traded && q.price && q.date === now.date.replace(/-/g, '') && rows.at(-1).d < now.date && ph.k !== 'pre')
@@ -175,6 +177,7 @@
   function healthHtml(p, now, ph) {
     const h = healthOf(p.code, now, ph);
     if (!h) return `<p class="muted small">健檢：${HIST[p.code] ? '歷史資料不足 80 天' : '讀取歷史資料中…'}</p>`;
+    if (h.stale) return `<p class="muted small">健檢：歷史股價還在補（目前補到 ${esc(h.stale)}），補完就會出現。</p>`;
     const warn = [], good = [];
     if (h.st != null) (h.st >= 2 ? warn : good).push(`狀態 ${STN[h.st][0]}`);
     (h.trend > 0 ? good : warn).push(`趨勢${h.trend > 0 ? '為正' : '為負'}（${h.trend > h.trend5 ? '比 5 天前上升' : '比 5 天前下降'}）`);

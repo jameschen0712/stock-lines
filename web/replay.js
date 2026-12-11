@@ -158,10 +158,37 @@
   // ---------- 每一天 ----------
   let SECT = {}, SECF = '', LIST = [], NAVSRC = 'buy', BMODE = LS.get('rp:bmode', 'any');
   let SLIST = [];
-  const navList = () => NAVSRC === 'pos' ? [...Object.keys(R.pos), ...Object.keys(R.shorts || {})] : NAVSRC === 'watch' ? (R.watch || []) : NAVSRC === 'sell' ? SLIST : LIST;
-  async function loadSectors() { // 族群：Yahoo 的產業分類，存在這台裝置 7 個交易日
-    const c = LS.get('rp:sect', null); if (c && Date.now() - c.at < 7 * 864e5 && Object.keys(c.map).length > 100) { SECT = c.map; return; }
-    try { const r = await authFetch(sb, '/api/quotes?codes=' + Object.keys(NAMES).slice(0, 1200).join(',')); const j = await r.json(); const m = {}; for (const [k, q] of Object.entries(j.quotes || {})) if (q.sector) m[k] = q.sector; if (Object.keys(m).length) { SECT = m; LS.set('rp:sect', { at: Date.now(), map: m }); } } catch (e) {}
+  const navList = () => NAVSRC === 'pos' ? [...Object.keys(R.pos), ...Object.keys(R.shorts || {})] : NAVSRC === 'watch' ? (R.watch || []) : NAVSRC === 'sell' ? SLIST : NAVSRC === 'pick' ? PLIST : LIST;
+  let ALLST = []; // 全部股票（上市＋上櫃，代號 4 碼）
+  async function loadSectors() { // 族群：Yahoo 的產業分類，存在這台裝置 7 天
+    try { ALLST = (await cachedStocks(async () => { const out = []; for (let f = 0; ; f += 1000) { const { data, error } = await sb.from('stocks').select('code,name,market').order('code').range(f, f + 999); if (error) throw error; out.push(...data); if (data.length < 1000) break; } return out; })).filter(x => /^\d{4}$/.test(x.code)); } catch (e) {}
+    for (const x of ALLST) if (!NAMES[x.code]) NAMES[x.code] = x.name;
+    const c = LS.get('rp:sect2', null); if (c && Date.now() - c.at < 7 * 864e5 && Object.keys(c.map).length > 500) { SECT = c.map; return; }
+    const codes = ALLST.length ? ALLST.map(x => x.code) : Object.keys(NAMES); const m = {};
+    for (let i = 0; i < codes.length; i += 1200) { try { const r = await authFetch(sb, '/api/quotes?codes=' + codes.slice(i, i + 1200).join(',')); const j = await r.json(); for (const [k, q] of Object.entries(j.quotes || {})) if (q.sector) m[k] = q.sector; } catch (e) {} }
+    if (Object.keys(m).length) { SECT = m; LS.set('rp:sect2', { at: Date.now(), map: m }); }
+  }
+  // 自己挑股票：選族群，列出那個族群全部的股票（當天收盤、漲跌、成交值、有沒有買賣點）
+  let PSEC = LS.get('rp:psec', ''), PSORT = LS.get('rp:psort', 'chg'), PCACHE = {}, PLIST = [];
+  function pickHtml() {
+    const cnt = {}; for (const [c, k] of Object.entries(SECT)) if (/^\d{4}$/.test(c)) cnt[k] = (cnt[k] || 0) + 1;
+    const secs = Object.entries(cnt).sort((a, b) => b[1] - a[1]);
+    return `<section class="block" id="tPick"><h2>自己挑股票 <span class="muted small">不想只看買賣點？選一個族群，把整個族群的股票列出來自己看</span></h2>
+      ${secs.length ? `<div class="rpctl"><label>族群 <select id="pSec" class="sel"><option value="">請選擇族群</option>${secs.map(([k, n]) => `<option value="${esc(k)}" ${PSEC === k ? 'selected' : ''}>${esc(k)}（${n}）</option>`).join('')}</select></label>
+        <label>排序 <select id="pSort" class="sel"><option value="chg" ${PSORT === 'chg' ? 'selected' : ''}>今天漲幅</option><option value="val" ${PSORT === 'val' ? 'selected' : ''}>今天成交值</option><option value="code" ${PSORT === 'code' ? 'selected' : ''}>代號</option></select></label></div>
+        <div id="plist">${PSEC ? '<p class="muted small">讀取中…</p>' : '<p class="muted small">選一個族群，就會列出這個族群所有的股票；點名字在上面「個股走勢」看 K 線，再決定要不要買或放空。</p>'}</div>` : '<p class="muted small">族群資料讀取中，稍等幾秒…</p>'}</section>`;
+  }
+  async function loadPick() {
+    const box = $('#plist'); if (!box || !PSEC) return; const d = D(); const codes = Object.keys(SECT).filter(c => SECT[c] === PSEC && /^\d{4}$/.test(c));
+    const key = d + '|' + PSEC;
+    if (!PCACHE[key]) { const rows = {}; for (let i = 0; i < codes.length; i += 150) { const { data } = await sb.from('prices').select('code,d,c,v').in('code', codes.slice(i, i + 150)).gte('d', new Date(Date.parse(d) - 10 * 864e5).toISOString().slice(0, 10)).lte('d', d).order('d').limit(2000); for (const r of data || []) (rows[r.code] || (rows[r.code] = [])).push(r); } PCACHE[key] = rows; }
+    if (D() !== d || !$('#plist')) return;
+    const M = dayData(d); const sg = Object.fromEntries((M.s[d] || []).map(x => [x[0], x[3]])); const sl = Object.fromEntries(((M.x || {})[d] || []).map(x => [x[0], x[3]]));
+    const L = codes.map(c => { const r = PCACHE[key][c] || []; const t = r.at(-1); const p = r.at(-2); const ok = t && t.d === d; return { c, px: t ? +t.c : NaN, chg: ok && p ? t.c / p.c - 1 : NaN, val: ok ? t.c * t.v / 1e6 : 0, ok }; }).filter(x => Number.isFinite(x.px));
+    L.sort(PSORT === 'val' ? (a, b) => b.val - a.val : PSORT === 'code' ? (a, b) => a.c.localeCompare(b.c) : (a, b) => (b.chg || -9) - (a.chg || -9));
+    PLIST = L.map(x => x.c);
+    box.innerHTML = L.length ? `<div class="scroll"><table class="tbl"><tr><th>股票</th><th>收盤</th><th>漲跌</th><th>今天成交值</th><th>今天的買賣點</th><th></th></tr>${L.map(x => `<tr class="${OPEN === x.c ? 'kon' : ''}"><td><a href="#" data-k="${esc(x.c)}">${esc(NAMES[x.c] || x.c)} ${esc(x.c)}</a>${R.pos[x.c] ? ' <span class="small upc">持有</span>' : ''}${(R.shorts || {})[x.c] ? ' <span class="small dnc">放空中</span>' : ''}</td><td>${fmt(x.px)}</td><td class="${cls(x.chg)}">${x.ok ? pct(x.chg, 2) : '<span class="muted small">今天沒交易</span>'}</td><td>${x.ok ? eok(x.val) : '—'}</td><td>${[...(sg[x.c] || '')].map(k => `<span class="tag" style="background:${TY[k][1]};color:#fff">${TY[k][0]}</span>`).join(' ')} ${window.SellSig ? [...(sl[x.c] || '')].map(k => { const t = SellSig.TYPES[SLET[k]]; return `<span class="tag ${t.good ? 'sgood' : 'sgray'}">▼ ${t.name}</span>`; }).join(' ') : ''}</td><td><button class="ghost small" data-k="${esc(x.c)}">走勢</button></td></tr>`).join('')}</table></div><p class="muted small">共 ${L.length} 檔。包含上市、上櫃；練習期間還沒上市的不會出現。</p>` : '<p class="muted small">這個族群在這天沒有資料。</p>';
+    bindRows(box); navRefresh();
   }
   let BF = LS.get('rp:filter', ['w', 's', 't', 'f', 'b', 'p']), MORE = 30, OPEN = null, SORT = LS.get('rp:sort', 'rank'), VMIN = LS.get('rp:vmin', 0);
   function advice(total) {
@@ -213,7 +240,7 @@
       <section class="block vttoday" id="tAdv"><h2>今天建議的操作</h2>${adv.map(x => `<div class="adv a-${x.lv}"><div class="at">${x.lv === 'red' ? '🔴' : x.lv === 'yellow' ? '🟡' : '🟢'} <b>${esc(x.t)}</b>${x.sell ? ` <button class="small" data-sell="${esc(x.code)}" data-sh="${x.sell}">賣出</button>` : ''}${x.buy0050 ? ' <button class="small" id="b0050">買 0050</button>' : ''}</div>${x.html ? `<p class="small">${x.html}</p>` : ''}<details><summary>為什麼？</summary><p>${esc(x.why)}</p></details></div>`).join('')}${holdTable(adv)}</section>
       <section class="block rpchart" id="tChart"><h2>個股走勢 <span class="muted small">只畫到 ${esc(dl(d))}，看不到未來</span></h2>
         <div class="rpsearch"><input id="kq" placeholder="輸入代號看走勢，例如 2330" autocomplete="off" value="${esc(OPEN || '')}"><button id="kgo" class="ghost small">看走勢</button>
-          <span class="knav"><select id="ksrc" class="sel"><option value="buy" ${NAVSRC === 'buy' ? 'selected' : ''}>今日買點</option><option value="pos" ${NAVSRC === 'pos' ? 'selected' : ''}>我的持股</option><option value="sell" ${NAVSRC === 'sell' ? 'selected' : ''}>今日賣點</option><option value="watch" ${NAVSRC === 'watch' ? 'selected' : ''}>練習自選股</option></select><button id="kprev" class="ghost small">◀ 上一檔</button><span id="kpos" class="muted small"></span><button id="knext" class="small">下一檔 ▶</button></span></div>
+          <span class="knav"><select id="ksrc" class="sel"><option value="buy" ${NAVSRC === 'buy' ? 'selected' : ''}>今日買點</option><option value="pos" ${NAVSRC === 'pos' ? 'selected' : ''}>我的持股</option><option value="sell" ${NAVSRC === 'sell' ? 'selected' : ''}>今日賣點</option><option value="pick" ${NAVSRC === 'pick' ? 'selected' : ''}>自己挑的族群</option><option value="watch" ${NAVSRC === 'watch' ? 'selected' : ''}>練習自選股</option></select><button id="kprev" class="ghost small">◀ 上一檔</button><span id="kpos" class="muted small"></span><button id="knext" class="small">下一檔 ▶</button></span></div>
         <p class="muted small khint">「上一檔／下一檔」可以選要在「今日買點」（照目前的篩選和排序）、「今日賣點」、「我的持股」（含放空）或「練習自選股」裡切換；從哪一區點進來就會自動切到那一區。電腦上也可以按鍵盤 ← →。</p>
         <div id="kinfo" class="kinfo muted small">${OPEN ? '讀取中…' : '點下面任何一檔的名稱或「走勢」，就會在這裡畫出它到今天為止的 K 線、三條線和買點標記。'}</div>
         <div class="mtitle muted small" id="ktitle"></div><canvas id="kcv" class="${OPEN ? '' : 'hidden'}"></canvas></section>
@@ -236,6 +263,7 @@
           <label>成交值至少 <select id="oVmin" class="sel">${[[0, '不限'], [100, '1 億'], [500, '5 億'], [1000, '10 億']].map(([v, t]) => `<option value="${v}" ${VMIN === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label></div>
         <div class="rpsearch"><input id="q" placeholder="想買別的股票？輸入代號，例如 2330" autocomplete="off"><button id="qgo" class="ghost small">查詢買進</button><button id="qshort" class="ghost small dangerlink">放空</button></div>
         <div id="blist"></div></section>
+      ${pickHtml()}
       ${sellHtml(d, M)}
       ${todayOrders.length ? `<section class="block"><h2>今天的交易</h2><ul class="rplog">${todayOrders.map(o => `<li>${SDL[o.side] || ''} ${esc(o.name)} ${fmt(o.sh, 0)} 股 @ ${fmt(o.px)}${o.pnl != null ? `，損益 <b class="${cls(o.pnl)}">${fmt(o.pnl, 0)}</b>` : ''}</li>`).join('')}</ul></section>` : ''}
       <section class="block"><details><summary>全部交易紀錄（${R.orders.length} 筆）</summary>${R.orders.length ? `<div class="scroll"><table class="tbl"><tr><th>日期</th><th>股票</th><th>買賣</th><th>股數</th><th>價格</th><th>損益</th></tr>${R.orders.slice().reverse().map(o => `<tr><td>${esc(dl(o.d))}</td><td>${esc(o.name)} ${esc(o.code)}</td><td>${SDT[o.side] || ''}</td><td>${fmt(o.sh, 0)}</td><td>${fmt(o.px)}</td><td class="${cls(o.pnl)}">${o.pnl != null ? fmt(o.pnl, 0) : ''}</td></tr>`).join('')}</table></div>` : '<p class="muted">還沒有交易。</p>'}</details>
@@ -251,6 +279,9 @@
     $('#oSec').onchange = e => { SECF = e.target.value; MORE = 30; renderList(per); };
     $('#oVmin').onchange = e => { VMIN = +e.target.value; LS.set('rp:vmin', VMIN); MORE = 30; renderList(per); };
     $('#ksrc').onchange = e => { NAVSRC = e.target.value; const L = navList(); if (L.length && !L.includes(OPEN)) showK(L[0], true); else navRefresh(); };
+    const ps = $('#pSec'); if (ps) ps.onchange = e => { PSEC = e.target.value; LS.set('rp:psec', PSEC); $('#plist').innerHTML = '<p class="muted small">讀取中…</p>'; loadPick(); };
+    const po = $('#pSort'); if (po) po.onchange = e => { PSORT = e.target.value; LS.set('rp:psort', PSORT); loadPick(); };
+    if (PSEC) loadPick();
     $('#kprev').onclick = () => step(-1); $('#knext').onclick = () => step(1);
     $('#kgo').onclick = () => { const c = $('#kq').value.trim().toUpperCase(); if (c) showK(c); }; $('#kq').onkeydown = e => { if (e.key === 'Enter') $('#kgo').click(); };
     if (OPEN) showK(OPEN, true);
@@ -299,7 +330,7 @@
   }
 
   function bindRows(root) {
-    root.querySelectorAll('[data-k]').forEach(b => b.onclick = e => { e.preventDefault(); NAVSRC = b.closest('#tPos') || b.closest('#tShort') ? 'pos' : b.closest('#tWatch') ? 'watch' : b.closest('#tSell') ? 'sell' : b.closest('#blist') ? 'buy' : NAVSRC; showK(b.dataset.k); });
+    root.querySelectorAll('[data-k]').forEach(b => b.onclick = e => { e.preventDefault(); NAVSRC = b.closest('#tPos') || b.closest('#tShort') ? 'pos' : b.closest('#tWatch') ? 'watch' : b.closest('#tSell') ? 'sell' : b.closest('#tPick') ? 'pick' : b.closest('#blist') ? 'buy' : NAVSRC; showK(b.dataset.k); });
     root.querySelectorAll('[data-buy]').forEach(b => b.onclick = () => buy(b.dataset.buy, +b.dataset.px, +b.dataset.chg, +b.dataset.lots, b.dataset.sig));
     root.querySelectorAll('[data-stp]').forEach(a => a.onclick = e => { e.preventDefault(); editStop(a.dataset.stp); });
     root.querySelectorAll('[data-watch]').forEach(b => b.onclick = e => { e.preventDefault(); toggleWatch(b.dataset.watch); });
@@ -309,7 +340,7 @@
 
   function step(dir) { const L = navList(); if (!L.length) return; let k = L.indexOf(OPEN); k = k < 0 ? (dir > 0 ? 0 : L.length - 1) : (k + dir + L.length) % L.length; showK(L[k], true); }
   function navRefresh() { const p = $('#kpos'); if (!p) return; const L = navList(); const k = L.indexOf(OPEN); p.textContent = L.length ? `${k >= 0 ? k + 1 : '–'} / ${L.length}` : '（沒有股票）'; const sel = $('#ksrc'); if (sel) sel.value = NAVSRC;
-    document.querySelectorAll('tr.kon').forEach(t => t.classList.remove('kon')); const box = NAVSRC === 'pos' ? '#tPos' : NAVSRC === 'watch' ? '#tWatch' : NAVSRC === 'sell' ? '#tSell' : '#blist'; const a = document.querySelector(`${box} [data-k="${CSS.escape(OPEN || '')}"]`); if (a) a.closest('tr').classList.add('kon'); }
+    document.querySelectorAll('tr.kon').forEach(t => t.classList.remove('kon')); const box = NAVSRC === 'pos' ? '#tPos' : NAVSRC === 'watch' ? '#tWatch' : NAVSRC === 'sell' ? '#tSell' : NAVSRC === 'pick' ? '#tPick' : '#blist'; const a = document.querySelector(`${box} [data-k="${CSS.escape(OPEN || '')}"]`); if (a) a.closest('tr').classList.add('kon'); }
   document.addEventListener('keydown', e => { if (!R || R.done || /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName) || document.querySelector('.vtmodal,.tuov')) return; if (e.key === 'ArrowRight') { e.preventDefault(); step(1); } else if (e.key === 'ArrowLeft') { e.preventDefault(); step(-1); } });
   // 個股走勢：只畫到今天（和「個股走勢」頁同一套圖：K 線、三條線、買點標記）
   let KC = null;

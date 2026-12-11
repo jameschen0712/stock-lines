@@ -121,7 +121,7 @@ async function intraday(env) {
       let P; try { P = await pulseFor(u, plan, { chips: false, peers: now.hm >= '09:20' }); } catch (e) { P = null; }
       for (const c of (P ? P.cards : [])) {
         if (c.error || !c.now) continue; const n = c.now;
-        for (const a of c.alerts) items.push([`lv-${c.code}-${a}`, `🛑 ${nm(c)} ${a}。現價 ${pxLine(c)}\n${esc(n.text)}\n→ ${esc(c.plan[0] || c.head)}`]);
+        for (const a of c.alerts) items.push(/^出現賣點/.test(a) ? [`sl-${c.code}-${a}`, `📉 ${nm(c)} ${esc(a)}。現價 ${pxLine(c)}\n回測：出現這種賣點後，20 天內大跌 15% 以上的機率明顯變高（不是一定會跌）。\n→ 建議先賣一半鎖住獲利，剩下的設防守價。`] : [`lv-${c.code}-${a}`, `🛑 ${nm(c)} ${a}。現價 ${pxLine(c)}\n${esc(n.text)}\n→ ${esc(c.plan[0] || c.head)}`]);
         if (now.hm >= '09:30' && n.rel <= -0.03 && Number.isFinite(n.vsSec) && n.vsSec <= -0.02) items.push([`weak-${c.code}`, `⚠️ ${nm(c)} 比大盤和同業都弱：${esc(n.text)}`]);
         if (now.hm >= '09:30' && n.volRatio >= 2 && c.chg <= -0.03) items.push([`vol-${c.code}`, `⚠️ ${nm(c)} 爆量下跌（預估全天 ${n.volRatio.toFixed(1)} 倍均量）：${esc(n.text)}`]);
       }

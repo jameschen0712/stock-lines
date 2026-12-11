@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0e1520">
+<title>股脈｜使用教學</title>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="today.css">
+<style>
+  .help{max-width:720px;margin:0 auto;padding:16px 16px 40px}
+  .help h1{font-size:24px;margin:10px 0 4px}
+  .step{display:flex;gap:14px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin:12px 0}
+  .num{flex:none;width:34px;height:34px;border-radius:50%;background:#14b8a6;color:#04201d;font-weight:700;display:flex;align-items:center;justify-content:center;font-size:17px}
+  .step h2{font-size:17px;margin:2px 0 6px}.step p{margin:4px 0;color:#cbd5e1}
+  .chip{display:inline-block;padding:1px 8px;border-radius:99px;font-size:12px;color:#0b121b;font-weight:600}
+  .note{color:var(--muted);font-size:13px;margin-top:18px}
+</style>
+</head>
+<body>
+<div id="app" class="today">
+  <header><span class="brand">股脈</span><nav class="nav"><a href="./">今日操作</a><a href="chart.html">個股走勢</a><a class="on" href="help.html">教學</a></nav></header>
+  <main class="help">
+    <h1>三分鐘學會</h1>
+    <p class="muted">每天打開「今日操作」，由上往下看就好。</p>
+
+    <div class="step"><div class="num">1</div><div>
+      <h2>看「今日盤勢」</h2>
+      <p>大盤和櫃買今天漲還是跌、在不在 60 日線上。下面那段文字就是今天的狀況整理。</p>
+    </div></div>
+
+    <div class="step"><div class="num">2</div><div>
+      <h2>看「持股健檢」</h2>
+      <p>每檔持股都有一個燈號：<span class="chip" style="background:#22c55e">健康</span> <span class="chip" style="background:#f59e0b">注意</span> <span class="chip" style="background:#ef4444">警示</span></p>
+      <p>有 🔔 的就是今天要賣：照卡片上寫的價格賣出。</p>
+    </div></div>
+
+    <div class="step"><div class="num">3</div><div>
+      <h2>看「今天開盤要買」</h2>
+      <p>有股票就照寫的張數，09:00 開盤買。沒有股票就是今天不用買。</p>
+      <p>買到後按卡片上的「我買了，登記」，再按「登記」。</p>
+    </div></div>
+
+    <div class="step"><div class="num">4</div><div>
+      <h2>買了自己的股票？</h2>
+      <p>拉到最下面「持股登記」：填代號、買進價、股數，規則選「自己買的」，按「登記」。</p>
+      <p>1 張 = 1000 股。零股就把張數填 0，股數填在「零股」。</p>
+    </div></div>
+
+    <div class="step"><div class="num">5</div><div>
+      <h2>賣掉了？</h2>
+      <p>在那檔持股按「已賣出」，填賣出價，按「確定」。</p>
+      <p>填錯了就按「刪除」（要按兩下），再重新登記。</p>
+    </div></div>
+
+    <div class="step"><div class="num">6</div><div>
+      <h2>設定資金（只要一次）</h2>
+      <p>按右上角「資金」，填你打算用來操作的總金額。每筆會用十分之一。</p>
+    </div></div>
+
+    <p class="note">盤中每 60 秒自動更新。每天收盤後（約 16:40）會算好明天要買的股票。這是照歷史回測做的提醒，不保證賺錢，也不是投資建議。</p>
+  </main>
+</div>
+</body>
+</html>

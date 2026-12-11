@@ -1,6 +1,6 @@
 // 抓資料 + 把脈：網站 /api/pulse 和 Telegram Worker 共用
 import * as Y from './yahoo.js';
-import { diagnose, portfolio, readIndex, headline } from './doctor.js';
+import { diagnose, portfolio, readIndex, headline, advise } from './doctor.js';
 
 export const taipeiNow = () => { const t = new Date(Date.now() + 8 * 3600e3).toISOString(); return { date: t.slice(0, 10), hm: t.slice(11, 16), dow: new Date(Date.now() + 8 * 3600e3).getUTCDay() }; };
 
@@ -49,5 +49,5 @@ export async function checkup(positions, extra = [], opts = {}) {
   }
   const okCards = cards.filter(c => !c.error);
   const marketOpen = !!(Q.t00 && Q.t00.date === now.date && Q.t00.traded);
-  return { at: new Date().toISOString(), now, marketOpen, market, quotes: { t00: Q.t00, o00: Q.o00 }, cards, portfolio: portfolio(okCards), headline: headline(okCards, market, opts.plan), errors };
+  return { at: new Date().toISOString(), now, marketOpen, market, quotes: { t00: Q.t00, o00: Q.o00 }, cards, portfolio: portfolio(okCards), headline: headline(okCards, market, opts.plan), advice: advise(okCards, market, opts.plan), errors };
 }

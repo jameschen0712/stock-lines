@@ -23,7 +23,7 @@ export async function onRequestGet({ request, env }) {
     ]);
     const plan = planRow[0] ? { ...planRow[0].data, d: planRow[0].d } : null;
     const r = await checkup(pos, extra, { stats, plan });
-    return json({ ...r, plan: plan ? { d: plan.d, buys: plan.buys, rules: plan.rules, market: plan.market } : null });
+    return json({ ...r, plan: plan ? { d: plan.d, buys: plan.buys, rules: plan.rules, market: plan.market, strong: plan.strong || [] } : null });
   } catch (e) {
     if (/401|JWT/.test(e.message)) return json({ error: '請先登入' }, 401);
     return json({ error: '把脈失敗：' + e.message }, 500);

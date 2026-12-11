@@ -189,6 +189,7 @@ async function daily(env, onlyUser) {
           H.need > 0 && H.reach120 != null ? `回本要漲 ${pct(H.need)}，歷史上 120 天內做到的機率約 ${Math.round(H.reach120 * 100)}%` : ''].filter(Boolean).join('\n'));
       }
     }
+    if (P.advice && P.advice.items.length && P.advice.items[0].kind !== 'ok') L.push('<b>導師建議</b>\n' + P.advice.items.map(x => `${x.level === 'red' ? '🔴' : '🟡'} ${esc(x.title)}\n→ ${esc(x.action)}`).join('\n'));
     // 回測規則持股的期限
     for (const p of u.pos) { const R = RULES[p.rule] || RULES.X; const tp = p.tp ?? R.tp; const maxD = p.max_days ?? R.maxDays; if (!tp || !maxD) continue;
       const k = heldDays(cal, p.buy_date, now.date, false); L.push(`⏱ ${esc(p.name)} ${p.code}（${R.name}）已持有 ${k} 天，停利單 ${fmt(roundUp(+p.buy_price * (1 + +tp)))}${k >= maxD - 1 ? '，明天收盤前要賣' : ''}`); }

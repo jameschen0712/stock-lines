@@ -275,3 +275,56 @@ export function headline(cards, market, plan) {
   const mk = m ? `加權${m.mood}（${pct(m.chg, 2)}）` : '';
   return { level: 'green', text: `今天持股沒有碰到關鍵價，不用動作${mk ? '。' + mk : ''}${buys ? `。另有 ${buys} 檔符合買進規則` : ''}` };
 }
+
+// ---------- 導師建議：持股調節、弱勢換強勢 ----------
+// 回測依據（research/winrate/data/mentor.txt，2015–2026 上市普通股、扣成本、之後 60 個交易日）：
+//   大盤在季線上：弱勢股平均 +1.5%（全部 +3.1%），深套股 -2.3%（上漲機率 39%）→ 換股有道理
+//   大盤在季線下：深套股平均 +12.8%（上漲機率 69%，集中在大跌後的反彈），強勢股 +5.2% 但一半以上下跌 → 不宜殺低換股
+//   弱勢股等反彈到 20 日線再賣：比馬上賣平均多 0.6%，60% 的情況比較好；45% 等不到（20 天後照賣）
+//   強勢股：平均報酬高、中位數為負，20 天內跌逾 20% 的機率約 9%（一般股票 3%）
+export const MENTOR_CAP = 0.3;
+const lotsTxt = sh => sh >= 1000 ? `約 ${Math.floor(sh / 1000)} 張${sh % 1000 >= 100 ? ` ${Math.round((sh % 1000) / 100) * 100} 股` : ''}` : `約 ${sh} 股（零股）`;
+export function advise(cards, market, plan, cap = MENTOR_CAP) {
+  const C = cards.filter(c => !c.error && c.hold);
+  const total = C.reduce((a, c) => a + c.hold.value, 0); if (!total) return { items: [], strong: [] };
+  const bull = market && market.t00 ? market.t00.above60 : null;
+  const held = new Set(C.map(c => c.code));
+  const strong = ((plan && plan.strong) || []).filter(s => !held.has(s.code)).slice(0, 5);
+  const strongTxt = strong.length ? strong.slice(0, 3).map(s => `${s.name}（${s.code}）`).join('、') : '強勢股觀察名單裡的股票';
+  const items = [];
+  for (const c of C) {
+    const H = c.hold, I = c.ind, w = H.value / total; const m20 = I.m20, belowM20 = c.price < m20;
+    const deep = I.hi250 && c.price < 0.6 * I.hi250;
+    const weak = c.light === 'red' || (I.state === 3 && c.price < I.m60 && I.ixRet20 > I.ret20);
+    const sellAt = belowM20 ? `反彈到 ${fmt(rnd(m20))}（20 日線）附近分批賣` : '已經在 20 日線之上，可以直接分批賣';
+    if (w > cap + 0.02) {
+      const sh = Math.floor((w - cap) * total / c.price);
+      items.push({ kind: 'trim', level: w > 0.5 ? 'red' : 'yellow', code: c.code, name: c.name,
+        title: `${c.name} 占 ${Math.round(w * 100)}%，建議降到 ${Math.round(cap * 100)}% 以下`,
+        action: `減碼 ${lotsTxt(sh)}（約 ${fmt(Math.round(sh * c.price))} 元）：${sellAt}；20 天內等不到就照賣。`,
+        why: `一檔占太多，它出事你的整體資產就跟著大傷。這一步不是預測它會跌，而是控制風險：單檔不超過 ${Math.round(cap * 100)}%，任何一檔腰斬，總資產最多少 ${Math.round(cap * 50)}%。`,
+        history: belowM20 ? '回測：弱勢股等反彈到 20 日線再賣，比馬上賣平均多賣到 0.6%，60% 的情況比較好；但約 45% 的時候 20 天內等不到反彈。' : '',
+        ifWrong: `如果之後它大漲，你少賺的只有超出 ${Math.round(cap * 100)}% 的那部分；如果大跌，損失會小很多。`,
+        sh, price: belowM20 ? rnd(m20) : c.price });
+    }
+    if (weak && w >= 0.03) {
+      if (bull === false) {
+        items.push({ kind: 'switch-wait', level: 'yellow', code: c.code, name: c.name,
+          title: `${c.name} 偏弱，但現在不建議殺低換股`,
+          action: `先續抱，守 ${fmt((c.levels.find(l => l.key === 'lo20') || {}).price)}（跌破才處理）。等兩件事其中一件發生再換：①大盤站回季線 ${fmt(Math.round(market.t00.m60))}；②這檔反彈到 ${fmt(rnd(m20))}（20 日線）。到時候換到 ${strongTxt}。`,
+          why: deep ? '大盤在季線下時，像這樣從高點跌超過 4 成的股票，歷史上常在大跌後出現強力反彈；這時殺低去追強勢股，常常剛好賣在低點。' : '大盤在季線下時，弱勢股和強勢股的差距不明顯，強勢股反而更容易急跌；換股時機不對，等於多付一次手續費和稅。',
+          history: deep ? '回測：大盤在季線下的深套股，之後 60 天平均 +12.8%、69% 上漲（主要來自 2018 年底、2020 年 3 月、2025 年 4 月幾次大跌後的反彈；2022 年連續幾個月是負的）。同期強勢股平均 +5.2%，但一半以上是跌的。' : '回測：大盤在季線下，弱勢股之後 60 天平均 +3.9%，強勢股 +5.2% 但中位數是 -2.3%。',
+          ifWrong: '如果繼續破底（跌破防守價），就不要再等反彈，照防守價處理。' });
+      } else {
+        items.push({ kind: 'switch', level: 'yellow', code: c.code, name: c.name,
+          title: `${c.name} 偏弱，建議換到強勢股`,
+          action: `${sellAt}，換到 ${strongTxt}。換進去的股票一樣設好防守價。`,
+          why: '大盤在季線上（多頭）時，弱勢股常常是「別人在漲它不漲」，資金卡在這裡等於浪費時間；換到趨勢向上的股票，比較跟得上大盤。',
+          history: `回測：大盤在季線上時，弱勢股之後 60 天平均 +1.5%（全部股票 +3.1%），深套股 -2.3%、只有 39% 上漲。強勢股平均 +8.1%，但中位數是 -1.6%，20 天內跌逾 20% 的機率約 9%——所以換進去後一定要設防守價。`,
+          ifWrong: '如果剛換掉它就反彈，不要追回來；換股是看整體機率，不是看單一次。' });
+      }
+    }
+  }
+  if (!items.length) items.push({ kind: 'ok', level: 'green', title: '持股配置目前沒問題', action: '照每檔卡片上的防守價和轉強線操作即可。', why: `沒有單檔超過 ${Math.round(cap * 100)}%，也沒有需要換掉的弱勢股。`, history: '', ifWrong: '' });
+  return { items, strong, bull, cap };
+}

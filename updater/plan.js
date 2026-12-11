@@ -2,7 +2,7 @@
 // 規則與參數來自 2015–2026 回測（研究程式 research/winrate/）。只用上市普通股（上櫃尚未回測）。
 //
 // 輸入：stocks [{code,name,market}]，rowsByCode {code: [{d,o,h,l,c,v,ref}] 依日期排序，未還原}，index [{d,c}]
-// 輸出：{ d, market, rules, buys:[...], watch:[...], r20cut }
+// 輸出：{ d, market, rules, buys:[...], watch:[...], strong:[...], r20cut }
 
 const RULES = {
   A: { name: '強勢股急殺', tp: 0.05, maxDays: 20,
@@ -92,6 +92,21 @@ function buildPlan(stocks, rowsByCode, index) {
       todayA: condA(u.mom0, u.r20, r20cut), todayB: condB(u, n - 1, market.below60), todayP: condP(u, n - 1) });
   }
   watch.sort((a, b) => b.val20 - a.val20);
-  return { d, generated: new Date().toISOString(), market, rules: RULES, r20cut: +r20cut.toFixed(4), panicN: PANIC_N, buys, watch };
+  // 強勢股觀察名單：半年漲幅最強、長線趨勢向上、在季線上、還沒過熱（動能 < 15%）
+  // 回測（2015–2026）：這類股票平均報酬高但中位數為負，20 天內跌逾 20% 的機率約 9%——只當「換股候選」觀察，不是買進訊號。
+  const strong = [];
+  for (const u of U) {
+    const C = u.C, n = u.n; if (n < 150) continue;
+    const m20 = sma(C, 20)[n - 1], m60 = sma(C, 60)[n - 1], m72 = sma(C, 72);
+    const X = k => C[k] - m72[k]; const trend = X(n - 1) - X(n - 73);
+    const r120 = C[n - 1] / C[n - 121] - 1;
+    // 期間內有超過漲跌停的日變動＝參考價重設（減資、分割…），漲幅不可信，略過
+    let jump = false; for (let k = n - 120; k < n; k++) if (Math.abs(C[k] / C[k - 1] - 1) > 0.105) { jump = true; break; } if (jump) continue;
+    if (!(trend > 0 && u.mom0 > 0 && u.mom0 < 0.15 && C[n - 1] > m60)) continue;
+    strong.push({ code: u.code, name: u.name, close: u.R[n - 1].raw.c, r120: +r120.toFixed(4), r20: +u.r20.toFixed(4), mom: +u.mom0.toFixed(4),
+      m20: +(m20 + (u.R[n - 1].raw.c - C[n - 1])).toFixed(2), val20: Math.round(u.val20) });
+  }
+  strong.sort((a, b) => b.r120 - a.r120); strong.splice(15);
+  return { d, generated: new Date().toISOString(), market, rules: RULES, r20cut: +r20cut.toFixed(4), panicN: PANIC_N, buys, watch, strong };
 }
 module.exports = { buildPlan, RULES, adjust };

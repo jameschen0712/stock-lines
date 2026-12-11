@@ -196,10 +196,27 @@
       <div class="wbar">${pf.weights.map((w, i) => `<span style="flex:${w.w};background:hsl(${190 + i * 47},55%,42%)" title="${esc(w.name)} ${p0(w.w)}">${w.w > 0.08 ? esc(w.name) + ' ' + p0(w.w) : ''}</span>`).join('')}</div>
       ${pf.notes.length ? `<ul class="notes">${pf.notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul>` : ''}</div>` : '<p class="muted">還沒有登記持股，在下方「持股登記」新增後就會開始把脈。</p>';
     const card = c => PulseUI.card(c);
-    el.innerHTML = top + port + `<div class="pcs">${cards.map(card).join('')}</div>` + (bad.length ? `<p class="muted small">無法把脈：${bad.map(c => esc((c.name || c.code) + '（' + c.error + '）')).join('、')}</p>` : '') +
+    el.innerHTML = top + port + mentorHtml(P) + `<div class="pcs">${cards.map(card).join('')}</div>` + (bad.length ? `<p class="muted small">無法把脈：${bad.map(c => esc((c.name || c.code) + '（' + c.error + '）')).join('、')}</p>` : '') +
       (P.errors && P.errors.length ? `<p class="muted small">部分資料暫時抓不到：${esc(P.errors.slice(0, 3).join('；'))}</p>` : '');
     const b = $('#pRefresh'); if (b) b.onclick = () => loadPulse(true);
   }
+
+  // ---------- 導師建議 ----------
+  function mentorHtml(P) {
+    const A = P.advice; if (!A || !A.items) return '';
+    const it = A.items.map(x => `<div class="adv a-${x.level}">
+      <div class="at">${x.level === 'red' ? '🔴' : x.level === 'yellow' ? '🟡' : '🟢'} ${esc(x.title)}</div>
+      <p class="aa"><b>怎麼做：</b>${esc(x.action)}</p>
+      <details><summary>為什麼？</summary>
+        <p><b>白話：</b>${esc(x.why)}</p>${x.history ? `<p><b>歷史上：</b>${esc(x.history)}</p>` : ''}${x.ifWrong ? `<p><b>如果判斷錯：</b>${esc(x.ifWrong)}</p>` : ''}
+      </details></div>`).join('');
+    const S = A.strong || [];
+    const st = S.length ? `<details class="strong"><summary>強勢股觀察名單（換股候選，${esc((P.plan && P.plan.d) || '')} 收盤）</summary>
+      <div class="scroll"><table class="tbl"><tr><th>股票</th><th>收盤</th><th>半年漲幅</th><th>近 20 天</th><th>20 日線</th></tr>${S.map(s => `<tr><td><a href="pulse.html#${esc(s.code)}">${esc(s.name)} ${esc(s.code)}</a></td><td>${fmt(s.close)}</td><td class="upc">${pct(s.r120, 0)}</td><td class="${cls(s.r20)}">${pct(s.r20)}</td><td>${fmt(s.m20)}</td></tr>`).join('')}</table></div>
+      <p class="muted small">條件：半年漲幅最強、長線趨勢向上、在季線上、還沒過熱。<b>這不是買進訊號</b>：回測中這類股票平均報酬高，但一半以上 20 天後是跌的，20 天內跌逾 20% 的機率約 9%。換進去要設防守價（20 日線或近 20 天低點），買點建議等拉回 20 日線附近。</p></details>` : '<p class="muted small">強勢股觀察名單：等收盤更新程式跑完後出現。</p>';
+    return `<div class="mentor"><h3>導師建議 <span class="muted small">大盤${A.bull === false ? '在季線下（空頭）' : A.bull ? '在季線上（多頭）' : ''}｜單檔上限 ${Math.round(A.cap * 100)}%</span></h3>${it}${st}</div>`;
+  }
+
   async function loadPulse(force) {
     if (!force && PULSE && Date.now() - PAT < 110e3) return;
     try { PULSE = await api.pulse(); PERR = ''; PAT = Date.now(); } catch (e) { PERR = '把脈失敗：' + (e.message || e); }

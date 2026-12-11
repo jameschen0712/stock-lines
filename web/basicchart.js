@@ -22,7 +22,7 @@
 
   function BasicChart(canvas, onPick) { G.Chart.call(this, canvas, onPick); this.opt = BasicChart.load(); }
   BasicChart.prototype = Object.create(G.Chart.prototype);
-  BasicChart.DEF = { ma: [5, 20, 60], bb: false, sub1: 'kd', sub2: 'inst' };
+  BasicChart.DEF = { ma: [5, 20, 60], bb: false, sub1: 'kd', sub2: 'inst', inst: 'all' };
   BasicChart.load = () => { try { return { ...BasicChart.DEF, ...JSON.parse(localStorage.getItem('basicOpt') || '{}') }; } catch (e) { return { ...BasicChart.DEF }; } };
   BasicChart.prototype.setOpt = function (o) { Object.assign(this.opt, o); try { localStorage.setItem('basicOpt', JSON.stringify(this.opt)); } catch (e) {} this.draw(); this._emit(); };
   BasicChart.prototype.set = function (data) { data.X = indicators(data.rows); G.Chart.prototype.set.call(this, data); };
@@ -79,11 +79,14 @@
         const rng = v => { let l = Infinity, h = -Infinity; for (let k = a; k < b; k++) if (Number.isFinite(v[k])) { l = Math.min(l, v[k]); h = Math.max(h, v[k]); } return h > l ? [l, h] : [l - 1, h + 1]; };
         const [la, ha] = rng(mb), [lb, hb] = rng(sbv); line(mb, C.mb, v => s1 - 3 - (v - la) / (ha - la) * (s1 - s0 - 6)); line(sbv, C.sb, v => s1 - 3 - (v - lb) / (hb - lb) * (s1 - s0 - 6));
         lab(s0 + 12, '融資融券'); lab(s0 + 26, `資 ${ci && ci[3] != null ? fmt(ci[3], 0) : '—'}`, C.mb); lab(s0 + 40, `券 ${ci && ci[4] != null ? fmt(ci[4], 0) : '—'}`, C.sb);
-      } else { const tot = chips.map(c => c ? (c[0] || 0) + (c[1] || 0) + (c[2] || 0) : NaN); let m = 0; for (let k = a; k < b; k++) if (Number.isFinite(tot[k])) m = Math.max(m, Math.abs(tot[k]), Math.abs(chips[k][0] || 0)); m = m || 1;
+      } else { // 三大法人：長條＝買賣超（張），灰線＝股價
+        const K = O.inst || 'all', NM = { all: '三大法人', fi: '外資', it: '投信', dl: '自營商' }, idxK = { fi: 0, it: 1, dl: 2 }[K];
+        const val = chips.map(c => !c ? NaN : K === 'all' ? (c[0] || 0) + (c[1] || 0) + (c[2] || 0) : (c[idxK] ?? NaN));
+        let m = 0; for (let k = a; k < b; k++) if (Number.isFinite(val[k])) m = Math.max(m, Math.abs(val[k])); m = m || 1;
         const mid = (s0 + s1) / 2, Yz = v => mid - v / m * ((s1 - s0) / 2 - 3); g.strokeStyle = C.grid; g.beginPath(); g.moveTo(lay.x0, mid); g.lineTo(lay.x1, mid); g.stroke();
-        for (let k = a; k < b; k++) { const v = tot[k]; if (!Number.isFinite(v)) continue; g.fillStyle = v >= 0 ? C.up : C.dn; const y = Yz(v); g.fillRect(Xp(k) - Math.max(1, bw * 0.6) / 2, Math.min(y, mid), Math.max(1, bw * 0.6), Math.max(1, Math.abs(y - mid))); }
-        line(chips.map(c => c ? c[0] : NaN), C.fi, Yz, 1); lab(s0 + 12, '法人(張)');
-        lab(s0 + 26, `合計 ${ci ? fmt(tot[i], 0) : '—'}`, Number.isFinite(tot[i]) && tot[i] < 0 ? C.dn : C.up); lab(s0 + 40, `外 ${ci ? fmt(ci[0], 0) : '—'}`, C.fi); lab(s0 + 54, `投 ${ci ? fmt(ci[1], 0) : '—'}`, C.it); lab(s0 + 68, `自 ${ci ? fmt(ci[2], 0) : '—'}`, C.dl); } }
+        for (let k = a; k < b; k++) { const v = val[k]; if (!Number.isFinite(v)) continue; g.fillStyle = v >= 0 ? C.up : C.dn; const y = Yz(v); g.fillRect(Xp(k) - Math.max(1, bw * 0.6) / 2, Math.min(y, mid), Math.max(1, bw * 0.6), Math.max(1, Math.abs(y - mid))); }
+        { let lo2 = Infinity, hi2 = -Infinity; for (let k = a; k < b; k++) { lo2 = Math.min(lo2, rows[k].c); hi2 = Math.max(hi2, rows[k].c); } if (hi2 <= lo2) hi2 = lo2 + 1; line(rows.map(r => r.c), 'rgba(226,232,240,.75)', v => s1 - 4 - (v - lo2) / (hi2 - lo2) * (s1 - s0 - 8), 1.2); }
+        lab(s0 + 12, NM[K] + '(張)'); lab(s0 + 26, Number.isFinite(val[i]) ? fmt(val[i], 0) : '—', Number.isFinite(val[i]) && val[i] < 0 ? C.dn : C.up); lab(s0 + 40, '灰線＝股價', C.axis); } }
     // 時間軸
     { g.fillStyle = C.axis; g.textAlign = 'center'; let lastM = null; if (!this.data.blind) for (let i = a; i < b; i++) { const m = rows[i].d.slice(0, 7); if (m !== lastM) { if (lastM) { const x = Xp(i) - bw / 2; g.fillText(+m.slice(5) === 1 ? m.slice(0, 4) : String(+m.slice(5)) + '月', x, lay.axisY + 15); g.strokeStyle = C.grid; g.beginPath(); g.moveTo(Math.round(x) + .5, lay.P.main[0]); g.lineTo(Math.round(x) + .5, lay.axisY); g.stroke(); } lastM = m; } } }
     if (Number.isFinite(ghost) && ghost >= a && ghost < b) { const x = Xp(ghost) - bw / 2; g.strokeStyle = '#94a3b8'; g.setLineDash([4, 4]); g.beginPath(); g.moveTo(x, lay.P.main[0]); g.lineTo(x, lay.axisY); g.stroke(); g.setLineDash([]); }
@@ -96,15 +99,25 @@
     const O = chart.opt; const box = document.createElement('div'); box.className = 'bctool';
     const draw = () => { box.innerHTML = `<span class="bcg">${MAS.map(m => `<button class="ghost small ${O.ma.includes(m) ? 'on' : ''}" data-ma="${m}" style="${O.ma.includes(m) ? `border-color:${C.ma[m]};color:${C.ma[m]}` : ''}">${m}日</button>`).join('')}<button class="ghost small ${O.bb ? 'on' : ''}" data-bb="1">布林</button></span>
       <span class="bcg">${[['kd', 'KD'], ['macd', 'MACD'], ['rsi', 'RSI']].map(([k, t]) => `<button class="ghost small ${O.sub1 === k ? 'on' : ''}" data-s1="${k}">${t}</button>`).join('')}</span>
-      ${hasChips ? `<span class="bcg">${[['inst', '三大法人'], ['margin', '融資融券']].map(([k, t]) => `<button class="ghost small ${O.sub2 === k ? 'on' : ''}" data-s2="${k}">${t}</button>`).join('')}</span>` : ''}`; };
+      ${hasChips ? `<span class="bcg">${[['inst', '法人'], ['margin', '融資融券']].map(([k, t]) => `<button class="ghost small ${O.sub2 === k ? 'on' : ''}" data-s2="${k}">${t}</button>`).join('')}</span>${O.sub2 === 'inst' ? `<span class="bcg">${[['all', '三大法人'], ['fi', '外資'], ['it', '投信'], ['dl', '自營商']].map(([k, t]) => `<button class="ghost small ${(O.inst || 'all') === k ? 'on' : ''}" data-inst="${k}">${t}</button>`).join('')}</span>` : ''}` : ''}`; };
     draw(); box.onclick = e => { const t = e.target.closest('button'); if (!t) return;
       if (t.dataset.ma) { const m = +t.dataset.ma; const ma = O.ma.includes(m) ? O.ma.filter(x => x !== m) : [...O.ma, m].sort((x, y) => x - y); chart.setOpt({ ma }); }
-      if (t.dataset.bb) chart.setOpt({ bb: !O.bb }); if (t.dataset.s1) chart.setOpt({ sub1: t.dataset.s1 }); if (t.dataset.s2) chart.setOpt({ sub2: t.dataset.s2 }); draw(); };
+      if (t.dataset.bb) chart.setOpt({ bb: !O.bb }); if (t.dataset.s1) chart.setOpt({ sub1: t.dataset.s1 }); if (t.dataset.s2) chart.setOpt({ sub2: t.dataset.s2 }); if (t.dataset.inst) chart.setOpt({ inst: t.dataset.inst }); draw(); if (chart.onOpt) chart.onOpt(); };
     return box;
   };
   // 點選某天時顯示的文字
   BasicChart.info = function (data, i) { const r = data.rows[i], p = data.rows[i - 1], c = data.chips && data.chips[i]; const chg = p ? r.rc / p.rc - 1 : NaN;
     return `開 ${fmt(r.ro)} 高 ${fmt(r.rh)} 低 ${fmt(r.rl)} 收 ${fmt(r.rc)}${Number.isFinite(chg) ? `（${chg >= 0 ? '+' : ''}${(chg * 100).toFixed(2)}%）` : ''}　量 ${fmt(r.v / 1000, 0)} 張${c && c[0] != null ? `　法人 外 ${fmt(c[0], 0)}／投 ${fmt(c[1], 0)}／自 ${fmt(c[2], 0)}` : ''}${c && c[3] != null ? `　資 ${fmt(c[3], 0)}／券 ${fmt(c[4], 0)}` : ''}`; };
+  // 籌碼表（最近 n 天，新的在上）：法人買賣超或資券餘額，和看盤軟體一樣
+  BasicChart.chipTable = function (data, n = 20, which = 'inst', dateLbl = d => d.slice(5).replace('-', '/')) {
+    const { rows, chips } = data; if (!chips) return ''; const cl = v => v > 0 ? 'upc' : v < 0 ? 'dnc' : ''; const f0 = v => v == null || !Number.isFinite(v) ? '—' : fmt(v, 0);
+    const out = []; for (let i = rows.length - 1; i >= 0 && out.length < n; i--) { const c = chips[i]; if (!c) continue; const p = chips[i - 1];
+      if (which === 'margin') { const dm = p && c[3] != null && p[3] != null ? c[3] - p[3] : null, ds = p && c[4] != null && p[4] != null ? c[4] - p[4] : null;
+        out.push(`<tr><td>${dateLbl(rows[i].d)}</td><td>${f0(c[3])}</td><td class="${cl(dm)}">${dm == null ? '—' : (dm > 0 ? '+' : '') + f0(dm)}</td><td>${f0(c[4])}</td><td class="${cl(ds)}">${ds == null ? '—' : (ds > 0 ? '+' : '') + f0(ds)}</td></tr>`); }
+      else { const t = (c[0] || 0) + (c[1] || 0) + (c[2] || 0); out.push(`<tr><td>${dateLbl(rows[i].d)}</td><td class="${cl(c[0])}">${f0(c[0])}</td><td class="${cl(c[1])}">${f0(c[1])}</td><td class="${cl(c[2])}">${f0(c[2])}</td><td class="${cl(t)}"><b>${f0(t)}</b></td></tr>`); } }
+    if (!out.length) return '<p class="muted small">這段期間還沒有籌碼資料。</p>';
+    return `<div class="scroll"><table class="tbl ctbl">${which === 'margin' ? '<tr><th>日期</th><th>融資餘額</th><th>增減</th><th>融券餘額</th><th>增減</th></tr>' : '<tr><th>日期</th><th>外資</th><th>投信</th><th>自營商</th><th>三大法人</th></tr>'}${out.join('')}</table></div><p class="muted small">單位：張。${which === 'margin' ? '融資增加代表散戶借錢買進變多，融券增加代表放空變多。' : '紅色是買超、綠色是賣超。'}</p>`;
+  };
   BasicChart.indicators = indicators;
   G.BasicChart = BasicChart;
 })(window);

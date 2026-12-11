@@ -429,6 +429,11 @@
       KC = new BasicChart(canvas, i => { title.textContent = `${R.blind ? blindLbl(rows[i].d) : rows[i].d}　${BasicChart.info(data, i)}`; });
       const tb = $('#ktool'); if (tb) { tb.innerHTML = ''; tb.appendChild(BasicChart.toolbar(KC, !!J.chips)); }
       KC.set(data);
+      // 圖下面的籌碼表（最近 20 個交易日，新的在上）
+      const fc = $('#kfc'); const drawTbl = () => { if (!J.chips || OPEN !== code || !fc) return; const w = KC.opt.sub2 === 'margin' ? 'margin' : 'inst';
+        fc.innerHTML = `<div class="fchead"><b>${w === 'margin' ? '融資融券' : '三大法人買賣超'}</b><span class="fcn">${[['inst', '三大法人'], ['margin', '融資融券']].map(([k, t]) => `<button class="ghost small ${w === k ? 'on' : ''}" data-ct="${k}">${t}</button>`).join('')}</span></div>${BasicChart.chipTable(data, 20, w, x => R.blind ? blindLbl(x) : x.slice(5).replace('-', '/'))}`;
+        fc.querySelectorAll('[data-ct]').forEach(b => b.onclick = () => { KC.setOpt({ sub2: b.dataset.ct }); const tb2 = $('#ktool'); if (tb2) { tb2.innerHTML = ''; tb2.appendChild(BasicChart.toolbar(KC, true)); } drawTbl(); }); };
+      KC.onOpt = drawTbl; drawTbl();
       const last = raw.at(-1), prev = raw.at(-2), v0 = last.c * last.v / 1e6, v20 = raw.slice(-20).reduce((a, r) => a + r.c * r.v, 0) / 20 / 1e6; const chg = prev ? last.c / prev.c - 1 : NaN;
       const ma = n => raw.length >= n ? raw.slice(-n).reduce((a, r) => a + r.c, 0) / n : NaN; const p = R.pos[code]; const ci = J.chips && J.chips.at(-1);
       const sum = k => J.chips ? J.chips.slice(-5).reduce((a, c) => a + (c && c[k] != null ? c[k] : 0), 0) : null;

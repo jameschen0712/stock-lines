@@ -41,6 +41,8 @@
     recentPlans: () => fetch('demo/plan.json').then(r => r.json()).then(p => [{ d: p.d, buys: p.buys }]),
     capital: async () => LS.get('demo_capital', 1000000),
     setCapital: async v => LS.set('demo_capital', v),
+    tgStatus: async () => LS.get('demo_tg', { linked: false }),
+    tgCode: async code => LS.set('demo_tg', { linked: false, code }),
   } : {
     plan: async () => { const { data, error } = await sb.from('daily_plan').select('d,data').order('d', { ascending: false }).limit(1); if (error) throw error; return data[0] ? data[0].data : null; },
     dates: async () => { const { data, error } = await sb.from('index_daily').select('d').order('d', { ascending: false }).limit(80); if (error) throw error; return data.map(r => r.d).reverse(); },
@@ -53,6 +55,8 @@
     history: async code => { const { data, error } = await sb.from('prices').select('d,o,h,l,c,v,ref').eq('code', code).order('d', { ascending: false }).limit(260); if (error) throw error; return data.reverse(); },
     recentPlans: async () => { const { data, error } = await sb.from('daily_plan').select('d,buys:data->buys').order('d', { ascending: false }).limit(15); if (error) throw error; return data; },
     capital: async () => { const { data } = await sb.from('settings').select('capital').limit(1); return data && data[0] ? +data[0].capital : 1000000; },
+    tgStatus: async () => { const { data } = await sb.from('settings').select('tg_chat_id,tg_link_code,notify').limit(1); const r = data && data[0]; return { linked: !!(r && r.tg_chat_id), code: r && r.tg_link_code, notify: r ? r.notify : true }; },
+    tgCode: async code => { const { data: u } = await sb.auth.getUser(); const { error } = await sb.from('settings').upsert({ user_id: u.user.id, tg_link_code: code }); if (error) throw error; },
     setCapital: async v => { const { data: u } = await sb.auth.getUser(); const { error } = await sb.from('settings').upsert({ user_id: u.user.id, capital: v }); if (error) throw error; },
   };
   function demoPositions() {
@@ -246,6 +250,21 @@
       <div class="assess">${lines.map(l => `<p>${l}</p>`).join('') || '<p class="muted">等待行情…</p>'}<p class="muted small">盤勢評估是依目前漲跌、均線位置與恐慌計數整理的描述，只有「恐慌反轉日」和「超跌跳空」兩條有回測根據。</p></div>`;
   }
 
+
+  // ---------- Telegram 綁定 ----------
+  async function renderTg() {
+    const el = $('#tg'); if (!el) return; const bot = A.telegramBot;
+    if (!bot) { el.innerHTML = '<p class="muted">提醒機器人還在設定中。</p>'; return; }
+    let st; try { st = await api.tgStatus(); } catch (e) { el.innerHTML = `<p class="err">讀取失敗：${esc(e.message || e)}</p>`; return; }
+    if (st.linked) { el.innerHTML = `<p>✅ 已綁定 Telegram。盤中有狀況會即時通知，每天 17:40 傳盤後報告。${st.notify === false ? '（目前暫停中，在 Telegram 傳 /go 恢復）' : ''}</p><p class="muted small">在 Telegram 傳 /report 可以馬上收到報告，/stop 暫停通知。</p>`; return; }
+    el.innerHTML = `<p>綁定後，停損、停利、到期、恐慌日、大盤急跌等提醒會直接傳到你的 Telegram。</p><button id="tgGo">綁定 Telegram</button><div id="tgStep"></div>`;
+    $('#tgGo').onclick = async () => {
+      const code = Array.from(crypto.getRandomValues(new Uint8Array(6)), b => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[b % 32]).join('');
+      try { await api.tgCode(code); } catch (e) { $('#tgStep').innerHTML = `<p class="err">失敗：${esc(e.message || e)}</p>`; return; }
+      $('#tgStep').innerHTML = `<ol class="small"><li>點這裡打開機器人：<a href="https://t.me/${esc(bot)}?start=${code}" target="_blank" rel="noopener">@${esc(bot)}</a></li><li>在 Telegram 按「開始」（Start）。沒有按鈕的話，傳送 <b>/start ${code}</b></li><li>收到「綁定成功」後，回來重新整理這頁。</li></ol>`;
+    };
+  }
+
   function buyList() {
     const seen = {}; const out = [];
     for (const b of [...PLAN.buys].sort((a, b) => PRIORITY[a.rule] - PRIORITY[b.rule] || b.val20 - a.val20)) {
@@ -362,7 +381,7 @@
       PLAN = plan; DATES = dates; CAP = cap; stocks.forEach(s => NAMES[s.code] = s.name);
       if (PLAN) [...PLAN.buys, ...PLAN.watch].forEach(s => NAMES[s.code] = NAMES[s.code] || s.name);
       RECENT = await api.recentPlans().catch(() => []);
-      await reloadPos(); await load(); loadHistories();
+      await reloadPos(); await load(); loadHistories(); renderTg();
       // 盤中每 60 秒更新一次
       timer = setInterval(() => { const ph = phase(taipeiNow()); if (ph.k === 'open' && !document.hidden) load(); }, 60000);
       document.addEventListener('visibilitychange', () => { if (!document.hidden && phase(taipeiNow()).k === 'open') load(); });

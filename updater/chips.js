@@ -29,6 +29,8 @@ function parseInst(j) {
     // 櫃買舊版沒有欄位名：固定欄位（代號、名稱、外資買、賣、超、外資自營買賣超…、投信…、自營商…、三大法人合計）
     if (c < 0 && t.data[0] && t.data[0].length >= 20) { for (const r of t.data) { const code = String(r[0]).trim(); if (/^\d{4}$/.test(code)) out[code] = { fi: lots(r[10] ?? r[4]), it: lots(r[13]), dl: lots(r[22] ?? r[16]) }; } continue; }
     if (c < 0) continue;
+    // 櫃買：欄位名稱重複（沒有分組標題），用固定位置：外資合計超 10、投信超 13、自營商合計超 22
+    if (fidx(F, '三大法人買賣超股數合計') === 23 && F.length === 24) { for (const r of t.data) { const code = String(r[c]).trim(); if (/^\d{4}$/.test(code)) out[code] = { fi: lots(r[10]), it: lots(r[13]), dl: lots(r[22]) }; } continue; }
     const fA = fidx(F, '外陸資買賣超股數(不含外資自營商)', '外資及陸資(不含外資自營商)-買賣超股數'), fB = fidx(F, '外資自營商買賣超股數', '外資自營商-買賣超股數'), fT = fidx(F, '外資及陸資-買賣超股數');
     const iT = fidx(F, '投信買賣超股數', '投信-買賣超股數'), iD = fidx(F, '自營商買賣超股數', '自營商-買賣超股數');
     for (const r of t.data) { const code = String(r[c]).trim(); if (!/^\d{4}$/.test(code)) continue;
@@ -44,7 +46,7 @@ function parseMargin(j) {
     if (c < 0 && !(t.data[0] && t.data[0].length >= 13)) continue; if (c < 0) c = 0;
     // 欄位順序：代號、名稱、融資（買進、賣出、現金償還、前日餘額、今日餘額…）、融券（買進/賣出、賣出/買進、現券償還、前日餘額、今日餘額…）
     const today = F.map((f, i) => f.replace(/\s/g, '') === '今日餘額' || f.replace(/\s/g, '').endsWith('今日餘額') ? i : -1).filter(i => i >= 0);
-    const fM = today[0] ?? 6, fS = today[1] ?? 12;
+    const fM = today[0] ?? (F.indexOf('資餘額') >= 0 ? F.indexOf('資餘額') : 6), fS = today[1] ?? (F.indexOf('券餘額') >= 0 ? F.indexOf('券餘額') : 12);
     for (const r of t.data) { const code = String(r[c]).trim(); if (!/^\d{4}$/.test(code)) continue; out[code] = { mb: Math.round(num(r[fM])), sb: Math.round(num(r[fS])) }; }
   }
   return out;

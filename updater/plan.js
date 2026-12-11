@@ -117,6 +117,37 @@ function buildPlan(stocks, rowsByCode, index) {
       why: (p ? `恐慌反轉日（${market.panicCount} 檔同時超跌後拉長紅），成交值前 10 大。` : '') + (a ? `比 26 日均線低 ${pct(-u.mom0)}，但近 20 天漲跌 ${pct(u.r20)} 仍在上市股前 20%（強勢股急殺）。` : '') });
   }
   swing.sort((a, b) => b.rules.length - a.rules.length || b.val20 - a.val20);
-  return { d, generated: new Date().toISOString(), market, rules: RULES, r20cut: +r20cut.toFixed(4), panicN: PANIC_N, buys, watch, strong, swing };
+
+  // 全部買點（給「今日買點」頁篩選）：回測有效的（波段、短線）＋常見但回測和隨便買差不多的（列出來但標明）
+  const ema = (a, n) => { const k = 2 / (n + 1); const o = []; let e = a[0]; for (let i = 0; i < a.length; i++) { e = i ? a[i] * k + e * (1 - k) : a[i]; o.push(e); } return o; };
+  const swingSet = new Map(swing.map(x => [x.code, x.rules])); const buySet = new Map(); for (const b of buys) buySet.set(b.code, (buySet.get(b.code) || '') + b.rule);
+  const signals = [];
+  for (const u of U) {
+    const R = u.R, C = u.C, n = u.n; if (n < 150) continue;
+    const V = R.map(r => r.raw.v), m20 = sma(C, 20), m26 = sma(C, 26), m60 = sma(C, 60), m72 = sma(C, 72);
+    const X = C.map((c, i) => c - m72[i]), trend = k => X[k] - X[k - 72];
+    const P3 = R.map(r => (r.h + r.l + r.c) / 3);
+    const G = ema(P3.map((x, i) => i ? Math.max(x - P3[i - 1], 0) * V[i] : 0), 8), Qd = ema(P3.map((x, i) => i ? Math.max(P3[i - 1] - x, 0) * V[i] : 0), 8);
+    const flow = k => { const r = G[k] / (G[k] + Qd[k]) - 0.5; return Number.isFinite(r) ? r : 0; };
+    const mom = k => C[k] / m26[k] - 1;
+    const bull = k => mom(k) > 0 || (trend(k) > 0 && flow(k) > 0);
+    const all3 = k => trend(k) > 0 && flow(k) > 0 && mom(k) > 0;
+    const k = n - 1, v20 = V.slice(n - 21, n - 1).reduce((a, b) => a + b, 0) / 20;
+    let hh55 = -Infinity; for (let j = n - 56; j < n - 1; j++) hh55 = Math.max(hh55, C[j]);
+    let touched = false; for (let j = n - 6; j < n - 1; j++) if (R[j].l <= m20[j] * 1.01) touched = true;
+    const types = [];
+    if (swingSet.has(u.code)) types.push('swing');
+    if (buySet.has(u.code)) types.push('short');
+    if (all3(k) && !all3(k - 1)) types.push('three');
+    if (bull(k) && !bull(k - 1)) types.push('flip');
+    if (trend(k) > 0 && C[k] > hh55 && V[k] > 2 * v20 && mom(k) < 0.2) types.push('breakout');
+    if (trend(k) > 0 && C[k] > m60[k] && bull(k) && !bull(k - 1) && touched) types.push('pullback');
+    if (!types.length) continue;
+    const last = R[n - 1], prev = R[n - 2];
+    signals.push({ code: u.code, name: u.name, close: last.raw.c, chg: +(last.raw.c / prev.raw.c - 1).toFixed(4), val20: Math.round(u.val20), mom: +mom(k).toFixed(4), r20: +u.r20.toFixed(4),
+      above60: C[k] > m60[k], trendUp: trend(k) > 0, types, rules: (swingSet.get(u.code) || '') + (buySet.get(u.code) || '') });
+  }
+  signals.sort((a, b) => b.val20 - a.val20);
+  return { d, generated: new Date().toISOString(), market, rules: RULES, r20cut: +r20cut.toFixed(4), panicN: PANIC_N, buys, watch, strong, swing, signals };
 }
 module.exports = { buildPlan, RULES, adjust };

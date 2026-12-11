@@ -103,3 +103,11 @@ footer{padding:14px}
 .wtools{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:4px 0}.wtools button.on{color:var(--text);border-color:var(--accent)}
 .buyc.plain{border-left-color:var(--line)}
 .wnote input{width:100%;padding:6px 10px;font-size:14px;background:#0b121b}
+.filters{display:flex;flex-direction:column;gap:8px;margin:8px 0 4px}.fl{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center}
+.tchip{display:inline-flex;align-items:center;gap:5px;padding:5px 10px;border-radius:99px;border:1px solid var(--line);color:var(--muted);cursor:pointer;font-size:13.5px;user-select:none}
+.tchip input{display:none}.tchip b{font-weight:600;color:var(--text)}.tchip i{font-style:normal;font-size:11px;color:#86efac}
+.tchip.on{border-color:var(--c);color:var(--text);background:color-mix(in srgb,var(--c) 18%,transparent)}
+.chk{display:inline-flex;align-items:center;gap:5px;font-size:13.5px;color:var(--muted)}.chk input{width:16px;height:16px}
+.sel{background:#0b121b;border:1px solid var(--line);color:var(--text);border-radius:8px;padding:6px 8px;font-size:13.5px}
+.fq{padding:6px 10px;font-size:14px;width:160px}
+.buyc.short{border-left-color:#fb923c}

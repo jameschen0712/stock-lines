@@ -33,44 +33,88 @@
     if (panic.length >= PLAN.panicN) panic.sort((a, b) => b.val20 - a.val20).slice(0, 10).forEach(x => hits.push({ ...x, why: `全市場已有 ${panic.length} 檔超跌後拉長紅（恐慌反轉日）。` + x.why }));
     return { hits, panicCount: panic.length };
   }
-  const merge = list => { const m = {}; for (const h of list) { const k = h.code; if (!m[k]) m[k] = { ...h, rules: '' , whys: [] }; m[k].rules += h.rule || h.rules || ''; m[k].whys.push(h.why); } return Object.values(m); };
+  const _merge = list => { const m = {}; for (const h of list) { const k = h.code; if (!m[k]) m[k] = { ...h, rules: '' , whys: [] }; m[k].rules += h.rule || h.rules || ''; m[k].whys.push(h.why); } return Object.values(m); };
 
-  function card(x, kind, extra) {
-    const chg = x.prev ? x.price / x.prev - 1 : NaN;
-    const tags = [...new Set(String(x.rules))].map(r => `<span class="tag r${r}">${RN[r]}</span>`).join('');
-    return `<article class="buyc ${kind}" data-code="${esc(x.code)}">
-      <div class="row1 tap"><span class="nm">${esc(x.name)} <span class="cd">${esc(x.code)}</span></span>${kind === 'swing' ? '<span class="tag" style="background:#ff1f1f;color:#fff">波段</span>' : ''}${tags}
+  function card(x) {
+    const chg = x.prev ? x.price / x.prev - 1 : NaN; const sw = x.types.has('swing'), sh = x.types.has('short');
+    const tags = [...x.types].map(k => `<span class="tag" style="background:${TYPES[k].color};color:#fff" title="${esc(TYPES[k].stat)}">${TYPES[k].name}</span>`).join('');
+    const extra = sw ? `<p class="act small">波段買法：13:00～13:25 尾盤買，<b>抱 40 個交易日</b>收盤賣，中間不用盯盤。</p>` : sh ? `<p class="act small">短線買法：開盤買，漲 ${x.shortRule === 'B' ? 3 : 5}% 停利，最多抱 20 個交易日。</p>` : `<p class="muted small">這類買點回測和隨便買差不多，只當觀察參考。</p>`;
+    return `<article class="buyc ${sw ? 'swing' : sh ? 'short' : 'plain'}" data-code="${esc(x.code)}">
+      <div class="row1 tap"><span class="nm">${esc(x.name)} <span class="cd">${esc(x.code)}</span></span>${tags}<span class="tag" style="background:#1e2b3b;color:#cbd5e1">${esc(x.when)}</span>
         <span class="px ${cls(chg)}">${fmt(x.price)}</span><span class="${cls(chg)}">${pct(chg, 2)}</span><span class="chev">▾</span></div>
-      <p class="why">${x.whys.map(esc).join('')}</p>
-      ${extra || ''}
+      ${x.whys.length ? `<p class="why">${x.whys.map(esc).join('')}</p>` : ''}
+      ${extra}
       <div class="mini hidden"><div class="mtitle muted small">讀取中…</div><canvas></canvas>
         <div class="btns"><a class="btnlink" href="chart.html#${esc(x.code)}">完整走勢</a><a class="btnlink ghostlink" href="pulse.html#${esc(x.code)}">把脈</a></div></div>
     </article>`;
   }
 
-  function render() {
+  // 買點類型：前兩種回測有效；其他是常見買點，回測和隨便買差不多，列出來但標明
+  const TYPES = {
+    swing: { name: '波段買點', color: '#ff1f1f', good: true, stat: '13:00 尾盤買、抱 40 個交易日：回測 581 次、85% 賺錢、平均 +23%' },
+    short: { name: '短線買點', color: '#fb923c', good: true, stat: '隔天開盤買、漲 3～5% 賣：回測勝率 95～97%，每筆平均 +2～4%' },
+    three: { name: '三線翻多', color: '#64748b', good: false, stat: '回測 20 天平均 +0.4%、46% 賺錢，和隨便買（+0.45%、46%）差不多' },
+    flip: { name: '短線翻多', color: '#64748b', good: false, stat: '回測 20 天平均 +0.3%、46% 賺錢，和隨便買差不多' },
+    breakout: { name: '帶量突破', color: '#64748b', good: false, stat: '回測 40 天平均 +2.7%、46% 賺錢，和隨便買差不多' },
+    pullback: { name: '多頭拉回轉強', color: '#64748b', good: false, stat: '回測 40 天平均 +3.7%、48% 賺錢，和隨便買差不多' },
+  };
+  const LS = { get: (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (e) { return d; } }, set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
+  let F = LS.get('buyFilter', { types: Object.keys(TYPES), a60: false, trend: false, val: false, price: '', sort: 'rank', q: '' });
+
+  function items() {
     const t = now(); const open = t.dow > 0 && t.dow < 6 && t.hm >= '09:00' && t.hm < '13:31';
-    const todayPlan = PLANS.find(p => p.d === t.date) || null; PLAN = PLANS.find(p => p.d < t.date) || null;
-    $('#status').innerHTML = `<span><b>${t.date.slice(5).replace('-', '/')} ${t.hm}</b> <span class="tag ph-${open ? 'open' : 'closed'}">${open ? '盤中' : '非盤中'}</span></span><span class="muted small">收盤資料 ${PLANS[0] ? PLANS[0].d : '—'}｜行情 ${QAT || '—'}</span><button id="rf" class="ghost small">更新</button>`;
+    const todayPlan = PLANS.find(p => p.d === t.date) || null; const P0 = PLANS[0];
+    const m = {};
+    const put = (code, name, extra) => { const x = m[code] || (m[code] = { code, name, types: new Set(), whys: [], when: extra.when }); Object.assign(x, { ...extra, types: x.types, whys: x.whys }); return x; };
+    // 收盤資料（今天收盤後是今天，盤中是昨天）
+    if (P0) for (const s of P0.signals || []) { const x = put(s.code, s.name, { price: s.close, prev: s.close / (1 + s.chg), val20: s.val20, mom: s.mom, above60: s.above60, trendUp: s.trendUp, when: P0.d }); s.types.forEach(k => x.types.add(k)); }
+    if (P0) { for (const s of P0.swing || []) { const x = put(s.code, s.name, { price: m[s.code] ? m[s.code].price : s.close, val20: s.val20, mom: s.mom, when: P0.d }); x.types.add('swing'); x.whys.push(s.why); x.swingRules = s.rules; }
+      for (const b of P0.buys || []) { const x = put(b.code, b.name, { price: m[b.code] ? m[b.code].price : b.close, val20: b.val20, mom: b.mom, when: P0.d }); x.types.add('short'); x.whys.push(b.why); x.shortRule = (x.shortRule || '') + b.rule; } }
+    // 盤中即時（今天還沒收盤）
+    let liveInfo = null;
+    if (!todayPlan && (open || (t.dow > 0 && t.dow < 6 && t.hm >= '13:31'))) { const L = live(); liveInfo = L; if (L) for (const h of L.hits) { const q = Q[h.code] || {};
+      const x = put(h.code, h.name, { price: h.price, prev: h.prev, val20: h.val20, mom: h.mom, when: '盤中' }); x.live = true; x.types.add(h.rule === 'B' ? 'short' : 'swing'); x.whys.push(h.why); } }
+    // 現價
+    for (const x of Object.values(m)) { const q = Q[x.code]; if (q && q.price && x.when !== '盤中') { x.price = q.price; x.prev = q.prev; } }
+    return { list: Object.values(m), todayPlan, liveInfo, P0, open, t };
+  }
+
+  function render() {
+    const { list, todayPlan, liveInfo, P0, open, t } = items(); PLAN = PLANS.find(p => p.d < t.date) || null;
+    $('#status').innerHTML = `<span><b>${t.date.slice(5).replace('-', '/')} ${t.hm}</b> <span class="tag ph-${open ? 'open' : 'closed'}">${open ? '盤中' : '非盤中'}</span></span><span class="muted small">收盤資料 ${P0 ? P0.d : '—'}｜行情 ${QAT || '—'}</span><button id="rf" class="ghost small">更新</button>`;
     $('#rf').onclick = () => load(true);
-    // 波段
-    let sw = [], sub = '';
-    if (todayPlan) { sw = merge(todayPlan.swing || []).map(x => ({ ...x, price: x.close, prev: null })); sub = `今天（${todayPlan.d}）收盤確認的波段買點。若 13:00～13:25 有尾盤買到，抱 40 個交易日（約到 ${addTD(todayPlan.d, 40)}）收盤賣。現在才看到的話，今天的時機已過。`; }
-    else if (open || (t.hm >= '13:31' && t.dow > 0 && t.dow < 6)) { const L = live(); sw = L ? merge(L.hits.filter(h => h.rule !== 'B')) : []; sub = t.hm < '13:00' ? `盤中即時檢查（現在 ${t.hm}）。條件到 13:00～13:25 仍成立才尾盤買，現在先觀察。` : `13:00 尾盤時段：條件仍成立就尾盤買，抱 40 個交易日（約到 ${addTD(t.date, 40)}）收盤賣。`; if (L) sub += `恐慌計數 ${L.panicCount} / ${PLAN.panicN}。`; }
-    else { sub = '還沒開盤，09:00 後開始即時檢查，13:00 是尾盤買的時間。'; }
-    $('#swSub').textContent = sub; $('#swCount').textContent = sw.length ? `${sw.length} 檔` : '';
-    $('#sw').innerHTML = sw.length ? sw.map(x => card(x, 'swing', `<p class="act small">買法：13:00～13:25 尾盤買，<b>抱 40 個交易日</b>收盤賣，中間不用盯盤。</p>`)).join('') : '<p class="muted">目前沒有波段買點。這種買點不常出現，大多在大跌之後。</p>';
-    // 短線：最近一份計畫的 buys（隔天開盤買）
-    const P0 = PLANS[0]; const st = P0 ? merge((P0.buys || []).map(b => ({ ...b, price: b.close, prev: null }))) : [];
-    $('#stSub').textContent = P0 ? `${P0.d} 收盤出現，${P0.d < t.date ? '今天' : '下一個交易日'}開盤買；漲 3～5% 停利，最多抱 20 個交易日。` : '';
-    $('#stCount').textContent = st.length ? `${st.length} 檔` : '';
-    $('#st').innerHTML = st.length ? st.map(x => card(x, 'short')).join('') : '<p class="muted">沒有短線買點。</p>';
+    $('#sub').innerHTML = todayPlan ? `今天（${todayPlan.d}）收盤確認的買點。波段買點的尾盤時機已過；短線買點明天開盤買。` :
+      liveInfo ? `標「盤中」的是即時檢查（${t.hm < '13:00' ? '13:00 前先觀察，13:00～13:25 仍成立才尾盤買' : '13:00～13:25 仍成立就尾盤買'}，恐慌計數 ${liveInfo.panicCount} / ${PLAN ? PLAN.panicN : 30}）；其他是 ${P0 ? P0.d : ''} 收盤出現的買點。` : `${P0 ? P0.d : ''} 收盤出現的買點。`;
+    // 類型篩選
+    const cnt = {}; for (const x of list) for (const k of x.types) cnt[k] = (cnt[k] || 0) + 1;
+    $('#ftypes').innerHTML = Object.entries(TYPES).map(([k, T]) => `<label class="tchip ${F.types.includes(k) ? 'on' : ''}" style="--c:${T.color}" title="${esc(T.stat)}"><input type="checkbox" data-type="${k}" ${F.types.includes(k) ? 'checked' : ''}>${T.name}<b>${cnt[k] || 0}</b>${T.good ? '<i>回測有效</i>' : ''}</label>`).join('') +
+      `<button class="ghost small" id="tAll">全選</button><button class="ghost small" id="tGood">只看回測有效</button>`;
+    document.querySelectorAll('[data-type]').forEach(c => c.onchange = () => { F.types = [...document.querySelectorAll('[data-type]:checked')].map(x => x.dataset.type); save(); });
+    $('#tAll').onclick = () => { F.types = Object.keys(TYPES); save(); }; $('#tGood').onclick = () => { F.types = ['swing', 'short']; save(); };
+    $('#f60').checked = F.a60; $('#ftrend').checked = F.trend; $('#fval').checked = F.val; $('#fprice').value = F.price; $('#fsort').value = F.sort; if (document.activeElement !== $('#fq')) $('#fq').value = F.q;
+    // 套用
+    const [pLo, pHi] = F.price ? F.price.split('-').map(v => v === '' ? null : +v) : [null, null];
+    const q = F.q.trim();
+    const rank = x => (x.types.has('swing') ? 100 : 0) + (x.types.has('short') ? 50 : 0) + x.types.size;
+    let L = list.filter(x => [...x.types].some(k => F.types.includes(k)))
+      .filter(x => !F.a60 || x.above60 !== false).filter(x => !F.trend || x.trendUp !== false).filter(x => !F.val || (x.val20 || 0) >= 1e8)
+      .filter(x => (pLo == null || x.price >= pLo) && (pHi == null || x.price < pHi)).filter(x => !q || x.code.startsWith(q) || (x.name || '').includes(q));
+    const chg = x => x.prev ? x.price / x.prev - 1 : -9;
+    L.sort(F.sort === 'val' ? (a, b) => (b.val20 || 0) - (a.val20 || 0) : F.sort === 'chg' ? (a, b) => chg(b) - chg(a) : F.sort === 'mom' ? (a, b) => (a.mom ?? 9) - (b.mom ?? 9) : (a, b) => rank(b) - rank(a) || (b.val20 || 0) - (a.val20 || 0));
+    $('#cnt').textContent = `${L.length} / ${list.length} 檔`;
+    const SHOW = 120;
+    $('#list').innerHTML = L.length ? L.slice(0, SHOW).map(x => card(x)).join('') + (L.length > SHOW ? `<p class="muted">還有 ${L.length - SHOW} 檔，請用篩選縮小範圍。</p>` : '') : '<p class="muted">沒有符合篩選條件的股票。</p>';
     // 歷史
     const H = []; for (const p of PLANS) { if (p.d === t.date) continue; for (const s of p.swing || []) H.push({ d: p.d, ...s }); }
-    $('#hist').innerHTML = H.length ? `<div class="scroll"><table class="tbl"><tr><th>日期</th><th>股票</th><th>規則</th><th>當天收盤</th><th>現價</th><th>之後漲跌</th><th>到期日</th></tr>${H.map(h => { const q = Q[h.code] || {}; const ch = q.price ? q.price / h.close - 1 : NaN;
-      return `<tr><td>${esc(h.d.slice(5).replace('-', '/'))}</td><td><a href="chart.html#${esc(h.code)}">${esc(h.name)} ${esc(h.code)}</a></td><td>${[...h.rules].map(r => RN[r]).join('＋')}</td><td>${fmt(h.close)}</td><td>${fmt(q.price)}</td><td class="${cls(ch)}">${pct(ch)}</td><td>${addTD(h.d, 40)}</td></tr>`; }).join('')}</table></div>` : '<p class="muted">最近 10 個交易日沒有波段買點。</p>';
+    $('#hist').innerHTML = H.length ? `<div class="scroll"><table class="tbl"><tr><th>日期</th><th>股票</th><th>規則</th><th>當天收盤</th><th>現價</th><th>之後漲跌</th><th>到期日</th></tr>${H.map(h => { const qq = Q[h.code] || {}; const ch = qq.price ? qq.price / h.close - 1 : NaN;
+      return `<tr><td>${esc(h.d.slice(5).replace('-', '/'))}</td><td><a href="chart.html#${esc(h.code)}">${esc(h.name)} ${esc(h.code)}</a></td><td>${[...h.rules].map(r => RN[r]).join('＋')}</td><td>${fmt(h.close)}</td><td>${fmt(qq.price)}</td><td class="${cls(ch)}">${pct(ch)}</td><td>${addTD(h.d, 40)}</td></tr>`; }).join('')}</table></div>` : '<p class="muted">最近 10 個交易日沒有波段買點。</p>';
     bindCards();
   }
+  function save() { LS.set('buyFilter', F); render(); }
+  ['f60', 'ftrend', 'fval'].forEach(id => $('#' + id).addEventListener('change', e => { F[{ f60: 'a60', ftrend: 'trend', fval: 'val' }[id]] = e.target.checked; save(); }));
+  $('#fprice').addEventListener('change', e => { F.price = e.target.value; save(); });
+  $('#fsort').addEventListener('change', e => { F.sort = e.target.value; save(); });
+  $('#fq').addEventListener('input', e => { F.q = e.target.value; LS.set('buyFilter', F); render(); });
 
   // 點開：直接畫 K 線
   function bindCards() {
@@ -82,7 +126,7 @@
     try {
       if (!PLANS.length || force) { const { data, error } = await sb.from('daily_plan').select('d,data').order('d', { ascending: false }).limit(10); if (error) throw error; PLANS = (data || []).map(r => ({ d: r.d, ...r.data })); }
       const t = now(); const P = PLANS.find(p => p.d < t.date);
-      const codes = ['t00', ...new Set([...(P ? P.watch.map(w => w.code) : []), ...PLANS.flatMap(p => (p.swing || []).map(s => s.code)), ...(PLANS[0] ? PLANS[0].buys.map(b => b.code) : [])])];
+      const codes = ['t00', ...new Set([...(P ? P.watch.map(w => w.code) : []), ...PLANS.flatMap(p => (p.swing || []).map(s => s.code)), ...(PLANS[0] ? PLANS[0].buys.map(b => b.code) : []), ...(PLANS[0] ? (PLANS[0].signals || []).map(s => s.code) : [])])];
       const r = await quotes(codes.slice(0, 600)); Q = r.quotes || {}; QAT = r.at ? new Date(r.at).toLocaleTimeString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false }) : '';
     } catch (e) { $('#status').innerHTML = `<span class="err">讀取失敗：${esc(e.message || e)}</span>`; }
     render();

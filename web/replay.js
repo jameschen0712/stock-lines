@@ -13,6 +13,8 @@
   const eok = v => Number.isFinite(v) ? (v >= 100 ? (v / 100).toFixed(v >= 1000 ? 0 : 1) + ' 億' : Math.round(v) + ' 百萬') : '—'; // 成交值（百萬元）
   const fee = a => Math.max(20, Math.round(a * 0.001425)), tax = a => Math.round(a * 0.003);
   const TY = { w: ['波段買點', '#ff1f1f', 1, '回測：下午 1 點買、抱 40 個交易日，85% 賺錢、平均 +23%'], s: ['短線買點', '#fb923c', 1, '回測：隔天開盤買、漲 3～5% 賣，勝率 95% 以上'], t: ['三線翻多', '#64748b', 0, '回測和隨便買差不多'], f: ['短線翻多', '#64748b', 0, '回測和隨便買差不多'], b: ['帶量突破', '#64748b', 0, '回測和隨便買差不多'], p: ['多頭拉回轉強', '#64748b', 0, '回測和隨便買差不多'] };
+  const SLET = { T: 'top', F: 'fade', H: 'hot', d: 'flipdn', m: 'brk20', l: 'low20' };
+  const sellsOf = (code, d) => { const M = dayData(d); const x = M && M.x && (M.x[d] || []).find(y => y[0] === code); if (x) return [...x[3]].map(k => SLET[k]); const b = barAt(code, d); if (!b || !window.SellSig || b.rows.length < 61) return []; const r = b.rows; return SellSig.detect(r.map(z => z.c), r.map(z => z.o), r.map(z => z.v || 0), r.length - 1, false); };
   const SIGN = { w: '波段買點', s: '短線買點', o: '其他買點', n: '自己判斷' };
 
   async function boot() { const { data } = await sb.auth.getSession(); if (!data.session) { $('#login').classList.remove('hidden'); return; } $('#login').classList.add('hidden'); $('#app').classList.remove('hidden'); start(); }
@@ -28,11 +30,11 @@
   // 持股每天的收盤：從資料庫拿（只拿到「今天」為止）
   async function loadPx(codes, D) {
     const need = codes.filter(c => !PX[c] || PX[c].to < D); if (!need.length) return;
-    const from = new Date(Date.parse(D) - 70 * 864e5).toISOString().slice(0, 10);
-    for (let k = 0; k < need.length; k += 15) {
-      const part = need.slice(k, k + 15);
-      const { data, error } = await sb.from('prices').select('code,d,o,h,l,c').in('code', part).gte('d', from).lte('d', D).order('d').limit(2000); if (error) throw error;
-      for (const c of part) { const rows = (data || []).filter(r => r.code === c).map(r => ({ d: r.d, o: +r.o, h: +r.h, l: +r.l, c: +r.c })); const old = PX[c] ? PX[c].rows.filter(r => r.d < from) : []; PX[c] = { rows: [...old, ...rows], to: D }; }
+    const from = new Date(Date.parse(D) - 130 * 864e5).toISOString().slice(0, 10);
+    for (let k = 0; k < need.length; k += 8) {
+      const part = need.slice(k, k + 8);
+      const { data, error } = await sb.from('prices').select('code,d,o,h,l,c,v').in('code', part).gte('d', from).lte('d', D).order('d').limit(2000); if (error) throw error;
+      for (const c of part) { const rows = (data || []).filter(r => r.code === c).map(r => ({ d: r.d, o: +r.o, h: +r.h, l: +r.l, c: +r.c, v: +r.v })); const old = PX[c] ? PX[c].rows.filter(r => r.d < from) : []; PX[c] = { rows: [...old, ...rows], to: D }; }
     }
   }
   const barAt = (code, D) => { const P = PX[code]; if (!P) return null; let b = null, p = null; for (const r of P.rows) { if (r.d > D) break; p = b; b = r; } return b ? { ...b, prev: p ? p.c : null, rows: P.rows.filter(r => r.d <= D) } : null; };
@@ -160,6 +162,8 @@
     for (const [c, p] of Object.entries(R.pos)) {
       const b = barAt(c, d); if (!b) continue; const v = b.c * p.sh, w = v / total; const held = R.i - p.i0;
       const C = b.rows.map(r => r.c); const ma20 = C.length >= 20 ? C.slice(-20).reduce((a, x) => a + x, 0) / 20 : null; const r20 = C.length >= 21 ? b.c / C[C.length - 21] - 1 : null;
+      const gs = window.SellSig ? SellSig.good(sellsOf(c, d)) : [];
+      if (gs.length) { let sh = Math.floor(p.sh / 2); if (sh >= 1000) sh = Math.floor(sh / 1000) * 1000; if (sh < 1) sh = p.sh; out.push({ lv: gs.includes('top') || gs.includes('fade') ? 'red' : 'yellow', code: c, t: `${p.name}：出現賣點（${gs.map(t => SellSig.TYPES[t].name).join('、')}），今天賣一半（${fmt(sh, 0)} 股）`, sell: sh, why: gs.map(t => `${SellSig.TYPES[t].name}：${SellSig.TYPES[t].stat}`).join('。') + '。風險變高不代表一定會跌，所以先賣一半鎖住獲利，剩下的設停損。' }); continue; }
       if (p.stop && b.c <= p.stop) { out.push({ lv: 'red', code: c, t: `${p.name}：收盤 ${fmt(b.c)} 跌破你設的停損 ${fmt(p.stop)}，今天照紀律賣出`, sell: p.sh, why: '停損是買進前就決定好的「錯了就認」。跌破了還不賣，常常越套越深；照紀律賣，留下現金找下一個機會。' }); continue; }
       if (p.tp && b.c >= p.tp) { out.push({ lv: 'green', code: c, t: `${p.name}：收盤 ${fmt(b.c)} 到了你設的停利 ${fmt(p.tp)}，今天可以賣出`, sell: p.sh, why: '到了自己設的目標就獲利了結，避免賺錢變賠錢。也可以先賣一半、剩下的把停損往上移。' }); continue; }
       if (p.sig === 's') { const g = b.c * p.sh / p.cost - 1; if (g >= 0.03 || held >= 20) { out.push({ lv: 'green', code: c, t: g >= 0.03 ? `${p.name}：短線已賺 ${pct(g)}，照規則今天停利賣出` : `${p.name}：短線買點已抱 20 天，照規則今天賣出`, sell: p.sh, why: '短線買點的規則是漲 3～5% 就賣、最多抱 20 個交易日。回測勝率 95% 以上就是照這個規則算的，貪多反而容易抱回去。' }); continue; } }
@@ -221,6 +225,7 @@
           <label>成交值至少 <select id="oVmin" class="sel">${[[0, '不限'], [100, '1 億'], [500, '5 億'], [1000, '10 億']].map(([v, t]) => `<option value="${v}" ${VMIN === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label></div>
         <div class="rpsearch"><input id="q" placeholder="想買別的股票？輸入代號，例如 2330" autocomplete="off"><button id="qgo" class="ghost small">查詢</button></div>
         <div id="blist"></div></section>
+      ${sellHtml(d, M)}
       ${todayOrders.length ? `<section class="block"><h2>今天的交易</h2><ul class="rplog">${todayOrders.map(o => `<li>${o.side === 'buy' ? '<b class="upc">買</b>' : '<b class="dnc">賣</b>'} ${esc(o.name)} ${fmt(o.sh, 0)} 股 @ ${fmt(o.px)}${o.pnl != null ? `，損益 <b class="${cls(o.pnl)}">${fmt(o.pnl, 0)}</b>` : ''}</li>`).join('')}</ul></section>` : ''}
       <section class="block"><details><summary>全部交易紀錄（${R.orders.length} 筆）</summary>${R.orders.length ? `<div class="scroll"><table class="tbl"><tr><th>日期</th><th>股票</th><th>買賣</th><th>股數</th><th>價格</th><th>損益</th></tr>${R.orders.slice().reverse().map(o => `<tr><td>${esc(dl(o.d))}</td><td>${esc(o.name)} ${esc(o.code)}</td><td>${o.side === 'buy' ? '買' : '賣'}</td><td>${fmt(o.sh, 0)}</td><td>${fmt(o.px)}</td><td class="${cls(o.pnl)}">${o.pnl != null ? fmt(o.pnl, 0) : ''}</td></tr>`).join('')}</table></div>` : '<p class="muted">還沒有交易。</p>'}</details>
         <p><button id="quit" class="ghost small dangerlink">放棄這段練習</button></p></section>`;
@@ -228,6 +233,7 @@
     const b50 = $('#b0050'); if (b50) b50.onclick = () => { $('#q').value = '0050'; searchBuy(Math.max(10000, R.cash * 0.8)); };
     $('#next').onclick = nextDay; const ra = $('#reask'); if (ra) ra.onclick = e => { e.preventDefault(); R.skipNextAsk = false; save(); renderDay(); }; const e = $('#end'); if (e) e.onclick = async () => { if (await ask('提前結算？', '<p>會用今天的收盤價結算成績，這段練習就結束了。</p>', '結算')) settle(); };
     $('#quit').onclick = async () => { if (await ask('放棄這段練習？', '<p>這段練習不會留下紀錄。</p>', '放棄', true)) { if (R.srvId) apiPost({ action: 'replay_abandon', id: R.srvId }).catch(() => {}); localStorage.removeItem('rp:cur'); R = null; renderSetup(); } };
+    document.querySelectorAll('[data-sf]').forEach(c => c.onchange = () => { SFX = [...document.querySelectorAll('[data-sf]:checked')].map(x => x.dataset.sf); LS.set('rp:sellf', SFX); renderDay(); });
     document.querySelectorAll('[data-bt]').forEach(c => c.onchange = () => { BF = [...document.querySelectorAll('[data-bt]:checked')].map(x => x.dataset.bt); LS.set('rp:filter', BF); c.closest('label').classList.toggle('on', c.checked); MORE = 30; renderList(per); });
     $('#oSort').onchange = e => { SORT = e.target.value; LS.set('rp:sort', SORT); MORE = 30; renderList(per); };
     $('#oSec').onchange = e => { SECF = e.target.value; MORE = 30; renderList(per); };
@@ -240,6 +246,16 @@
     bindRows(document);
   }
 
+  let SFX = LS.get('rp:sellf', ['top', 'fade', 'hot']);
+  function sellHtml(d, M) {
+    if (!window.SellSig) return ''; const T = SellSig.TYPES; const L = ((M.x || {})[d] || []).map(x => ({ c: x[0], close: x[1], chg: x[2], t: [...x[3]].map(k => SLET[k]) }));
+    const cnt = {}; for (const x of L) for (const t of x.t) cnt[t] = (cnt[t] || 0) + 1;
+    const F = L.filter(x => x.t.some(t => SFX.includes(t))).sort((a, b) => (R.pos[b.c] ? 1 : 0) - (R.pos[a.c] ? 1 : 0));
+    return `<section class="block" id="tSell"><h2>今日賣點 <span class="muted small">${esc(dl(d))} 收盤｜給手上有股票的人看的風險提醒</span></h2>
+      <div class="bltypes">${Object.entries(T).map(([k, t]) => `<label class="tchip ${SFX.includes(k) ? 'on' : ''}" style="--c:${t.good ? '#16a34a' : '#64748b'}" title="${esc(t.stat)}"><input type="checkbox" data-sf="${k}" ${SFX.includes(k) ? 'checked' : ''}>${t.name}<b>${cnt[k] || 0}</b>${t.good ? '<i>回測有效</i>' : ''}</label>`).join('')}</div>
+      ${F.length ? `<div class="scroll"><table class="tbl"><tr><th>股票</th><th>賣點</th><th>收盤</th><th>漲跌</th><th></th></tr>${F.slice(0, 40).map(x => `<tr><td><a href="#" data-k="${esc(x.c)}">${esc(NAMES[x.c] || x.c)} ${esc(x.c)}</a>${R.pos[x.c] ? ' <b class="err small">你有持有</b>' : ''}</td><td>${x.t.map(t => `<span class="tag ${T[t].good ? 'sgood' : 'sgray'}">▼ ${esc(T[t].name)}</span>`).join(' ')}</td><td>${fmt(x.close)}</td><td class="${cls(x.chg)}">${pct(x.chg, 2)}</td><td>${R.pos[x.c] ? `<button class="small" data-sell="${esc(x.c)}" data-sh="${R.pos[x.c].sh}">賣出</button>` : ''}</td></tr>`).join('')}</table></div>` : '<p class="muted small">今天沒有符合的賣點。</p>'}
+      <p class="muted small">綠色是回測有效的風險警示（之後大跌機率明顯變高），灰色常見但回測和繼續抱差不多。放空：回測全部賠錢，所以不提供放空點。</p></section>`;
+  }
   function renderList(per) {
     const d = D(), M = dayData(d); const sig = M.s[d] || [];
     const rank = x => (x[3].includes('w') ? 2 : 0) + (x[3].includes('s') ? 1 : 0);

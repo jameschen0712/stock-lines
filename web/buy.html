@@ -59,6 +59,26 @@
     <div id="list" class="buylist"></div>
   </section>
 
+  <section class="block" id="sellBlock">
+    <h2>今日賣點 <span class="count" id="scnt"></span></h2>
+    <p class="muted small" id="ssub"></p>
+    <details class="explain">
+      <summary>每種賣點是什麼意思？有沒有用？</summary>
+      <div class="scroll"><table class="tbl xtbl">
+        <tr><th>賣點</th><th>白話說明</th><th>歷史回測（2015–2026，前後兩段都看）</th><th>建議</th></tr>
+        <tr><td><span class="tag sgood">▼ 高檔爆量長黑</span></td><td>股價在近期高點附近，突然爆出 2.5 倍以上的量、收一根跌 3% 以上的黑 K。</td><td>之後 20 天內大跌 15% 以上的機率是平常的 1.5～1.7 倍；40 天後 55～57% 是跌的</td><td rowspan="3"><b class="ok2">回測有效（風險警示）</b>：手上有的話，先賣一半鎖住獲利，剩下的設防守價</td></tr>
+        <tr><td><span class="tag sgood">▼ 過熱後轉弱</span></td><td>漲到離 26 日均線 20% 以上的過熱區，接著跌破 5 日線。</td><td>之後 20 天內大跌 15% 以上的機率是平常的 1.8～2.3 倍</td></tr>
+        <tr><td><span class="tag sgood">▼ 過熱</span></td><td>股價第一次漲到離 26 日均線 25% 以上。</td><td>大跌機率約平常的 2.2 倍；但平均報酬仍是正的（少數會繼續大漲），所以是「不要追、可以先賣一部分」</td></tr>
+        <tr><td><span class="tag sgray">▼ 短線翻空</span></td><td>K 線圖上的短線由多轉空。</td><td rowspan="3">之後的報酬、大跌機率都和繼續抱差不多</td><td rowspan="3" class="muted">常見但回測沒用，<b>只當參考，不要單靠它賣</b></td></tr>
+        <tr><td><span class="tag sgray">▼ 跌破20日線</span></td><td>收盤從 20 日線上跌到線下。</td></tr>
+        <tr><td><span class="tag sgray">▼ 跌破20日低點</span></td><td>收盤跌破近 20 天最低的收盤價。</td></tr>
+      </table></div>
+      <p class="muted small">放空：我們測過 19 種訊號拿來放空，扣掉手續費、證交稅和借券費後全部賠錢，所以網站不提供放空點。賣點是給「手上有股票的人」看的風險提醒。</p>
+    </details>
+    <div class="fl" id="stypes"></div>
+    <div id="slist"></div>
+  </section>
+
   <section class="block">
     <h2>最近 10 個交易日的波段買點</h2>
     <p class="muted small">之前出現過的波段買點和到現在的漲跌，看訊號之後通常怎麼走。已經過了 13:00 尾盤買的時機，不是今天要買。</p>

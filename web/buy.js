@@ -84,7 +84,24 @@
     return { list: Object.values(m), todayPlan, liveInfo, P0, open, t };
   }
 
+  // ---------- 今日賣點（收盤後的計畫） ----------
+  let SF = LS.get('sellFilter', ['top', 'fade', 'hot']);
+  function renderSells() {
+    const P0 = PLANS[0]; const box = $('#slist'); if (!box) return; const T = window.SellSig ? SellSig.TYPES : {};
+    const L = (P0 && P0.sells) || [];
+    $('#ssub').innerHTML = P0 ? `${esc(P0.d)} 收盤後算出來的（上市股票）。綠色是回測有效的風險警示，灰色是常見但回測沒用的。` : '';
+    const cnt = {}; for (const x of L) for (const t of x.types) cnt[t] = (cnt[t] || 0) + 1;
+    $('#stypes').innerHTML = Object.entries(T).map(([k, t]) => `<label class="tchip ${SF.includes(k) ? 'on' : ''}" style="--c:${t.good ? '#16a34a' : '#64748b'}" title="${esc(t.stat)}"><input type="checkbox" data-st="${k}" ${SF.includes(k) ? 'checked' : ''}>${t.name}<b>${cnt[k] || 0}</b>${t.good ? '<i>回測有效</i>' : ''}</label>`).join('');
+    const F = L.filter(x => x.types.some(t => SF.includes(t)));
+    $('#scnt').textContent = F.length ? F.length + ' 檔' : '';
+    box.innerHTML = F.length ? `<div class="scroll"><table class="tbl"><tr><th>股票</th><th>賣點</th><th>收盤</th><th>漲跌</th><th>現價</th><th>20日均成交值</th><th></th></tr>${F.map(x => { const q = Q[x.code] || {}; const chg = q.price && q.prev ? q.price / q.prev - 1 : NaN;
+      return `<tr><td><a href="chart.html#${esc(x.code)}">${esc(x.name)} ${esc(x.code)}</a></td><td>${x.types.map(t => `<span class="tag ${T[t] && T[t].good ? 'sgood' : 'sgray'}" title="${esc(T[t] ? T[t].stat : '')}">▼ ${esc(T[t] ? T[t].name : t)}</span>`).join(' ')}</td><td>${fmt(x.close)}</td><td class="${cls(x.chg)}">${pct(x.chg, 2)}</td><td class="${cls(chg)}">${q.price ? `${fmt(q.price)}（${pct(chg, 2)}）` : '—'}</td><td>${(x.val20 / 1e8).toFixed(1)} 億</td><td><a class="btnlink ghostlink" href="pulse.html#${esc(x.code)}">把脈</a></td></tr>`; }).join('')}</table></div>`
+      : `<p class="muted">${P0 && !P0.sells ? '賣點從下一次收盤更新後開始有資料。' : '目前選的賣點類型今天沒有股票。'}</p>`;
+    document.querySelectorAll('[data-st]').forEach(c => c.onchange = () => { SF = [...document.querySelectorAll('[data-st]:checked')].map(x => x.dataset.st); LS.set('sellFilter', SF); renderSells(); });
+  }
+
   function render() {
+    renderSells();
     const { list, todayPlan, liveInfo, P0, open, t } = items(); PLAN = PLANS.find(p => p.d < t.date) || null;
     $('#status').innerHTML = `<span><b>${t.date.slice(5).replace('-', '/')} ${t.hm}</b> <span class="tag ph-${open ? 'open' : 'closed'}">${open ? '盤中' : '非盤中'}</span></span><span class="muted small">收盤資料 ${P0 ? P0.d : '—'}｜行情 ${QAT || '—'}</span><button id="rf" class="ghost small">更新</button>`;
     $('#rf').onclick = () => load(true);
@@ -131,7 +148,7 @@
     try {
       if (!PLANS.length || force) { const { data, error } = await sb.from('daily_plan').select('d,data').order('d', { ascending: false }).limit(10); if (error) throw error; PLANS = (data || []).map(r => ({ d: r.d, ...r.data })); }
       const t = now(); const P = PLANS.find(p => p.d < t.date);
-      const codes = ['t00', ...new Set([...(P && P.state ? Object.keys(P.state) : []), ...(P ? P.watch.map(w => w.code) : []), ...PLANS.flatMap(p => (p.swing || []).map(s => s.code)), ...(PLANS[0] ? PLANS[0].buys.map(b => b.code) : []), ...(PLANS[0] ? (PLANS[0].signals || []).map(s => s.code) : [])])];
+      const codes = ['t00', ...new Set([...(P && P.state ? Object.keys(P.state) : []), ...(P ? P.watch.map(w => w.code) : []), ...PLANS.flatMap(p => (p.swing || []).map(s => s.code)), ...(PLANS[0] ? PLANS[0].buys.map(b => b.code) : []), ...(PLANS[0] ? (PLANS[0].signals || []).map(s => s.code) : []), ...(PLANS[0] ? (PLANS[0].sells || []).map(s => s.code) : [])])];
       const r = await quotes(codes.slice(0, 1200)); Q = r.quotes || {}; QAT = r.at ? new Date(r.at).toLocaleTimeString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false }) : '';
     } catch (e) { $('#status').innerHTML = `<span class="err">讀取失敗：${esc(e.message || e)}</span>`; }
     render();

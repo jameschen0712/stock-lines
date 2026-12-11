@@ -248,7 +248,7 @@
     $('#blist').innerHTML = F.length ? `<div class="scroll"><table class="tbl"><tr><th>股票</th><th>族群</th><th>買點</th><th>收盤</th><th>漲跌</th><th>今天成交值</th><th>20日均</th><th>建議</th><th></th></tr>${F.slice(0, MORE).map(([c, close, chg, ty, v20, v0]) => { const lots = Math.max(1, Math.floor(per / (close * 1000))); const sg = ty.includes('w') ? 'w' : ty.includes('s') ? 's' : 'o';
       return `<tr class="${OPEN === c ? 'kon' : ''}"><td><a href="#" data-k="${esc(c)}">${esc(NAMES[c] || c)} ${esc(c)}</a></td><td class="muted small">${esc(SECT[c] || '')}</td><td>${[...ty].map(k => `<span class="tag" style="background:${TY[k][1]};color:#fff">${TY[k][0]}</span>`).join(' ')}</td><td>${fmt(close)}</td><td class="${cls(chg)}">${pct(chg, 2)}</td><td>${eok(v0)}${v20 && v0 ? `<span class="muted small">（${(v0 / v20).toFixed(1)} 倍）</span>` : ''}</td><td>${eok(v20)}</td><td>${R.pos[c] ? '已持有' : `${lots} 張`}</td><td><button class="ghost small" data-k="${esc(c)}">走勢</button> <button class="small" data-buy="${esc(c)}" data-px="${close}" data-chg="${chg}" data-lots="${lots}" data-sig="${sg}">買進</button></td></tr>`; }).join('')}</table></div>
       ${F.length > MORE ? `<button id="more" class="ghost small">再顯示 30 檔（共 ${F.length}）</button>` : ''}
-      <p class="muted small">紅、橘是回測有效的買點；灰色回測和隨便買差不多，列出來讓你練習判斷。按「K線」看這檔到今天為止的走勢。</p>`
+      <p class="muted small">紅、橘是回測有效的買點；灰色回測和隨便買差不多，列出來讓你練習判斷。按「走勢」看這檔到今天為止的 K 線。</p>`
       : '<p class="muted">今天沒有符合的買點。沒有好買點時，不買也是一種操作。</p>';
     LIST = F.map(x => x[0]); navRefresh();
     const mo = $('#more'); if (mo) mo.onclick = () => { MORE += 30; renderList(per); };

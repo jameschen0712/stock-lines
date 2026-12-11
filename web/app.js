@@ -88,7 +88,7 @@
     if (!SIGS) SIGS = await fetch('data/signals.json').then(r => r.json()).catch(() => ({ s: {}, built: '' }));
     if (!PLANS && sb) { try { const { data } = await sb.from('daily_plan').select('d,buys:data->buys').gt('d', SIGS.built || '2000-01-01').order('d'); PLANS = data || []; } catch (e) { PLANS = []; } }
     const m = {};
-    for (const [d, r, ret, days] of (SIGS.s[code] || [])) m[d] = { r, ret, days };
+    for (const [d, r, ret, days] of (SIGS.s[code] || [])) m[d] = m[d] ? { ...m[d], r: m[d].r + r } : { r, ret, days };
     for (const p of PLANS || []) for (const b of (p.buys || [])) if (b.code === code && !m[p.d]) m[p.d] = { r: b.rule, ret: null, days: null };
     return m;
   }
@@ -105,7 +105,7 @@
     $('#info').innerHTML = `<span><b>${r.d}</b></span>${st}${sg}
       <span>開 <b>${fmt(r.ro)}</b></span><span>高 <b>${fmt(r.rh)}</b></span><span>低 <b>${fmt(r.rl)}</b></span><span>收 <b class="${ch >= 0 ? 'upc' : 'dnc'}">${fmt(r.rc)}</b> <span class="${ch >= 0 ? 'upc' : 'dnc'}">${ch >= 0 ? '+' : ''}${fmt(ch)} (${(ch / base * 100).toFixed(2)}%)</span></span>
       <span>量 <b>${fmt(r.v / 1000, 0)}</b> 張</span>
-      ${cur.rules && cur.rules[r.d] ? `<span class="rulehit">▲ 回測買點：${RNAME[cur.rules[r.d].r]}（隔天開盤買、漲 ${RTP[cur.rules[r.d].r]}% 停利）${cur.rules[r.d].ret != null ? `→ 結果 <b class="${cur.rules[r.d].ret > 0 ? 'upc' : 'dnc'}">${cur.rules[r.d].ret > 0 ? '+' : ''}${cur.rules[r.d].ret}%</b>（${cur.rules[r.d].days} 天）` : ''}</span>` : ''}
+      ${cur.rules && cur.rules[r.d] ? `<span class="rulehit">▲ 回測買點：${[...cur.rules[r.d].r].map(x => RNAME[x]).join('＋')}（隔天開盤買、漲 ${RTP[cur.rules[r.d].r[0]]}% 停利）${cur.rules[r.d].ret != null ? `→ 結果 <b class="${cur.rules[r.d].ret > 0 ? 'upc' : 'dnc'}">${cur.rules[r.d].ret > 0 ? '+' : ''}${cur.rules[r.d].ret}%</b>（${cur.rules[r.d].days} 天）` : ''}</span>` : ''}
       <span>趨勢 <b class="${sgnc(L.trend[i])}">${fmt(L.trend[i])}</b></span><span>資金 <b class="${sgnc(L.flow[i])}">${fmt(L.flow[i] * 100, 1)}</b></span><span>動能 <b class="${sgnc(L.mom[i])}">${fmt(L.mom[i] * 100, 2)}%</b></span>`;
   }
 

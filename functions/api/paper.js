@@ -46,9 +46,11 @@ export async function onRequestGet({ request, env }) {
     ]);
     const Q = await Y.quotes(['t00', ...pos.map(p => p.code)]);
     const snap = await snapshot(D, acct, Q, now);
-    let pulse = null;
-    if (pos.length) { try { const plan = (await D.get('daily_plan?select=d,data&order=d.desc&limit=1'))[0]; pulse = await checkup(pos.map(p => ({ code: p.code, shares: +p.shares, buy_price: +p.cost / +p.shares, buy_date: p.first_buy })), [], { stats, plan: plan ? { ...plan.data, d: plan.d } : null, chips: false, peers: false }); } catch (e) { pulse = { error: e.message }; } }
-    return json({ account: acct, seasons, now, positions: pos, quotes: Q, orders, equity: [...equity.filter(e => e.d !== now.date), { d: now.date, cash: Math.round(+acct.cash), value: Math.round(snap.value), total: Math.round(snap.total), ix: snap.ix }], pulse, marketOpen: marketOpen(Q.t00, now) });
+    let pulse = null; const plan = (await D.get('daily_plan?select=d,data&order=d.desc&limit=1').catch(() => []))[0];
+    const today = plan ? { d: plan.d, bull: plan.data.market ? plan.data.market.close > plan.data.market.ma60 : null, swing: (plan.data.swing || []).slice(0, 12).map(x => ({ code: x.code, name: x.name, close: x.close, rules: x.rules, r20: x.r20 })), strong: (plan.data.strong || []).slice(0, 8).map(x => ({ code: x.code, name: x.name, close: x.close, r120: x.r120 })) } : null;
+    if (today && today.swing.length) { const extra = today.swing.map(x => x.code).filter(c => !Q[c]); if (extra.length) Object.assign(Q, await Y.quotes(extra).catch(() => ({}))); }
+    if (pos.length) { try { pulse = await checkup(pos.map(p => ({ code: p.code, shares: +p.shares, buy_price: +p.cost / +p.shares, buy_date: p.first_buy })), [], { stats, plan: plan ? { ...plan.data, d: plan.d } : null, chips: false, peers: false }); } catch (e) { pulse = { error: e.message }; } }
+    return json({ account: acct, seasons, now, positions: pos, quotes: Q, orders, equity: [...equity.filter(e => e.d !== now.date), { d: now.date, cash: Math.round(+acct.cash), value: Math.round(snap.value), total: Math.round(snap.total), ix: snap.ix }], pulse, today, marketOpen: marketOpen(Q.t00, now) });
   } catch (e) { return json({ error: '讀取失敗：' + e.message }, 500); }
 }
 

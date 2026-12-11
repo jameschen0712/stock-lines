@@ -71,6 +71,8 @@
         <div><span class="muted small">今天</span><b class="${cls(today)}">${Number.isFinite(today) ? fmt(today, 0) : '—'}</b><span class="muted small">已實現 ${fmt(sells.reduce((a, o) => a + +o.pnl, 0), 0)}</span></div>
       </div>${eq.length >= 2 ? `<div id="eqc" class="eqc"></div><p class="muted small">紫線：模擬總資產；灰虛線：同樣的錢放加權指數（不含息）。</p>` : ''}</section>
 
+      ${todayHtml(total)}
+
       <section class="block" id="ticket"><h2>下單</h2>
         <div class="tk">
           <div class="seg"><button data-side="buy" class="${T.side === 'buy' ? 'on buy' : ''}">買進</button><button data-side="sell" class="${T.side === 'sell' ? 'on sell' : ''}">賣出</button></div>
@@ -104,6 +106,24 @@
     bind(); drawEq(); if (T.code) showInfo();
   }
 
+  // 今天建議的操作：導師對模擬持股的建議＋今天的波段買點（照系統練習）
+  function todayHtml(total) {
+    const A = S.pulse && S.pulse.advice; const TD = S.today; const Q = S.quotes || {}; const P = S.positions || [];
+    const per = Math.max(10000, Math.min(total * 0.1, 100000)); // 每筆約總資產 10%，最多 10 萬（和回測一樣）
+    const lots = px => Math.max(1, Math.floor(per / (px * 1000)));
+    const adv = A && A.items && A.items.length ? A.items.map(x => `<div class="adv a-${x.level}"><div class="at">${x.level === 'red' ? '🔴' : x.level === 'yellow' ? '🟡' : '🟢'} ${esc(x.title)}</div><p class="aa"><b>怎麼做：</b>${esc(x.action)}</p><details><summary>為什麼？</summary><p>${esc(x.why)}</p>${x.history ? `<p><b>歷史上：</b>${esc(x.history)}</p>` : ''}</details></div>`).join('') : (P.length ? '<p class="muted small">模擬持股目前沒有需要調整的地方。</p>' : '');
+    // 波段持有到期提醒（波段買點抱 40 個交易日，約 8 週）
+    const due = P.filter(p => p.signal === 'swing' && p.first_buy).map(p => { const days = Math.round((Date.parse(S.now.date) - Date.parse(p.first_buy)) / 86400e3 * 5 / 7); return { p, days }; });
+    const dueH = due.length ? `<p class="small">${due.map(({ p, days }) => `${esc(p.name)}：波段已抱約 ${days} 個交易日${days >= 40 ? '，<b class="dnc">已到 40 天，照規則可以賣出</b>' : `，還有約 ${40 - days} 天`}`).join('<br>')}</p>` : '';
+    const sw = TD && TD.swing.length ? `<div class="scroll"><table class="tbl"><tr><th>波段買點</th><th>${esc(TD.d.slice(5).replace('-', '/'))} 收盤</th><th>現價</th><th>建議買</th><th></th></tr>${TD.swing.map(x => { const q = Q[x.code] || {}; const px = q.price || x.close; const has = P.some(p => p.code === x.code);
+      return `<tr><td><a href="chart.html#${esc(x.code)}">${esc(x.name)} ${esc(x.code)}</a> <span class="tag" style="background:#ff1f1f;color:#fff">${x.rules.includes('P') ? '恐慌日' : ''}${x.rules.includes('A') ? '強勢急殺' : ''}</span></td><td>${fmt(x.close)}</td><td>${q.price ? fmt(q.price) : '—'}</td><td>${has ? '已持有' : `${lots(px)} 張（約 ${fmt(lots(px) * px * 1000, 0)}）`}</td><td>${has ? '' : `<button class="small" data-qbuy="${esc(x.code)}" data-lots="${lots(px)}">帶入下單</button>`}</td></tr>`; }).join('')}</table></div>
+      <p class="muted small">系統規則：下午 1 點左右進場，抱 40 個交易日。每筆約總資產 10%（最多 10 萬），最多同時 10 檔。回測勝率約 85%，但也出現過單筆 −37%。</p>` : `<p class="muted small">${TD ? `${esc(TD.d)} 收盤沒有波段買點。` : '計畫還沒產生。'}沒有買點時，照回測把閒置資金放在大盤（例如 0050）表現最好。</p>`;
+    return `<section class="block vttoday"><h2>今天建議的操作 <span class="muted small">${TD ? `大盤${TD.bull ? '在季線上（多頭）' : TD.bull === false ? '在季線下（空頭）' : ''}` : ''}</span></h2>
+      ${P.length ? `<h3>模擬持股怎麼調整</h3>${adv}${dueH}` : ''}
+      <h3>今天的波段買點</h3>${sw}
+      <p class="small"><a href="buy.html">看全部買點（短線、三線翻多…）→</a></p></section>`;
+  }
+
   function adminHtml() {
     if (!ADMIN || !ADMIN.rows) return '';
     const R = ADMIN.rows.slice().sort((a, b) => b.ret - a.ret);
@@ -123,6 +143,7 @@
     $('#wsugg').onclick = e => { const li = e.target.closest('li[data-i]'); if (li) pick(list[+li.dataset.i].code); };
     inp.onblur = () => setTimeout(() => { $('#wsugg').classList.add('hidden'); if (inp.value.trim() && inp.value.trim() !== T.code && /^[0-9A-Za-z]{4,6}$/.test(inp.value.trim())) pick(inp.value.trim()); }, 200);
     document.querySelectorAll('[data-sellc]').forEach(b => b.onclick = () => { T.side = 'sell'; T.code = b.dataset.sellc; const sh = +b.dataset.sh; if (sh % 1000 === 0) { T.unit = 'lot'; T.qty = sh / 1000; } else { T.unit = 'share'; T.qty = sh; } render(); quote(T.code); $('#ticket').scrollIntoView({ behavior: 'smooth' }); });
+    document.querySelectorAll('[data-qbuy]').forEach(b => b.onclick = () => { T.side = 'buy'; T.code = b.dataset.qbuy; T.unit = 'lot'; T.qty = +b.dataset.lots; T.note = '照系統波段買點'; render(); quote(T.code); $('#ticket').scrollIntoView({ behavior: 'smooth' }); });
     document.querySelectorAll('[data-cancel]').forEach(b => b.onclick = async () => { try { await api('POST', { action: 'cancel', id: +b.dataset.cancel }); load(); } catch (e) { alert(e.message); } });
     const ns = $('#newseason'); if (ns) ns.onclick = () => { $('#vt').insertAdjacentHTML('afterbegin', startHtml(true)); bindStart(); window.scrollTo({ top: 0, behavior: 'smooth' }); };
   }

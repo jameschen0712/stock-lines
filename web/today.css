@@ -133,3 +133,7 @@ tr.dim{opacity:.5}
 .vtimp{margin-top:14px;padding-top:12px;border-top:1px dashed #4c1d95}.vtimp p{margin:4px 0 8px}.vtimp input{width:130px;padding:8px}#impgo{background:#0e7490;color:#fff}
 .vttoday h3{margin:12px 0 6px;font-size:15px;color:#c4b5fd}.vttoday{border-left:3px solid #7c3aed;padding-left:12px}
 .bltypes{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 8px}
+.vtmodal{position:fixed;inset:0;background:rgba(5,8,15,.7);display:flex;align-items:center;justify-content:center;z-index:999;padding:16px}
+.vtbox{background:#161127;border:1px solid #6d28d9;border-radius:14px;padding:18px 18px 14px;width:min(440px,100%);max-height:90vh;overflow:auto;box-shadow:0 20px 60px rgba(0,0,0,.5)}
+.vtbox h3{margin:0 0 10px;color:#ede9fe}.vtbody p{margin:6px 0}.vtconf td:first-child{color:var(--muted);white-space:nowrap;width:5.5em}
+.vtbtns{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}.vtbtns [data-x="1"]{background:#7c3aed;color:#fff}.vtbtns .danger{background:#dc2626!important}

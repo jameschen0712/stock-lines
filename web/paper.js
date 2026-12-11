@@ -10,6 +10,18 @@
   const SIG = { swing: ['波段買點', '#ff1f1f'], short: ['短線買點', '#fb923c'], other: ['其他買點', '#64748b'], none: ['自己判斷', '#334155'], real: ['帶入的真實持股', '#0e7490'] };
   const FEE = 0.001425, fee = a => Math.max(20, Math.round(a * FEE));
 
+  // 每個操作前都先確認
+  function ask(title, html, okText = '確定', danger) {
+    return new Promise(res => {
+      const d = document.createElement('div'); d.className = 'vtmodal';
+      d.innerHTML = `<div class="vtbox" role="dialog" aria-modal="true"><h3>${esc(title)}</h3><div class="vtbody">${html}</div><div class="vtbtns"><button class="ghost" data-x="0">取消</button><button class="${danger ? 'danger' : ''}" data-x="1">${esc(okText)}</button></div></div>`;
+      const done = v => { d.remove(); document.removeEventListener('keydown', key); res(v); };
+      const key = e => { if (e.key === 'Escape') done(false); };
+      d.onclick = e => { const b = e.target.closest('[data-x]'); if (b) done(b.dataset.x === '1'); else if (e.target === d) done(false); };
+      document.addEventListener('keydown', key); document.body.appendChild(d); d.querySelector('[data-x="1"]').focus();
+    });
+  }
+
   async function boot() { const { data } = await sb.auth.getSession(); if (!data.session) { $('#login').classList.remove('hidden'); return; } $('#login').classList.add('hidden'); $('#app').classList.remove('hidden'); start(); }
   $('#loginForm').addEventListener('submit', async e => { e.preventDefault(); const { error } = await sb.auth.signInWithPassword({ email: (v => v.includes('@') ? v : v + '@gumai.tw')($('#email').value.trim()), password: $('#password').value }); if (error) { $('#loginErr').textContent = '帳號或密碼不正確'; return; } boot(); });
   $('#logout').addEventListener('click', async () => { await sb.auth.signOut(); location.reload(); });
@@ -21,7 +33,7 @@
   };
   async function all(q) { const out = []; for (let f = 0; ; f += 1000) { const { data, error } = await q().range(f, f + 999); if (error) throw error; out.push(...data); if (data.length < 1000) break; } return out; }
 
-  let S = null, STOCKS = [], T = { code: '', side: 'buy', unit: 'lot', qty: 1, note: '' }, TQ = null, ADMIN = null;
+  let TQC = '', S = null, STOCKS = [], T = { code: '', side: 'buy', unit: 'lot', qty: 1, note: '' }, TQ = null, ADMIN = null;
   const pre = new URLSearchParams(location.search); if (pre.get('buy')) T.code = pre.get('buy'); if (pre.get('sell')) { T.code = pre.get('sell'); T.side = 'sell'; }
 
   let PAT = 0;
@@ -45,9 +57,14 @@
       ${again ? '<button id="capcancel" class="ghost small">取消</button>' : ''}<p id="capmsg" class="muted small"></p></div></section>`;
   }
   function bindStart() {
-    const go = async v => { if (!(v >= 10000)) { $('#capmsg').textContent = '至少 1 萬'; return; } $('#capmsg').textContent = '建立中…'; try { await api('POST', { action: 'open', start_cash: v }); load(); } catch (e) { $('#capmsg').textContent = e.message; } };
+    const again = !!(S && S.account);
+    const go = async v => { if (!(v >= 10000)) { $('#capmsg').textContent = '至少 1 萬'; return; }
+      if (!await ask(again ? '開新的一期？' : '開始模擬投資？', `<p>起始資金 <b>${fmt(v, 0)}</b> 元（虛擬資金）。</p>${again ? '<p>目前這一期會結束並保留成紀錄，之後不能再在那一期下單。</p>' : ''}`, again ? '開新的一期' : '開始')) return;
+      $('#capmsg').textContent = '建立中…'; try { await api('POST', { action: 'open', start_cash: v }); load(); } catch (e) { $('#capmsg').textContent = e.message; } };
     document.querySelectorAll('[data-cap]').forEach(b => b.onclick = () => go(+b.dataset.cap));
-    $('#impgo').onclick = async () => { const v = Math.max(0, +$('#impcash').value || 0); $('#capmsg').textContent = '帶入中…'; try { const r = await api('POST', { action: 'open', start_cash: v, import_real: true }); if (!r.imported) { $('#capmsg').textContent = '首頁「我的持股」目前沒有持股，已用現金開始。'; } load(); } catch (e) { $('#capmsg').textContent = e.message; } };
+    $('#impgo').onclick = async () => { const v = Math.max(0, +$('#impcash').value || 0);
+      if (!await ask('帶入真實持股開始？', `<p>會把首頁「我的持股」裡還沒賣的股票<b>複製一份</b>到模擬帳戶（真實持股不會被改動），另外放模擬現金 <b>${fmt(v, 0)}</b> 元。</p><p>損益照原本買進成本算。</p>${again ? '<p>目前這一期會結束並保留成紀錄。</p>' : ''}`, '帶入並開始')) return;
+      $('#capmsg').textContent = '帶入中…'; try { const r = await api('POST', { action: 'open', start_cash: v, import_real: true }); if (!r.imported) { $('#capmsg').textContent = '首頁「我的持股」目前沒有持股，已用現金開始。'; } load(); } catch (e) { $('#capmsg').textContent = e.message; } };
     $('#capgo').onclick = () => go(+$('#capx').value); const c = $('#capcancel'); if (c) c.onclick = render;
   }
 
@@ -196,14 +213,14 @@
     document.querySelectorAll('[data-qbuy]').forEach(qbuy);
     document.querySelectorAll('[data-bt]').forEach(c => c.onchange = () => { BF = [...document.querySelectorAll('[data-bt]:checked')].map(x => x.dataset.bt); try { localStorage.setItem('vtBF', JSON.stringify(BF)); } catch (e) {} c.closest('label').classList.toggle('on', c.checked); BMORE = 30; loadBuys(); });
     loadBuys();
-    document.querySelectorAll('[data-cancel]').forEach(b => b.onclick = async () => { try { await api('POST', { action: 'cancel', id: +b.dataset.cancel }); load(); } catch (e) { alert(e.message); } });
+    document.querySelectorAll('[data-cancel]').forEach(b => b.onclick = async () => { if (!await ask('取消這筆預約單？', '<p>取消後不會成交。</p>', '取消預約單', true)) return; try { await api('POST', { action: 'cancel', id: +b.dataset.cancel }); load(); } catch (e) { alert(e.message); } });
     const ns = $('#newseason'); if (ns) ns.onclick = () => { $('#vt').insertAdjacentHTML('afterbegin', startHtml(true)); bindStart(); window.scrollTo({ top: 0, behavior: 'smooth' }); };
   }
   const save = () => { try { sessionStorage.setItem('vtT', JSON.stringify(T)); } catch (e) {} };
   function pick(code) { T.code = code.toUpperCase(); $('#tcode').value = T.code; $('#wsugg').classList.add('hidden'); quote(T.code); }
   async function quote(code) {
     TQ = null; showInfo('查詢報價…');
-    try { const r = await authFetch(sb, '/api/quotes?codes=' + encodeURIComponent(code)); const j = await r.json(); TQ = (j.quotes || {})[code] || null; } catch (e) { TQ = null; }
+    try { const r = await authFetch(sb, '/api/quotes?codes=' + encodeURIComponent(code)); const j = await r.json(); TQ = (j.quotes || {})[code] || null; TQC = code; } catch (e) { TQ = null; }
     showInfo();
   }
   function showInfo(msg) {
@@ -217,7 +234,20 @@
   }
   async function submit() {
     const msg = $('#tmsg'); if (!T.code) { msg.textContent = '請先輸入股票'; return; }
-    const sh = T.unit === 'lot' ? T.qty * 1000 : T.qty; $('#tgo').disabled = true; msg.textContent = '送出中…';
+    const sh = T.unit === 'lot' ? T.qty * 1000 : T.qty;
+    if (!TQ || TQC !== T.code) await quote(T.code);
+    const px = TQ && TQ.price; const amt = px ? px * sh : NaN; const buy = T.side === 'buy';
+    const cost = Number.isFinite(amt) ? (buy ? amt + fee(amt) : amt - fee(amt) - Math.round(amt * 0.003)) : NaN;
+    const pos = (S.positions || []).find(p => p.code === T.code);
+    const ok = await ask(`確認${buy ? '模擬買進' : '模擬賣出'}？`, `<table class="tbl vtconf">
+      <tr><td>股票</td><td><b>${esc(TQ ? TQ.name : '')} ${esc(T.code)}</b></td></tr>
+      <tr><td>${buy ? '買進' : '賣出'}</td><td><b class="${buy ? 'upc' : 'dnc'}">${fmt(sh, 0)} 股</b>${sh % 1000 === 0 ? `（${sh / 1000} 張）` : '（零股）'}</td></tr>
+      <tr><td>參考價</td><td>${px ? fmt(px) : '—'}（${S.marketOpen ? '盤中即時價' : '最新成交價'}，實際以送出當下為準）</td></tr>
+      <tr><td>${buy ? '約需付' : '約可拿回'}</td><td><b>${Number.isFinite(cost) ? fmt(cost, 0) : '—'}</b> 元（含手續費${buy ? '' : '、證交稅'}）</td></tr>
+      <tr><td>${buy ? '買後現金' : '賣後持有'}</td><td>${buy ? (Number.isFinite(cost) ? fmt(+S.account.cash - cost, 0) + ' 元' : '—') : fmt(Math.max(0, (pos ? +pos.shares : 0) - sh), 0) + ' 股'}</td></tr>
+      ${T.note ? `<tr><td>備註</td><td>${esc(T.note)}</td></tr>` : ''}</table><p class="muted small">這是模擬投資，用虛擬資金，不會動到真的錢和真實持股。</p>`, buy ? '確認買進' : '確認賣出');
+    if (!ok) { msg.textContent = '已取消，沒有下單。'; return; }
+    $('#tgo').disabled = true; msg.textContent = '送出中…';
     try { const r = await api('POST', { action: 'order', code: T.code, side: T.side, shares: sh, note: T.note }); msg.innerHTML = r.filled || true ? `✅ 已成交：${r.order.side === 'buy' ? '買進' : '賣出'} ${esc(r.order.name)} ${fmt(sh, 0)} 股 @ ${fmt(+r.order.price)}` : `🕘 已送出預約單，下個交易日開盤價成交`; T.note = ''; await load(true); $('#tmsg').innerHTML = msg.innerHTML; }
     catch (e) { msg.innerHTML = `<span class="err">${esc(e.message)}</span>`; }
     finally { const b = $('#tgo'); if (b) b.disabled = false; }

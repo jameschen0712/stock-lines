@@ -16,3 +16,9 @@
     sheet.querySelector('#msOut').onclick = () => { const b = document.getElementById('logout'); if (b) b.click(); }; };
   if (document.body) add(); else document.addEventListener('DOMContentLoaded', add);
 })();
+// 手機的卡片式表格：把表頭文字貼到每一格前面（例如「收盤 55.9」），不會看不懂數字是什麼
+(function () {
+  const lab = () => document.querySelectorAll('table.mct').forEach(t => { if (t.dataset.l === String(t.rows.length)) return; const h = t.rows[0] ? [...t.rows[0].cells].map(c => c.textContent.trim()) : []; for (let i = 1; i < t.rows.length; i++) [...t.rows[i].cells].forEach((c, k) => { if (h[k] && !c.dataset.l) c.dataset.l = h[k]; }); t.dataset.l = String(t.rows.length); });
+  const go = () => { lab(); new MutationObserver(() => { clearTimeout(go.t); go.t = setTimeout(lab, 80); }).observe(document.body, { childList: true, subtree: true }); };
+  if (document.body) go(); else document.addEventListener('DOMContentLoaded', go);
+})();

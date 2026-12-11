@@ -130,3 +130,4 @@ footer{padding:14px}
 tr.dim{opacity:.5}
 @media (max-width:700px){.vtsum{grid-template-columns:1fr 1fr}.tks{width:100%}.tk>*{flex:1 1 100%}.tq input{flex:1}}
 .btnlink.vtlink{background:#7c3aed;color:#fff}
+.vtimp{margin-top:14px;padding-top:12px;border-top:1px dashed #4c1d95}.vtimp p{margin:4px 0 8px}.vtimp input{width:130px;padding:8px}#impgo{background:#0e7490;color:#fff}

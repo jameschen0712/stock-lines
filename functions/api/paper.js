@@ -57,12 +57,21 @@ export async function onRequestPost({ request, env }) {
   let b; try { b = await request.json(); } catch (e) { return json({ error: '格式不對' }, 400); }
   try {
     if (b.action === 'open') {
-      const cash = Math.round(+b.start_cash); if (!(cash >= 10000 && cash <= 100000000)) return json({ error: '起始資金請在 1 萬到 1 億之間' }, 400);
+      const cash = Math.round(+b.start_cash); if (!(cash >= (b.import_real ? 0 : 10000) && cash <= 100000000)) return json({ error: '起始資金請在 1 萬到 1 億之間' }, 400);
       const old = await D.get(`vt_accounts?select=id,season&user_id=eq.${u.id}&order=season.desc&limit=1`);
       if (old.length) { await D.patch(`vt_accounts?user_id=eq.${u.id}&active=eq.true`, { active: false, ended_at: new Date().toISOString() }); await D.patch(`vt_orders?user_id=eq.${u.id}&status=eq.pending`, { status: 'cancelled', reason: '開新的一期，舊的預約單取消' }); }
-      const T = await Y.quotes(['t00']);
-      const [a] = await D.insert('vt_accounts', [{ user_id: u.id, email: u.email, season: old.length ? old[0].season + 1 : 1, start_cash: cash, cash, start_ix: T.t00 ? T.t00.price : null }]);
-      return json({ ok: true, account: a });
+      // 帶入真實持股：把目前還沒賣的持股複製一份（成本照真實買價），起始資金＝現金＋這些股票的現值，報酬從今天起算
+      let held = [];
+      if (b.import_real) {
+        const R = await D.get(`positions?select=code,name,buy_date,buy_price,shares&user_id=eq.${u.id}&sell_date=is.null`);
+        const g = {}; for (const r of R) { const k = r.code; const x = g[k] || (g[k] = { code: k, name: r.name, shares: 0, cost: 0, first_buy: r.buy_date }); x.shares += +r.shares; x.cost += +r.buy_price * +r.shares; if (r.buy_date < x.first_buy) x.first_buy = r.buy_date; }
+        held = Object.values(g).filter(x => x.shares > 0);
+      }
+      const T = await Y.quotes(['t00', ...held.map(h => h.code)]);
+      const mv = held.reduce((a, h) => a + (T[h.code] && T[h.code].price ? T[h.code].price : h.cost / h.shares) * h.shares, 0);
+      const [a] = await D.insert('vt_accounts', [{ user_id: u.id, email: u.email, season: old.length ? old[0].season + 1 : 1, start_cash: Math.round(cash + mv), cash, start_ix: T.t00 ? T.t00.price : null }]);
+      if (held.length) await D.insert('vt_positions', held.map(h => ({ account_id: a.id, user_id: u.id, code: h.code, name: (T[h.code] && T[h.code].name) || h.name, shares: h.shares, cost: Math.round(h.cost), first_buy: h.first_buy, signal: 'real' })));
+      return json({ ok: true, account: a, imported: held.length });
     }
     const acct = await activeAcct(D, u.id); if (!acct) return json({ error: '還沒有模擬帳戶，請先開始' }, 400);
     if (b.action === 'cancel') {

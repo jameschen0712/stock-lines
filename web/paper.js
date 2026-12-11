@@ -7,7 +7,7 @@
   const fmt = (v, d) => Number.isFinite(+v) ? (+v).toLocaleString('zh-TW', { minimumFractionDigits: d ?? (Math.abs(v) >= 1000 ? 0 : 2), maximumFractionDigits: d ?? (Math.abs(v) >= 1000 ? 0 : 2) }) : '—';
   const pct = (v, d = 1) => Number.isFinite(v) ? (v >= 0 ? '+' : '') + (v * 100).toFixed(d) + '%' : '—';
   const cls = v => v > 0 ? 'upc' : v < 0 ? 'dnc' : '';
-  const SIG = { swing: ['波段買點', '#ff1f1f'], short: ['短線買點', '#fb923c'], other: ['其他買點', '#64748b'], none: ['自己判斷', '#334155'] };
+  const SIG = { swing: ['波段買點', '#ff1f1f'], short: ['短線買點', '#fb923c'], other: ['其他買點', '#64748b'], none: ['自己判斷', '#334155'], real: ['帶入的真實持股', '#0e7490'] };
   const FEE = 0.001425, fee = a => Math.max(20, Math.round(a * FEE));
 
   async function boot() { const { data } = await sb.auth.getSession(); if (!data.session) { $('#login').classList.remove('hidden'); return; } $('#login').classList.add('hidden'); $('#app').classList.remove('hidden'); start(); }
@@ -35,11 +35,14 @@
     return `<section class="block"><div class="vtstart"><h2>${again ? '開新的一期' : '開始模擬投資'}</h2>
       <p class="muted">選一個起始資金。${again ? '目前這一期的成績會保留成紀錄，未成交的預約單會取消。' : '之後可以隨時開新的一期，舊的成績會保留。'}</p>
       <div class="caps">${[100000, 500000, 1000000].map(v => `<button data-cap="${v}">${v / 10000} 萬</button>`).join('')}<label>自訂 <input id="capx" type="number" min="10000" step="10000" placeholder="例如 300000"></label><button id="capgo" class="ghost">用自訂金額</button></div>
+      <div class="vtimp"><b>或：帶入我目前的真實持股</b><p class="muted small">把首頁「我的持股」裡還沒賣的股票複製一份到模擬帳戶（真實持股不會被改動），再加上一筆模擬現金，練習接下來怎麼調整。報酬從今天開始算。</p>
+        <label>另外再放模擬現金 <input id="impcash" type="number" min="0" step="10000" value="100000"> 元</label> <button id="impgo">帶入真實持股開始</button></div>
       ${again ? '<button id="capcancel" class="ghost small">取消</button>' : ''}<p id="capmsg" class="muted small"></p></div></section>`;
   }
   function bindStart() {
     const go = async v => { if (!(v >= 10000)) { $('#capmsg').textContent = '至少 1 萬'; return; } $('#capmsg').textContent = '建立中…'; try { await api('POST', { action: 'open', start_cash: v }); load(); } catch (e) { $('#capmsg').textContent = e.message; } };
     document.querySelectorAll('[data-cap]').forEach(b => b.onclick = () => go(+b.dataset.cap));
+    $('#impgo').onclick = async () => { const v = Math.max(0, +$('#impcash').value || 0); $('#capmsg').textContent = '帶入中…'; try { const r = await api('POST', { action: 'open', start_cash: v, import_real: true }); if (!r.imported) { $('#capmsg').textContent = '首頁「我的持股」目前沒有持股，已用現金開始。'; } load(); } catch (e) { $('#capmsg').textContent = e.message; } };
     $('#capgo').onclick = () => go(+$('#capx').value); const c = $('#capcancel'); if (c) c.onclick = render;
   }
 
@@ -57,7 +60,7 @@
     const done = (S.orders || []).filter(o => o.status === 'filled');
     const sells = done.filter(o => o.side === 'sell');
     // 照系統買點 vs 自己判斷：用賣出那筆對應的買進標記（同代號最近一次買進）
-    const bySig = {}; for (const s of sells) { const b = done.filter(o => o.side === 'buy' && o.code === s.code && o.filled_at <= s.filled_at).sort((x, y) => x.filled_at < y.filled_at ? 1 : -1)[0]; const k = (b && b.signal) || 'none'; const g = bySig[k] || (bySig[k] = { n: 0, w: 0, pnl: 0 }); g.n++; if (+s.pnl > 0) g.w++; g.pnl += +s.pnl; }
+    const bySig = {}; for (const s of sells) { const b = done.filter(o => o.side === 'buy' && o.code === s.code && o.filled_at <= s.filled_at).sort((x, y) => x.filled_at < y.filled_at ? 1 : -1)[0]; const k = b ? (b.signal || 'none') : 'real'; const g = bySig[k] || (bySig[k] = { n: 0, w: 0, pnl: 0 }); g.n++; if (+s.pnl > 0) g.w++; g.pnl += +s.pnl; }
     const pending = (S.orders || []).filter(o => o.status === 'pending');
     const cards = (S.pulse && S.pulse.cards) || [];
     $('#vt').innerHTML = `

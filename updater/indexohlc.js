@@ -8,7 +8,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 async function get(url) { for (let k = 0; k < 3; k++) { try { const r = await fetch(url, { ...UA, signal: AbortSignal.timeout(20000) }); return await r.json(); } catch (e) { await sleep(4000 * (k + 1)); } } return null; }
 async function month(ym) {
   const q = ym.replace('-', '') + '01';
-  const a = await get(`https://www.twse.com.tw/rwd/zh/indicesReport/MI_5MINS_HIST?date=${q}&response=json`); await sleep(2500);
+  const a = await get(`https://www.twse.com.tw/rwd/zh/TAIEX/MI_5MINS_HIST?date=${q}&response=json`); await sleep(2500);
   const b = await get(`https://www.twse.com.tw/rwd/zh/afterTrading/FMTQIK?date=${q}&response=json`); await sleep(2500);
   const V = {}; for (const r of (b && b.data) || []) V[ad(r[0])] = Math.round(num(r[2]) / 1e6); // 成交金額（百萬元）
   const rows = []; for (const r of (a && a.data) || []) { const d = ad(r[0]); const o = num(r[1]), h = num(r[2]), l = num(r[3]), c = num(r[4]); if (c > 0) rows.push({ d, o, h, l, c, v: V[d] ?? null }); }

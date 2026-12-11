@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0e1520">
+<title>股脈｜今日買點</title>
+<meta name="claude:search" content="股脈今日買點：列出今天出現買點的台股，分成上班族波段買點（13:00 尾盤買、抱 40 個交易日）與短線買點（隔天開盤買），每檔附理由，點開可直接看 K 線走勢與指標。深色看盤風格。">
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="today.css">
+</head>
+<body>
+<div id="login" class="screen hidden">
+  <form id="loginForm" class="card">
+    <h1 class="brand"></h1>
+    <p class="muted">請用管理者給你的帳號登入</p>
+    <input id="email" type="text" placeholder="帳號（Email 或帳號名稱）" autocomplete="username" autocapitalize="none" required>
+    <input id="password" type="password" placeholder="密碼" autocomplete="current-password" required>
+    <button type="submit">登入</button>
+    <p id="loginErr" class="err"></p>
+  </form>
+</div>
+<div id="app" class="today hidden">
+  <header>
+    <a class="brand" href="./" title="回首頁"></a>
+    <nav class="nav"><a href="./" data-keep>今日操作</a><a class="on" href="buy.html">今日買點</a><a href="chart.html" data-keep>個股走勢</a><a href="pulse.html" data-keep>個股把脈</a><a href="help.html">教學</a></nav>
+    <span class="grow"></span>
+    <button id="logout" class="ghost" title="登出">登出</button>
+  </header>
+  <section id="status" class="status"></section>
+
+  <section class="block">
+    <h2>🔺 波段買點（上班族）<span class="count" id="swCount"></span></h2>
+    <p class="muted small" id="swSub"></p>
+    <div id="sw" class="buylist"></div>
+  </section>
+
+  <section class="block">
+    <h2>短線買點（隔天開盤買）<span class="count" id="stCount"></span></h2>
+    <p class="muted small" id="stSub"></p>
+    <div id="st" class="buylist"></div>
+  </section>
+
+  <section class="block">
+    <h2>最近 10 個交易日的波段買點</h2>
+    <p class="muted small">之前出現過的波段買點和到現在的漲跌，看訊號之後通常怎麼走。已經過了 13:00 尾盤買的時機，不是今天要買。</p>
+    <div id="hist"></div>
+  </section>
+
+  <footer><p class="muted small">波段買點：強勢股急殺、恐慌反轉日，當天 13:00～13:25 條件仍成立就尾盤買，抱 40 個交易日收盤賣。2015–2026 以收盤價回測 581 次、85% 賺錢、平均 +23%，最差的 10% 虧 6% 以上、最差一筆 −37%；訊號集中在大跌時期。短線買點：隔天開盤買、漲 3～5% 停利、最多 20 個交易日。只含上市普通股。歷史回測不保證未來，不是投資建議。</p></footer>
+</div>
+<script src="vendor/supabase.js"></script>
+<script src="config.js"></script>
+<script src="auth.js"></script>
+<script src="lines.js"></script>
+<script src="chart.js"></script>
+<script src="buy.js"></script>
+</body>
+</html>

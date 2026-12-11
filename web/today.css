@@ -92,3 +92,10 @@ footer{padding:14px}
 }
 
 .swingact{background:#3a1212;border-radius:8px;padding:6px 8px}
+.buylist{display:grid;grid-template-columns:repeat(auto-fill,minmax(360px,1fr));gap:10px;margin-top:8px}
+.buyc{background:var(--panel);border:1px solid var(--line);border-left:5px solid #fb923c;border-radius:12px;padding:10px 14px;display:flex;flex-direction:column;gap:6px}
+.buyc.swing{border-left-color:#ff1f1f}.buyc.open{grid-column:1/-1}
+.buyc p{margin:0}.buyc .tap{cursor:pointer}.buyc .chev{color:var(--muted);margin-left:6px}.buyc.open .chev{transform:rotate(180deg)}
+.buyc .mini canvas{width:100%;height:360px;display:block}.buyc .mtitle{margin:4px 0}
+.ghostlink{background:transparent!important;color:var(--accent)!important;border:1px solid var(--line)}
+@media (max-width:700px){.buylist{grid-template-columns:1fr}.buyc .mini canvas{height:320px}}

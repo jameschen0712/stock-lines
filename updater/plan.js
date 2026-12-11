@@ -107,6 +107,16 @@ function buildPlan(stocks, rowsByCode, index) {
       m20: +(m20 + (u.R[n - 1].raw.c - C[n - 1])).toFixed(2), val20: Math.round(u.val20) });
   }
   strong.sort((a, b) => b.r120 - a.r120); strong.splice(15);
-  return { d, generated: new Date().toISOString(), market, rules: RULES, r20cut: +r20cut.toFixed(4), panicN: PANIC_N, buys, watch, strong };
+  // 上班族波段買點（13:00 尾盤買、抱 40 個交易日）：強勢股急殺（每天都可成立）＋恐慌反轉日前 10 大
+  const swing = [];
+  const panicTop = new Set(market.panic ? panicList.slice().sort((a, b) => b.val20 - a.val20).slice(0, 10).map(u => u.code) : []);
+  for (const u of U) {
+    const a = condA(u.mom0, u.r20, r20cut), p = panicTop.has(u.code); if (!a && !p) continue;
+    const last = u.R[u.n - 1];
+    swing.push({ code: u.code, name: u.name, close: last.raw.c, open: last.raw.o, high: last.raw.h, low: last.raw.l, mom: +u.mom0.toFixed(4), r20: +u.r20.toFixed(4), val20: Math.round(u.val20), rules: (p ? 'P' : '') + (a ? 'A' : ''),
+      why: (p ? `恐慌反轉日（${market.panicCount} 檔同時超跌後拉長紅），成交值前 10 大。` : '') + (a ? `比 26 日均線低 ${pct(-u.mom0)}，但近 20 天漲跌 ${pct(u.r20)} 仍在上市股前 20%（強勢股急殺）。` : '') });
+  }
+  swing.sort((a, b) => b.rules.length - a.rules.length || b.val20 - a.val20);
+  return { d, generated: new Date().toISOString(), market, rules: RULES, r20cut: +r20cut.toFixed(4), panicN: PANIC_N, buys, watch, strong, swing };
 }
 module.exports = { buildPlan, RULES, adjust };

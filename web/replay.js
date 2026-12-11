@@ -55,6 +55,7 @@
 
   async function start() {
     try { IDX = await getJ('data/replay/index.json'); NAMES = await getJ('data/replay/names.json'); loadSectors().then(() => { if (R && !R.done && $('#blist')) renderDay(); }); } catch (e) { $('#rp').innerHTML = `<p class="err block">練習資料讀取失敗：${esc(e.message)}</p>`; return; }
+    $('#rpRec').onclick = () => renderRecords();
     $('#rpHelp').onclick = () => tour(R && !R.done ? DAY_TOUR : INTRO_TOUR);
     R = LS.get('rp:cur', null);
     if (!R || R.done) { try { const j = await apiGet('?playing=1'); if (j.row && j.row.state && j.row.state.days) { R = { ...j.row.state, srvId: j.row.id }; LS.set('rp:cur', R); } } catch (e) {} } // 換裝置接著練
@@ -74,13 +75,13 @@
         <select id="oMonth" class="sel hidden">${months.filter(m => !IDX.playFrom || m >= IDX.playFrom.slice(0, 7)).map(m => `<option value="${m}">${m.replace('-', ' 年 ')} 月</option>`).join('')}</select></div>
       <div class="rpopt"><label class="rpblind"><input type="checkbox" id="oBlind"> <b>盲測模式</b>：隱藏日期（K 線也不顯示月份），避免想起當時的行情，結算時才揭曉</label></div>
       <div class="rpopt"><h3>3. 起始資金</h3><div class="seg3" id="oCap">${[[100000, '10 萬'], [500000, '50 萬'], [1000000, '100 萬']].map(([v, t], k) => `<button data-cap="${v}" class="${k === 0 ? 'on' : ''}"><b>${t}</b></button>`).join('')}</div></div>
-      <button id="go" class="rpgo">開始練習 ▶</button> <button id="tut" class="ghost">先看新手教學</button>
+      <button id="go" class="rpgo">開始練習 ▶</button> <button id="tut" class="ghost">先看新手教學</button> <button id="recs" class="ghost">看練習紀錄</button>
       <p class="muted small">可以練習的期間：${esc(IDX.playFrom || IDX.first)} ～ ${esc(IDX.last)}。</p></section>
       <div id="chBox"></div><div id="srvHist"></div>
       ${H.length ? `<section class="block" id="localHist"><h2>我的練習紀錄</h2><div class="scroll"><table class="tbl"><tr><th>結算日</th><th>期間</th><th>天數</th><th>起始資金</th><th>結束資金</th><th>報酬</th><th>同期大盤</th><th>交易</th></tr>${H.slice().reverse().map(h => `<tr><td>${esc(h.at.slice(0, 10))}</td><td>${esc(h.from)} ～ ${esc(h.to)}</td><td>${h.n}</td><td>${fmt(h.cash0, 0)}</td><td>${fmt(h.total, 0)}</td><td class="${cls(h.ret)}">${pct(h.ret, 2)}</td><td class="${cls(h.ixRet)}">${pct(h.ixRet, 2)}</td><td>${h.trades}</td></tr>`).join('')}</table></div></section>` : ''}`;
     const pickOne = (box, attr) => $(box).onclick = e => { const b = e.target.closest(`[data-${attr}]`); if (!b) return; $(box).querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); if (attr === 'when') $('#oMonth').classList.toggle('hidden', b.dataset.when !== 'pick'); };
     pickOne('#oLen', 'len'); pickOne('#oWhen', 'when'); pickOne('#oCap', 'cap');
-    $('#tut').onclick = () => tour(INTRO_TOUR);
+    $('#tut').onclick = () => tour(INTRO_TOUR); $('#recs').onclick = () => renderRecords();
     $('#go').onclick = async () => {
       const n = +$('#oLen .on').dataset.len, cap = +$('#oCap .on').dataset.cap, when = $('#oWhen .on').dataset.when;
       $('#go').disabled = true; $('#go').textContent = '準備中…';
@@ -446,7 +447,7 @@
     const best = sells.slice().sort((a, b) => b.pnl - a.pnl)[0], worst = sells.slice().sort((a, b) => a.pnl - b.pnl)[0];
     const sysRet = await sysBench().catch(() => null);
     const sum = { at: new Date().toISOString(), from: R.days[0], to: d, n: R.i + 1, cash0: R.cash0, total: Math.round(total), ret, ixRet, mdd, trades: R.orders.length, sysRet, blind: R.blind };
-    const H = LS.get('rp:hist', []); H.push(sum); LS.set('rp:hist', H.slice(-50));
+    const H = LS.get('rp:hist', []); H.push({ ...sum, id: R.id }); LS.set('rp:hist', H.slice(-50));
     R.done = true; R.result = { ...sum, wins, sells: sells.length, bySig, best, worst }; save();
     // 存到伺服器（管理者看得到）
     R.result.review = teacher(R.result);
@@ -455,6 +456,26 @@
     save();
     if (R.tasks) LS.set('rp:tasksDone', true);
     renderResult();
+  }
+  function keepResult() { // 結算畫面存一份在這台裝置，之後從「練習紀錄」可以再打開（最多留 20 份）
+    try { const el = document.querySelector('.rpres'); if (!el || !R) return; const key = 'rp:res:' + R.id; localStorage.setItem(key, el.outerHTML.replace(/<p><button id="again"[\s\S]*?<\/p>/, '').replace(/<button id="resave"[^>]*>[^<]*<\/button>/, ''));
+      const keys = LS.get('rp:resKeys', []).filter(k => k !== key); keys.push(key); while (keys.length > 20) localStorage.removeItem(keys.shift()); LS.set('rp:resKeys', keys); } catch (e) {}
+  }
+  // 練習紀錄：這台裝置的＋伺服器的，點「看結果」打開當時的結算畫面
+  async function renderRecords() {
+    const playing = R && !R.done; $('#rpInfo').textContent = '｜練習紀錄';
+    const local = LS.get('rp:hist', []).slice().reverse();
+    let srv = []; try { srv = (await apiGet('?replays=1')).rows.filter(h => h.status !== 'playing'); } catch (e) {}
+    const rows = local.map(h => ({ at: h.at, from: h.from, to: h.to, n: h.n, cash0: h.cash0, total: h.total, ret: h.ret, ixRet: h.ixRet, trades: h.trades, key: h.id && localStorage.getItem('rp:res:' + h.id) ? 'rp:res:' + h.id : null }));
+    for (const h of srv) if (!rows.some(r => r.from === h.from_d && r.to === h.to_d && Math.abs(r.total - +h.total) < 2)) rows.push({ at: h.created_at, from: h.from_d, to: h.to_d, n: h.n, cash0: +h.cash0, total: +h.total, ret: +h.ret, ixRet: +h.ix_ret, trades: h.trades, srv: h.id });
+    rows.sort((a, b) => String(b.at).localeCompare(String(a.at)));
+    $('#rp').innerHTML = `<section class="block"><h2>我的練習紀錄 <span class="count">${rows.length ? rows.length + ' 次' : ''}</span></h2>
+      <p>${playing ? '<button id="back" class="rpgo">◀ 回到練習（進度都在）</button>' : '<button id="back" class="rpgo">開始新的練習 ▶</button>'}</p>
+      ${rows.length ? `<div class="scroll"><table class="tbl"><tr><th>結算日</th><th>期間</th><th>天數</th><th>起始</th><th>結束</th><th>報酬</th><th>同期大盤</th><th>交易</th><th></th></tr>${rows.map((h, k) => `<tr><td>${esc(String(h.at).slice(0, 10))}</td><td>${esc(h.from)} ～ ${esc(h.to)}</td><td>${h.n}</td><td>${fmt(h.cash0, 0)}</td><td>${fmt(h.total, 0)}</td><td class="${cls(h.ret)}">${pct(h.ret, 2)}</td><td class="${cls(h.ixRet)}">${pct(h.ixRet, 2)}</td><td>${h.trades}</td><td>${h.key || h.srv ? `<button class="small" data-rec="${k}">看結果</button>` : '<span class="muted small">這筆沒有留明細</span>'}</td></tr>`).join('')}</table></div>` : '<p class="muted">還沒有完成的練習。</p>'}
+      <p class="muted small">完整的結算畫面存在這台裝置（最近 20 次）；換裝置時會顯示伺服器上的成績和每筆交易。</p></section>`;
+    $('#back').onclick = async () => { if (playing) { await month(D().slice(0, 7)); renderDay(); } else { localStorage.removeItem('rp:cur'); R = null; renderSetup(); } window.scrollTo({ top: 0 }); };
+    document.querySelectorAll('[data-rec]').forEach(b => b.onclick = () => { const h = rows[+b.dataset.rec]; const html = h.key && localStorage.getItem(h.key);
+      if (html) { $('#rp').innerHTML = `<p><button id="toRec" class="ghost">◀ 回到練習紀錄</button></p>` + html; $('#toRec').onclick = renderRecords; window.scrollTo({ top: 0 }); } else viewReplay(h.srv); });
   }
   function renderResult() {
     const X = R.result; $('#rpInfo').textContent = '｜結算';
@@ -484,9 +505,9 @@
           if (left) { const b = barAt(o.code, D()); const p0 = R.pos[o.code]; if (b) { pl += b.c * p0.sh - p0.cost; tail = S2.length ? '部分賣出，其餘到期還持有' : '到期還持有（用結算日收盤價算）'; } }
           const base = o.px * o.sh + (o.fee || 0); res = `<b class="${cls(pl)}">${fmt(pl, 0)}</b>（${pct(pl / base)}，${tail}）`; }
         return `<tr><td>${esc(o.d)}</td><td>${esc(o.name)}</td><td>${o.side === 'buy' ? '<b class="upc">買</b>' : '<b class="dnc">賣</b>'}${o.side === 'buy' ? `<span class="muted small"> ${SIGN[o.sig] || ''}</span>` : ''}</td><td>${fmt(o.px)}</td><td>${res}</td><td class="muted">${esc(o.note || '')}</td></tr>`; }).join('')}</table></div><p class="muted small">回頭看「當時的想法」和結果：哪些判斷是對的、哪些是衝動？下次下單時寫下理由，回顧會更有用。</p>` : ''}
-      <p><button id="again" class="rpgo">再練一次 ▶</button></p></section>`;
+      <p><button id="again" class="rpgo">再練一次 ▶</button> <button id="recs2" class="ghost">看練習紀錄</button></p></section>`;
     const rs = $('#resave'); if (rs) rs.onclick = async () => { rs.disabled = true; rs.textContent = '存檔中…'; try { await apiPost({ action: 'replay_save', id: R.srvId || null, result: { ...R.result, blind: R.blind, challenge: R.challenge, orders: R.orders } }); R.result.saved = true; save(); renderResult(); } catch (e) { rs.disabled = false; rs.textContent = '重新存檔'; alert('存檔失敗：' + e.message); } };
-    drawEq(); $('#again').onclick = async () => { if (!await ask('再練一次？', '<p>這次的成績已經存好了，會回到開始畫面。</p>', '再練一次')) return; localStorage.removeItem('rp:cur'); R = null; renderSetup(); window.scrollTo({ top: 0 }); };
+    drawEq(); keepResult(); $('#recs2').onclick = () => renderRecords(); $('#again').onclick = async () => { if (!await ask('再練一次？', '<p>這次的成績已經存好了，會回到開始畫面。</p>', '再練一次')) return; localStorage.removeItem('rp:cur'); R = null; renderSetup(); window.scrollTo({ top: 0 }); };
   }
   function drawEq() {
     const el = $('#eqc'); if (!el || R.eq.length < 2) return; const E = R.eq; const W = el.clientWidth || 600, H = 180, m = { l: 8, r: 52, t: 8, b: 18 };

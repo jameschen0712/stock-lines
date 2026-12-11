@@ -81,6 +81,21 @@
     <div id="tg"></div>
   </section>
 
+  <section class="block" id="impBlock">
+    <h2>截圖匯入持股</h2>
+    <p class="muted small">把券商 App「庫存」頁截圖上傳，系統會讀出代號、股數、成本，你確認或修改後一次匯入。截圖只在你的手機／電腦上辨識，不會上傳到伺服器。</p>
+    <div class="imp-in">
+      <label class="filebtn">選擇截圖<input id="impFile" type="file" accept="image/*" multiple hidden></label>
+      <span class="muted small">或直接貼上截圖（Ctrl+V／長按貼上）</span>
+      <details><summary class="small">沒有截圖？改貼文字</summary>
+        <textarea id="impText" rows="4" placeholder="一行一檔：代號 股數 平均成本&#10;2330 2000 580.5&#10;6488 188 1062.69"></textarea>
+        <button id="impTextGo" class="small">讀取文字</button>
+      </details>
+    </div>
+    <div id="impStatus" class="muted small"></div>
+    <div id="impTable"></div>
+  </section>
+
   <section class="block">
     <h2>持股登記</h2>
     <form id="posForm" class="posform">
@@ -107,6 +122,7 @@
 <script src="vendor/supabase.js"></script>
 <script src="config.js"></script>
 <script src="lines.js"></script>
+<script src="importparse.js"></script>
 <script src="pulsecard.js"></script>
 <script src="today.js"></script>
 </body>

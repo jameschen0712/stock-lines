@@ -406,6 +406,63 @@
     $('#capOk').onclick = async () => { const v = +$('#capEdit input').value; if (v > 0) { CAP = v; await api.setCapital(v); } render(); };
   });
 
+
+  // ---------- 截圖匯入持股（瀏覽器內 OCR，不上傳） ----------
+  let IMP = [];
+  const loadScript = src => new Promise((ok, no) => { if (window.Tesseract) return ok(); const t = document.createElement('script'); t.src = src; t.onload = ok; t.onerror = () => no(new Error('辨識程式下載失敗，請檢查網路')); document.head.appendChild(t); });
+  async function ocr(files) {
+    const st = $('#impStatus');
+    try {
+      st.textContent = '下載辨識程式（第一次約 20MB，之後會快很多）…';
+      await loadScript('https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js');
+      const w = await Tesseract.createWorker(['chi_tra', 'eng'], 1, { logger: m => { if (m.status === 'recognizing text') st.textContent = `辨識中… ${Math.round(m.progress * 100)}%`; else if (/load/.test(m.status)) st.textContent = '載入中文字庫…'; } });
+      await w.setParameters({ preserve_interword_spaces: '1' });
+      let text = '';
+      for (const f of files) { const { data } = await w.recognize(f); text += '\n' + data.text; }
+      await w.terminate();
+      useParsed(HoldingParse.parse(text, NAMES), text);
+    } catch (e) { st.innerHTML = `<span class="err">${esc(e.message || e)}</span>`; }
+  }
+  function useParsed(rows, raw) {
+    const held = new Set(POS.filter(p => !p.sell_date).map(p => p.code));
+    IMP = rows.map(r => ({ ...r, name: r.name || NAMES[r.code] || '', on: true, replace: held.has(r.code), dup: held.has(r.code) }));
+    $('#impStatus').innerHTML = IMP.length ? `讀到 ${IMP.length} 檔。<b>請逐一核對</b>，數字不對就直接改，沒問題再按「全部匯入」。` : `沒讀到持股。可以換一張清楚一點的截圖，或改用「貼文字」。${raw ? `<details><summary>看辨識出來的文字</summary><pre class="small">${esc(raw.slice(0, 2000))}</pre></details>` : ''}`;
+    renderImp();
+  }
+  function renderImp() {
+    const el = $('#impTable'); if (!IMP.length) { el.innerHTML = ''; return; }
+    el.innerHTML = `<div class="scroll"><table class="tbl imp"><tr><th>匯入</th><th>代號</th><th>名稱</th><th>股數</th><th>平均成本</th><th>買進日</th><th>說明</th></tr>${IMP.map((r, i) => `<tr>
+      <td><input type="checkbox" data-i="${i}" data-k="on" ${r.on ? 'checked' : ''}></td>
+      <td><input data-i="${i}" data-k="code" value="${esc(r.code)}" size="6"></td>
+      <td><input data-i="${i}" data-k="name" value="${esc(r.name)}" size="7"></td>
+      <td><input data-i="${i}" data-k="shares" type="number" min="1" value="${r.shares ?? ''}" size="7" class="${r.shares ? '' : 'need'}"></td>
+      <td><input data-i="${i}" data-k="cost" type="number" step="0.01" min="0" value="${r.cost ?? ''}" size="8" class="${r.cost ? '' : 'need'}"></td>
+      <td><input data-i="${i}" data-k="date" type="date" value="${esc(r.date || taipeiNow().date)}"></td>
+      <td class="small">${r.how ? esc('成本：' + r.how) : '<span class="err">請填成本</span>'}${r.dup ? `<br><label><input type="checkbox" data-i="${i}" data-k="replace" ${r.replace ? 'checked' : ''}> 取代原本的登記</label>` : ''}</td></tr>`).join('')}</table></div>
+      <div class="btns"><button id="impGo">全部匯入</button><button id="impAdd" class="ghost small">＋加一列</button><button id="impClear" class="ghost small">清除</button><span id="impMsg" class="muted small"></span></div>
+      <p class="muted small">規則一律記為「自己買的」。買進日不知道的話用今天就好，只影響持有天數。</p>`;
+    el.querySelectorAll('input[data-k]').forEach(inp => inp.onchange = () => { const r = IMP[+inp.dataset.i], k = inp.dataset.k; r[k] = inp.type === 'checkbox' ? inp.checked : inp.type === 'number' ? (inp.value === '' ? null : +inp.value) : inp.value.trim(); if (k === 'code' && !r.name) { r.name = NAMES[r.code] || ''; renderImp(); } });
+    $('#impAdd').onclick = () => { IMP.push({ code: '', name: '', shares: null, cost: null, on: true, how: '手動' }); renderImp(); };
+    $('#impClear').onclick = () => { IMP = []; $('#impStatus').textContent = ''; renderImp(); };
+    $('#impGo').onclick = async () => {
+      const rows = IMP.filter(r => r.on);
+      const bad = rows.filter(r => !/^[0-9A-Za-z]{4,6}$/.test(r.code || '') || !(r.shares > 0) || !(r.cost > 0));
+      if (bad.length) { $('#impMsg').innerHTML = `<span class="err">${bad.map(r => r.code || '空白列').join('、')} 的代號、股數或成本還沒填好</span>`; return; }
+      $('#impMsg').textContent = '匯入中…';
+      try {
+        for (const r of rows) {
+          if (r.replace) for (const p of POS.filter(p => !p.sell_date && p.code === r.code)) await api.delPos(p.id);
+          await api.addPos({ code: r.code, name: r.name || NAMES[r.code] || null, rule: 'X', buy_date: r.date || taipeiNow().date, buy_price: r.cost, shares: Math.round(r.shares), tp: null, max_days: null });
+        }
+        IMP = []; renderImp(); $('#impStatus').textContent = `✅ 已匯入 ${rows.length} 檔`;
+        await reloadPos(); load(true); loadPulse(true);
+      } catch (e) { $('#impMsg').innerHTML = `<span class="err">匯入失敗：${esc(e.message || e)}</span>`; }
+    };
+  }
+  $('#impFile').addEventListener('change', e => { const f = [...e.target.files]; if (f.length) ocr(f); e.target.value = ''; });
+  document.addEventListener('paste', e => { const f = [...(e.clipboardData || {}).items || []].filter(i => i.type.startsWith('image/')).map(i => i.getAsFile()); if (f.length && !$('#app').classList.contains('hidden')) { e.preventDefault(); ocr(f); } });
+  $('#impTextGo').addEventListener('click', () => useParsed(HoldingParse.parse($('#impText').value, NAMES), $('#impText').value));
+
   async function reloadPos() { POS = (await api.positions()).map(p => ({ ...p, buy_price: +p.buy_price, sell_price: p.sell_price == null ? null : +p.sell_price })); render(); loadHistories(); }
   async function load(force) {
     const codes = ['t00', 'o00', ...new Set([...(PLAN ? PLAN.buys.map(b => b.code) : []), ...POS.filter(p => !p.sell_date).map(p => p.code), ...(PLAN ? PLAN.watch.map(w => w.code) : []), ...RECENT.flatMap(d => (d.buys || []).map(b => b.code))])].slice(0, 600);

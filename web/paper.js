@@ -24,10 +24,15 @@
   let S = null, STOCKS = [], T = { code: '', side: 'buy', unit: 'lot', qty: 1, note: '' }, TQ = null, ADMIN = null;
   const pre = new URLSearchParams(location.search); if (pre.get('buy')) T.code = pre.get('buy'); if (pre.get('sell')) { T.code = pre.get('sell'); T.side = 'sell'; }
 
-  async function load() {
+  let PAT = 0;
+  async function load(force) {
+    const keepPulse = S && S.pulse;
     try { S = await api('GET'); } catch (e) { $('#vt').innerHTML = `<p class="err block">${esc(e.message)}</p>`; return; }
-    try { ADMIN = await api('GET', null, '?all=1'); } catch (e) { ADMIN = null; }
+    if (keepPulse && S.positions && S.positions.length) S.pulse = keepPulse; // 先用上一次的建議，背景再更新
     render(); if (T.code) quote(T.code);
+    // 慢的部分之後再補：模擬持股的導師建議、管理者的學員成績
+    if (S.account && S.positions && S.positions.length && (!keepPulse || Date.now() - PAT > 350e3 || force)) api('GET', null, '?pulse=1').then(r => { S.pulse = r.pulse; PAT = Date.now(); rerenderToday(); }).catch(() => {});
+    if (S.admin) api('GET', null, '?all=1').then(r => { ADMIN = r; const el = $('#adminBox'); if (el) el.outerHTML = adminHtml(); else if (!S.account) render(); }).catch(() => {});
   }
 
   // ---- 開始／重新開始 ----
@@ -50,7 +55,7 @@
   function render() {
     const now = S.now || {}; const A0 = S.account;
     $('#status').innerHTML = `<span><b>${esc((now.date || '').slice(5).replace('-', '/'))} ${esc(now.hm || '')}</b> <span class="tag ph-open">${S.marketOpen ? '盤中：用即時價成交' : '收盤後：用最新成交價成交'}</span></span><button id="rf" class="ghost small">更新</button>`;
-    $('#rf').onclick = load;
+    $('#rf').onclick = () => load(true);
     if (!A0) { $('#vtSeason').textContent = ''; $('#vt').innerHTML = startHtml(false) + adminHtml(); bindStart(); return; }
     $('#vtSeason').textContent = `｜第 ${A0.season} 期，${String(A0.started_at).slice(0, 10)} 開始`;
     const Q = S.quotes || {}; const P = S.positions || [];
@@ -87,7 +92,7 @@
       <section class="block"><h2>模擬持股 <span class="count">${P.length ? P.length + ' 檔' : ''}</span></h2>
         ${P.length ? `<div class="scroll"><table class="tbl vtt"><tr><th>股票</th><th>股數</th><th>平均成本</th><th>現價</th><th>損益</th><th>買進時</th><th></th></tr>${P.map(p => { const q = Q[p.code] || {}; const avg = +p.cost / +p.shares; const pl = q.price ? (q.price * +p.shares) / +p.cost - 1 : NaN; const s = SIG[p.signal || 'none'] || SIG.none;
           return `<tr><td><a href="chart.html#${esc(p.code)}">${esc(p.name)} ${esc(p.code)}</a></td><td>${fmt(+p.shares, 0)}</td><td>${fmt(avg)}</td><td>${fmt(q.price)}</td><td class="${cls(pl)}">${pct(pl)}（${q.price ? fmt(q.price * +p.shares - +p.cost, 0) : '—'}）</td><td><span class="tag" style="background:${s[1]};color:#fff">${s[0]}</span></td><td><button class="ghost small" data-sellc="${esc(p.code)}" data-sh="${+p.shares}">賣出</button></td></tr>`; }).join('')}</table></div>
-          ${cards.length ? `<details class="vtpulse"><summary>看模擬持股的病歷卡與導師建議</summary><div class="pcs">${cards.filter(c => !c.error).map(c => PulseUI.card(c)).join('')}</div></details>` : ''}` : '<p class="muted">還沒有模擬持股。可以從「今日買點」或「自選股」按「模擬買進」，或在上面下單。</p>'}
+          <div id="pulseBox">${pulseCards()}</div>` : '<p class="muted">還沒有模擬持股。可以從「今日買點」或「自選股」按「模擬買進」，或在上面下單。</p>'}
       </section>
 
       ${pending.length ? `<section class="block"><h2>舊的預約單</h2><div class="scroll"><table class="tbl"><tr><th>下單時間</th><th>股票</th><th>買賣</th><th>股數</th><th></th></tr>${pending.map(o => `<tr><td>${esc(new Date(o.created_at).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false }).slice(0, -3))}</td><td>${esc(o.name)} ${esc(o.code)}</td><td>${o.side === 'buy' ? '買' : '賣'}</td><td>${fmt(+o.shares, 0)}</td><td><button class="ghost small" data-cancel="${o.id}">取消</button></td></tr>`).join('')}</table></div></section>` : ''}
@@ -118,8 +123,8 @@
     const sw = TD && TD.swing.length ? `<div class="scroll"><table class="tbl"><tr><th>波段買點</th><th>${esc(TD.d.slice(5).replace('-', '/'))} 收盤</th><th>現價</th><th>建議買</th><th></th></tr>${TD.swing.map(x => { const q = Q[x.code] || {}; const px = q.price || x.close; const has = P.some(p => p.code === x.code);
       return `<tr><td><a href="chart.html#${esc(x.code)}">${esc(x.name)} ${esc(x.code)}</a> <span class="tag" style="background:#ff1f1f;color:#fff">${x.rules.includes('P') ? '恐慌日' : ''}${x.rules.includes('A') ? '強勢急殺' : ''}</span></td><td>${fmt(x.close)}</td><td>${q.price ? fmt(q.price) : '—'}</td><td>${has ? '已持有' : `${lots(px)} 張（約 ${fmt(lots(px) * px * 1000, 0)}）`}</td><td>${has ? '' : `<button class="small" data-qbuy="${esc(x.code)}" data-lots="${lots(px)}">帶入下單</button>`}</td></tr>`; }).join('')}</table></div>
       <p class="muted small">系統規則：下午 1 點左右進場，抱 40 個交易日。每筆約總資產 10%（最多 10 萬），最多同時 10 檔。回測勝率約 85%，但也出現過單筆 −37%。</p>` : `<p class="muted small">${TD ? `${esc(TD.d)} 收盤沒有波段買點。` : '計畫還沒產生。'}沒有買點時，照回測把閒置資金放在大盤（例如 0050）表現最好。</p>`;
-    return `<section class="block vttoday"><h2>今天建議的操作 <span class="muted small">${TD ? `大盤${TD.bull ? '在季線上（多頭）' : TD.bull === false ? '在季線下（空頭）' : ''}` : ''}</span></h2>
-      ${P.length ? `<h3>模擬持股怎麼調整</h3>${adv}${dueH}` : ''}
+    return `<section class="block vttoday" id="vttoday"><h2>今天建議的操作 <span class="muted small">${TD ? `大盤${TD.bull ? '在季線上（多頭）' : TD.bull === false ? '在季線下（空頭）' : ''}` : ''}</span></h2>
+      ${P.length ? `<h3>模擬持股怎麼調整</h3>${S.pulse ? adv : '<p class="muted small">導師建議計算中…</p>'}${dueH}` : ''}
       <h3>今天的波段買點</h3>${sw}
       <h3>今日買點（全部） <span class="muted small" id="blInfo"></span></h3>
       <div class="bltypes">${Object.entries(BT).map(([k, t]) => `<label class="tchip ${BF.includes(k) ? 'on' : ''}" style="--c:${t[1]}"><input type="checkbox" data-bt="${k}" ${BF.includes(k) ? 'checked' : ''}>${t[0]}${t[2] ? '<i>回測有效</i>' : ''}</label>`).join('')}</div>
@@ -133,9 +138,11 @@
   async function loadBuys() {
     const box = $('#buyList'); if (!box) return;
     try {
-      if (!PLANS) { const { data, error } = await sb.from('daily_plan').select('d,data').order('d', { ascending: false }).limit(3); if (error) throw error; PLANS = (data || []).map(r => ({ d: r.d, ...r.data })); }
-      const t = S.now; const P = PLANS.find(p => p.d < t.date), todayPlan = PLANS.find(p => p.d === t.date);
+      const t = S.now;
+      if (!PLANS) { const { data, error } = await sb.from('daily_plan').select('d,signals:data->signals,market:data->market,r20cut:data->r20cut,panicN:data->panicN').order('d', { ascending: false }).limit(2); if (error) throw error; PLANS = data || []; }
+      const P = PLANS.find(p => p.d < t.date), todayPlan = PLANS.find(p => p.d === t.date);
       const trading = t.dow > 0 && t.dow < 6 && t.hm >= '09:00' && !todayPlan;
+      if (trading && P && !P.state) { const { data } = await sb.from('daily_plan').select('state:data->state').eq('d', P.d).limit(1); P.state = data && data[0] ? data[0].state : null; } // 盤中即時才需要（比較大）
       if (Date.now() - BQAT > 100e3) { const codes = ['t00', ...new Set([...(trading && P && P.state ? Object.keys(P.state) : []), ...((todayPlan || PLANS[0] || {}).signals || []).map(s => s.code)])];
         const r = await authFetch(sb, '/api/quotes?codes=' + codes.slice(0, 1200).join(',')); BQ = (await r.json()).quotes || {}; BQAT = Date.now(); }
       let list = [], when = '';
@@ -157,10 +164,20 @@
   }
   const qbuy = b => b.onclick = () => { T.side = 'buy'; T.code = b.dataset.qbuy; T.unit = 'lot'; T.qty = +b.dataset.lots; T.note = b.dataset.note || '照系統波段買點'; render(); quote(T.code); $('#ticket').scrollIntoView({ behavior: 'smooth' }); };
 
+  function rerenderToday() {
+    const el = $('#vttoday'); if (!el) return; const total = +S.account.cash + (S.positions || []).reduce((a, p) => a + (((S.quotes || {})[p.code] || {}).price || +p.cost / +p.shares) * +p.shares, 0);
+    el.outerHTML = todayHtml(total); bindToday();
+    const pc = $('#pulseBox'); if (pc) pc.innerHTML = pulseCards();
+  }
+  function pulseCards() { const cards = (S.pulse && S.pulse.cards) || []; return cards.length ? `<details class="vtpulse"><summary>看模擬持股的病歷卡與導師建議</summary><div class="pcs">${cards.filter(c => !c.error).map(c => PulseUI.card(c)).join('')}</div></details>` : ''; }
+  function bindToday() {
+    bindToday();
+  }
+
   function adminHtml() {
-    if (!ADMIN || !ADMIN.rows) return '';
+    if (!ADMIN || !ADMIN.rows) return S && S.admin ? '<section class="block" id="adminBox"><h2>學員成績（只有管理者看得到）</h2><p class="muted small">讀取中…</p></section>' : '';
     const R = ADMIN.rows.slice().sort((a, b) => b.ret - a.ret);
-    return `<section class="block"><h2>學員成績（只有管理者看得到）</h2>${R.length ? `<div class="scroll"><table class="tbl"><tr><th>學員</th><th>期別</th><th>開始</th><th>起始資金</th><th>總資產</th><th>報酬</th><th>同期加權</th><th>交易</th><th>已賣出賺錢</th><th>照系統買點買</th></tr>${R.map(r => `<tr><td>${esc(r.email)}</td><td>${r.season}</td><td>${esc(String(r.started_at).slice(0, 10))}</td><td>${fmt(r.start_cash, 0)}</td><td>${fmt(r.total, 0)}</td><td class="${cls(r.ret)}">${pct(r.ret, 2)}</td><td>${pct(r.ixRet, 2)}</td><td>${r.trades}</td><td>${r.closed ? `${r.wins}/${r.closed}` : '—'}</td><td>${r.sys}</td></tr>`).join('')}</table></div>` : '<p class="muted">還沒有學員開始模擬投資。</p>'}</section>`;
+    return `<section class="block" id="adminBox"><h2>學員成績（只有管理者看得到）</h2>${R.length ? `<div class="scroll"><table class="tbl"><tr><th>學員</th><th>期別</th><th>開始</th><th>起始資金</th><th>總資產</th><th>報酬</th><th>同期加權</th><th>交易</th><th>已賣出賺錢</th><th>照系統買點買</th></tr>${R.map(r => `<tr><td>${esc(r.email)}</td><td>${r.season}</td><td>${esc(String(r.started_at).slice(0, 10))}</td><td>${fmt(r.start_cash, 0)}</td><td>${fmt(r.total, 0)}</td><td class="${cls(r.ret)}">${pct(r.ret, 2)}</td><td>${pct(r.ixRet, 2)}</td><td>${r.trades}</td><td>${r.closed ? `${r.wins}/${r.closed}` : '—'}</td><td>${r.sys}</td></tr>`).join('')}</table></div>` : '<p class="muted">還沒有學員開始模擬投資。</p>'}</section>`;
   }
 
   function bind() {
@@ -200,7 +217,7 @@
   async function submit() {
     const msg = $('#tmsg'); if (!T.code) { msg.textContent = '請先輸入股票'; return; }
     const sh = T.unit === 'lot' ? T.qty * 1000 : T.qty; $('#tgo').disabled = true; msg.textContent = '送出中…';
-    try { const r = await api('POST', { action: 'order', code: T.code, side: T.side, shares: sh, note: T.note }); msg.innerHTML = r.filled || true ? `✅ 已成交：${r.order.side === 'buy' ? '買進' : '賣出'} ${esc(r.order.name)} ${fmt(sh, 0)} 股 @ ${fmt(+r.order.price)}` : `🕘 已送出預約單，下個交易日開盤價成交`; T.note = ''; await load(); $('#tmsg').innerHTML = msg.innerHTML; }
+    try { const r = await api('POST', { action: 'order', code: T.code, side: T.side, shares: sh, note: T.note }); msg.innerHTML = r.filled || true ? `✅ 已成交：${r.order.side === 'buy' ? '買進' : '賣出'} ${esc(r.order.name)} ${fmt(sh, 0)} 股 @ ${fmt(+r.order.price)}` : `🕘 已送出預約單，下個交易日開盤價成交`; T.note = ''; await load(true); $('#tmsg').innerHTML = msg.innerHTML; }
     catch (e) { msg.innerHTML = `<span class="err">${esc(e.message)}</span>`; }
     finally { const b = $('#tgo'); if (b) b.disabled = false; }
   }

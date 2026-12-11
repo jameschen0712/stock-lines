@@ -22,7 +22,8 @@ async function ctx(request, env) {
 }
 const activeAcct = async (D, uid) => (await D.get(`vt_accounts?select=*&user_id=eq.${uid}&active=eq.true&order=season.desc&limit=1`))[0] || null;
 
-export async function onRequestGet({ request, env }) {
+export async function onRequestGet({ request, env, waitUntil }) {
+  const ctxWait = waitUntil ? p => waitUntil(p) : null;
   const c = await ctx(request, env); if (c.err) return c.err; const { u, D } = c; const now = taipei();
   try {
     const url = new URL(request.url);
@@ -35,22 +36,37 @@ export async function onRequestGet({ request, env }) {
       return json({ rows: accts.map(a => { const e = eq.find(x => x.account_id === a.id); const O = ords.filter(o => o.account_id === a.id); const sells = O.filter(o => o.side === 'sell');
         return { email: a.email, season: a.season, start_cash: +a.start_cash, started_at: a.started_at, total: e ? +e.total : +a.cash, asOf: e ? e.d : null, ret: (e ? +e.total : +a.cash) / +a.start_cash - 1, ixRet: a.start_ix && T.t00 ? T.t00.price / +a.start_ix - 1 : null, trades: O.length, closed: sells.length, wins: sells.filter(o => +o.pnl > 0).length, sys: O.filter(o => o.side === 'buy' && (o.signal === 'swing' || o.signal === 'short')).length }; }) });
     }
-    const acct = await activeAcct(D, u.id);
-    const seasons = await D.get(`vt_accounts?select=id,season,start_cash,cash,started_at,ended_at,active&user_id=eq.${u.id}&order=season`);
-    if (!acct) return json({ account: null, seasons, now });
-    await processPending(D, acct, now);
+    // 速度：能平行的都平行；病歷卡（最慢）另外用 ?pulse=1 載入，頁面先出來
+    const PLANSEL = 'd,market:data->market,buys:data->buys,watch:data->watch,rules:data->rules,strong:data->strong,swing:data->swing';
+    const wantPulse = !!url.searchParams.get('pulse');
+    const [acct, seasons, adm, planRow] = await Promise.all([
+      activeAcct(D, u.id),
+      wantPulse ? [] : D.get(`vt_accounts?select=id,season,start_cash,cash,started_at,ended_at,active&user_id=eq.${u.id}&order=season`),
+      wantPulse ? [] : D.get(`vt_admins?select=user_id&user_id=eq.${u.id}`).catch(() => []),
+      D.get(`daily_plan?select=${PLANSEL}&order=d.desc&limit=1`).then(r => r[0]).catch(() => null),
+    ]);
+    if (wantPulse) {
+      if (!acct) return json({ pulse: null });
+      const pos = await D.get(`vt_positions?select=*&account_id=eq.${acct.id}`);
+      if (!pos.length) return json({ pulse: null });
+      try { return json({ pulse: await checkup(pos.map(p => ({ code: p.code, shares: +p.shares, buy_price: +p.cost / +p.shares, buy_date: p.first_buy })), [], { stats, plan: planRow, chips: false, peers: false }) }); }
+      catch (e) { return json({ pulse: { error: e.message } }); }
+    }
+    if (!acct) return json({ account: null, seasons, now, admin: adm.length > 0 });
     const [pos, orders, equity] = await Promise.all([
       D.get(`vt_positions?select=*&account_id=eq.${acct.id}&order=first_buy`),
       D.get(`vt_orders?select=*&account_id=eq.${acct.id}&order=created_at.desc&limit=200`),
       D.get(`vt_equity?select=d,cash,value,total,ix&account_id=eq.${acct.id}&order=d`),
     ]);
-    const Q = await Y.quotes(['t00', ...pos.map(p => p.code)]);
-    const snap = await snapshot(D, acct, Q, now);
-    let pulse = null; const plan = (await D.get('daily_plan?select=d,data&order=d.desc&limit=1').catch(() => []))[0];
-    const today = plan ? { d: plan.d, bull: plan.data.market ? plan.data.market.close > plan.data.market.ma60 : null, swing: (plan.data.swing || []).slice(0, 12).map(x => ({ code: x.code, name: x.name, close: x.close, rules: x.rules, r20: x.r20 })), strong: (plan.data.strong || []).slice(0, 8).map(x => ({ code: x.code, name: x.name, close: x.close, r120: x.r120 })) } : null;
-    if (today && today.swing.length) { const extra = today.swing.map(x => x.code).filter(c => !Q[c]); if (extra.length) Object.assign(Q, await Y.quotes(extra).catch(() => ({}))); }
-    if (pos.length) { try { pulse = await checkup(pos.map(p => ({ code: p.code, shares: +p.shares, buy_price: +p.cost / +p.shares, buy_date: p.first_buy })), [], { stats, plan: plan ? { ...plan.data, d: plan.d } : null, chips: false, peers: false }); } catch (e) { pulse = { error: e.message }; } }
-    return json({ account: acct, seasons, now, positions: pos, quotes: Q, orders, equity: [...equity.filter(e => e.d !== now.date), { d: now.date, cash: Math.round(+acct.cash), value: Math.round(snap.value), total: Math.round(snap.total), ix: snap.ix }], pulse, today, marketOpen: marketOpen(Q.t00, now) });
+    if (orders.some(o => o.status === 'pending')) await processPending(D, acct, now); // 舊的預約單（現在已改成立即成交）
+    const plan = planRow;
+    const today = plan ? { d: plan.d, bull: plan.market ? plan.market.close > plan.market.ma60 : null, swing: (plan.swing || []).slice(0, 12).map(x => ({ code: x.code, name: x.name, close: x.close, rules: x.rules, r20: x.r20 })), strong: (plan.strong || []).slice(0, 8).map(x => ({ code: x.code, name: x.name, close: x.close, r120: x.r120 })) } : null;
+    const Q = await Y.quotes([...new Set(['t00', ...pos.map(p => p.code), ...(today ? today.swing.map(x => x.code) : [])])]);
+    const value = pos.reduce((a, p) => a + ((Q[p.code] && Q[p.code].price) || +p.cost / +p.shares) * +p.shares, 0);
+    const snap = { value, total: +acct.cash + value, ix: Q.t00 && Q.t00.price };
+    const w = D.upsert('vt_equity', [{ account_id: acct.id, user_id: acct.user_id, d: now.date, cash: Math.round(+acct.cash), value: Math.round(value), total: Math.round(snap.total), ix: snap.ix }], 'account_id,d').catch(() => {});
+    if (ctxWait) ctxWait(w); else await w;
+    return json({ account: acct, seasons, now, positions: pos, quotes: Q, orders, equity: [...equity.filter(e => e.d !== now.date), { d: now.date, cash: Math.round(+acct.cash), value: Math.round(snap.value), total: Math.round(snap.total), ix: snap.ix }], pulse: null, today, admin: adm.length > 0, marketOpen: marketOpen(Q.t00, now) });
   } catch (e) { return json({ error: '讀取失敗：' + e.message }, 500); }
 }
 

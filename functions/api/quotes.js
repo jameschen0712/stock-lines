@@ -1,15 +1,18 @@
 // Cloudflare Pages Function：GET /api/quotes?codes=2330,2317,t00
 // 轉抓證交所「基本市況報導」即時行情（mis.twse.com.tw），上市、上櫃都查。t00 = 加權指數。
-// 需要登入：帶 Authorization: Bearer <Supabase access token>；Cloudflare 環境變數要設 SUPABASE_URL、SUPABASE_ANON_KEY。
+// 需要登入：帶 Authorization: Bearer <Supabase access token>。Supabase 網址與 anon key（公開值，和 web/config.js 相同）可用
+// Cloudflare 環境變數 SUPABASE_URL、SUPABASE_ANON_KEY 覆蓋。
 const MIS = 'https://mis.twse.com.tw/stock/api/getStockInfo.jsp';
 const HDR = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)', Referer: 'https://mis.twse.com.tw/stock/index.jsp', Accept: 'application/json' };
 const num = x => { const v = parseFloat(String(x ?? '').split('_')[0]); return Number.isFinite(v) && v > 0 ? v : null; };
 
+const DEFAULT_URL = 'https://diifvlgkysbikxqkvnxc.supabase.co';
+const DEFAULT_ANON = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRpaWZ2bGdreXNiaWt4cWt2bnhjIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY5MzM1MDgsImV4cCI6MjExMjUwOTUwOH0.KsaLJ_o-V3_yTHaq8giS9QEE_Mnp2UNjjhWqoeTN5U0';
 async function authorized(request, env) {
-  if (!env.SUPABASE_URL) return true; // 尚未設定（本機測試）
+  const url = env.SUPABASE_URL || DEFAULT_URL, anon = env.SUPABASE_ANON_KEY || DEFAULT_ANON;
   const auth = request.headers.get('Authorization') || '';
   if (!auth.startsWith('Bearer ')) return false;
-  const r = await fetch(`${env.SUPABASE_URL}/auth/v1/user`, { headers: { apikey: env.SUPABASE_ANON_KEY, Authorization: auth } });
+  const r = await fetch(`${url}/auth/v1/user`, { headers: { apikey: anon, Authorization: auth } });
   return r.ok;
 }
 

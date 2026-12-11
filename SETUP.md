@@ -39,10 +39,7 @@ repo → **Actions** → 左邊選「回補歷史股價（手動執行）」→ 
 ## 5. 網頁上線（Cloudflare Pages）
 1. Cloudflare → **Workers & Pages → Create → Pages → Connect to Git**，選 `stock-lines`
 2. Build command：**留空**；Build output directory：`web`（`functions/` 資料夾會自動變成盤中行情 API，不用另外設定）
-3. **Settings → Variables and Secrets** 新增兩個（Production）：
-   - `SUPABASE_URL`：Project URL
-   - `SUPABASE_ANON_KEY`：anon public key（只用來確認有登入的人才能抓即時行情）
-   加完要重新部署一次（Deployments → 最新一筆 → Retry deployment）
+3. 不用設環境變數：盤中行情 API 直接用程式裡的 Supabase 公開網址與 anon key 確認登入（要換專案時，可在 Settings → Variables 設 `SUPABASE_URL`、`SUPABASE_ANON_KEY` 覆蓋）
 4. 部署完會得到 `https://xxxx.pages.dev`
 5. 回 Supabase **Authentication → URL Configuration**，Site URL 填這個網址
 
@@ -56,4 +53,4 @@ repo → **Actions** → 左邊選「回補歷史股價（手動執行）」→ 
 - **網頁顯示讀取失敗**：先確認第 2 步 SQL 有跑、第 5 步的網址和 anon key 已填進 `web/config.js`
 - **Actions 每天都失敗**：可能是證交所擋了 GitHub 的海外機器。告訴 Claude，改用 Cloudflare 排程或你自己電腦每天跑一次
 - **加朋友**：Supabase → Authentication → Users → Add user；要移除就刪掉該帳號（每個人的持股和資金設定是分開的）
-- **今日操作頁顯示「即時行情讀取失敗」**：確認第 5 步的兩個環境變數有設、也有重新部署；證交所即時行情偶爾會擋，等一分鐘會自動再抓
+- **今日操作頁顯示「即時行情讀取失敗」**：證交所即時行情偶爾會擋，等一分鐘會自動再抓；一直失敗就告訴 Claude

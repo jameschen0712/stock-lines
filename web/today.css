@@ -168,3 +168,4 @@ tr.dim{opacity:.5}
 .tag.sgood{background:#15803d;color:#fff}.tag.sgray{background:#334155;color:#cbd5e1}.pc .sl{margin:4px 0}
 .rph3{margin:12px 0 6px;font-size:15px;color:#a5f3fc}
 .vtshort{border-left:3px solid #0f766e;padding-left:12px}
+a.mcard.mlink{display:block;color:inherit;text-decoration:none;cursor:pointer}a.mcard.mlink:hover{border-color:#38bdf8}

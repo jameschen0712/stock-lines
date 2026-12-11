@@ -22,6 +22,8 @@
       const add = Y.filter(b => b.d > last);
       const before = Y.filter(b => b.d < first); // 資料庫還沒有的較早日子（例如從上櫃轉上市的股票），用 Yahoo 補在前面，指標才算得出來
       if (y && y.index) for (const r of y.index) if (!(r.d in INDEX)) INDEX[r.d] = r.c;
+      // 加權指數：資料庫只有收盤，較早的日子用收盤畫成一字線補在前面，三條線才算得出來
+      if (code === 't00') { const f0 = (add[0] || {}).d || '9999'; const old = Object.entries(INDEX).filter(([d]) => d < f0).sort(([a], [b]) => a < b ? -1 : 1).map(([d, c]) => ({ d, o: c, h: c, l: c, c, v: 0, ref: null })); return old.concat(add); }
       return before.concat(db, add);
 
     }
@@ -56,7 +58,7 @@
     const ql = q.toLowerCase();
     list = STOCKS.filter(s => s.code.toLowerCase().startsWith(ql) || s.name.includes(q)).sort((a, b) => (b.code.toLowerCase().startsWith(ql) - a.code.toLowerCase().startsWith(ql)) || a.code.localeCompare(b.code)).slice(0, 12);
     sel = list.length ? 0 : -1;
-    ul.innerHTML = list.map((s, i) => `<li data-i="${i}" class="${i === sel ? 'on' : ''}"><span class="code">${s.code}</span><span>${s.name}</span><span class="mk">${s.market === 'TWSE' ? '上市' : '上櫃'}</span></li>`).join('') || '<li class="muted">找不到</li>';
+    ul.innerHTML = list.map((s, i) => `<li data-i="${i}" class="${i === sel ? 'on' : ''}"><span class="code">${s.code}</span><span>${s.name}</span><span class="mk">${s.market === 'IDX' ? '指數' : s.market === 'TWSE' ? '上市' : '上櫃'}</span></li>`).join('') || '<li class="muted">找不到</li>';
     ul.classList.remove('hidden');
   }
   $('#q').addEventListener('input', suggest);
@@ -77,7 +79,7 @@
       const rows = Lines.adjust(raw); const L = Lines.compute(rows); const idx = rows.map(r => INDEX[r.d]);
       const rules = await ruleSignals(s.code); const swing = {}; for (const [d, r, ret] of ((SIGS && SIGS.w) || {})[s.code] || []) swing[d] = { r, ret }; const sells = window.SellSig ? SellSig.series(rows, L) : null; cur = { s, rows, L, rules, swing, sells }; chart.set({ rows, L, idx, rules, swing, sells });
       const last = rows.at(-1), prev = rows.at(-2), ch = last.rc - (last.ref ?? prev.rc), pct = ch / (last.ref ?? prev.rc) * 100;
-      $('#title').innerHTML = `<span class="nm">${s.name}</span><span class="cd">${s.code}　${s.market === 'TWSE' ? '上市' : '上櫃'}</span><span class="px ${ch >= 0 ? 'upc' : 'dnc'}">${fmt(last.rc)}</span><span class="${ch >= 0 ? 'upc' : 'dnc'}">${ch >= 0 ? '▲' : '▼'} ${fmt(Math.abs(ch))} (${pct.toFixed(2)}%)</span><span class="muted small">${last.d}</span><a class="btnlink vtlink" href="paper.html?buy=${s.code}">模擬買進</a><a class="btnlink ghostlink" href="paper.html?short=${s.code}">模擬放空</a>`;
+      $('#title').innerHTML = `<span class="nm">${s.name}</span><span class="cd">${s.code}　${s.market === 'IDX' ? '指數' : s.market === 'TWSE' ? '上市' : '上櫃'}</span><span class="px ${ch >= 0 ? 'upc' : 'dnc'}">${fmt(last.rc)}</span><span class="${ch >= 0 ? 'upc' : 'dnc'}">${ch >= 0 ? '▲' : '▼'} ${fmt(Math.abs(ch))} (${pct.toFixed(2)}%)</span><span class="muted small">${last.d}</span>${s.market === 'IDX' ? '' : `<a class="btnlink vtlink" href="paper.html?buy=${s.code}">模擬買進</a><a class="btnlink ghostlink" href="paper.html?short=${s.code}">模擬放空</a>`}`;
       { const k = L.state.findIndex(v => v != null); const n = document.getElementById('warm') || Object.assign(document.createElement('p'), { id: 'warm', className: 'muted small warm' }); $('#info').after(n);
         n.textContent = k > 0 ? `前面 ${k} 根 K 線是灰色、沒有趨勢線：三條線需要大約 143 個交易日（約 7 個月）的歷史才算得出來，這檔目前只有 ${rows.length} 天的資料（從 ${rows[0].d} 開始）。` : ''; }
       localStorage && (() => { try { localStorage.setItem('last', s.code); } catch (e) {} })();
@@ -119,7 +121,7 @@
     $('#loading').classList.remove('hidden');
     try {
       const [st, ix] = await Promise.all([api.stocks(), api.index()]);
-      STOCKS = st; INDEX = Object.fromEntries(ix.map(r => [r.d, +r.c]));
+      STOCKS = [{ code: 't00', name: '加權指數', market: 'IDX' }, { code: 'o00', name: '櫃買指數', market: 'IDX' }, ...st]; INDEX = Object.fromEntries(ix.map(r => [r.d, +r.c]));
       const want = location.hash.slice(1) || (() => { try { return localStorage.getItem('last'); } catch (e) { return null; } })() || '2330';
       await open(STOCKS.find(s => s.code === want) || STOCKS.find(s => s.code === '2330') || STOCKS[0]);
     } catch (e) { $('#title').innerHTML = `<span class="err">讀取失敗：${e.message || e}</span>`; $('#loading').classList.add('hidden'); }

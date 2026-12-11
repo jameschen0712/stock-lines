@@ -296,9 +296,9 @@
     const ct = chg(t), co = chg(o);
     const idx = t && t.price ? t.price : mk && mk.close;
     const ma60 = mk ? (role === 'tomorrow' ? mk.ma60 : mk.thrNext) : NaN, ma20 = mk ? (role === 'tomorrow' ? mk.ma20 : mk.thr20Next) : NaN;
-    const card = (nm, x, extra) => `<div class="mcard"><div class="mnm">${nm}</div><div class="mpx ${cls(chg(x))}">${fmt(x && x.price, 2)}</div>
+    const card = (nm, x, extra, code) => `<a class="mcard mlink" href="chart.html#${code}" title="看${nm}走勢"><div class="mnm">${nm} <span class="muted small">看走勢 ›</span></div><div class="mpx ${cls(chg(x))}">${fmt(x && x.price, 2)}</div>
       <div class="${cls(chg(x))}">${x && x.prev ? (x.price - x.prev >= 0 ? '▲ ' : '▼ ') + fmt(Math.abs(x.price - x.prev), 2) + '（' + pct(chg(x), 2) + '）' : '—'}</div>
-      <div class="muted small">${x && x.low ? `今日區間 ${fmt(x.low, 0)}–${fmt(x.high, 0)}` : ''}${extra || ''}</div></div>`;
+      <div class="muted small">${x && x.low ? `今日區間 ${fmt(x.low, 0)}–${fmt(x.high, 0)}` : ''}${extra || ''}</div></a>`;
     const lines = [];
     if (Number.isFinite(ct)) {
       const word = ct <= -0.03 ? '重挫' : ct <= -0.015 ? '大跌' : ct < -0.005 ? '小跌' : ct <= 0.005 ? '平盤附近' : ct < 0.015 ? '小漲' : ct < 0.03 ? '大漲' : '大漲（漲幅很大）';
@@ -311,7 +311,7 @@
       lines.push(n >= N ? `<b class="upc">恐慌計數 ${n} 檔，已達 ${N} 檔門檻</b>：如果收盤仍在 ${N} 檔以上，就是「恐慌反轉日」，明天開盤買成交值最大的 10 檔（回測 2015–2026 共 18 次全部賺錢）。尾盤可先看下方預備名單。`
         : n >= N / 2 ? `恐慌計數 ${n} 檔，接近 ${N} 檔門檻，收盤前再看一次。` : `恐慌計數 ${n} 檔（門檻 ${N}），還不是恐慌反轉日。`);
     }
-    el.innerHTML = `<div class="mcards">${card('加權指數', t, Number.isFinite(ma60) ? `｜60 日線約 ${fmt(ma60, 0)}｜20 日線約 ${fmt(ma20, 0)}` : '')}${card('櫃買指數', o, '')}</div>
+    el.innerHTML = `<div class="mcards">${card('加權指數', t, Number.isFinite(ma60) ? `｜60 日線約 ${fmt(ma60, 0)}｜20 日線約 ${fmt(ma20, 0)}` : '', 't00')}${card('櫃買指數', o, '', 'o00')}</div>
       <div class="assess">${lines.map(l => `<p>${l}</p>`).join('') || '<p class="muted">等待行情…</p>'}<p class="muted small">盤勢評估是依目前漲跌、均線位置與恐慌計數整理的描述，只有「恐慌反轉日」和「超跌跳空」兩條有回測根據。</p></div>`;
   }
 

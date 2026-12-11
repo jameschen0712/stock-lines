@@ -60,6 +60,7 @@
     R = LS.get('rp:cur', null);
     if (!R || R.done) { try { const j = await apiGet('?playing=1'); if (j.row && j.row.state && j.row.state.days) { R = { ...j.row.state, srvId: j.row.id }; LS.set('rp:cur', R); } } catch (e) {} } // 換裝置接著練
     if (R && !R.done) { await month(D().slice(0, 7)); await loadPx([...new Set([...Object.keys(R.pos), ...(R.watch || [])])], D()); renderDay(); }
+    else if (R && R.done && R.result) { for (const d of [R.days[0], R.days[R.i]]) await month(d.slice(0, 7)); await loadPx(Object.keys(R.pos), D()).catch(() => {}); renderResult(); } // 剛結算完的那次：重新整理後還在，可以按「重新存檔」
     else { renderSetup(); if (!LS.get('rp:introSeen', false)) { LS.set('rp:introSeen', true); tour(INTRO_TOUR); } }
   }
 

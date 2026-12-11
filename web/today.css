@@ -220,6 +220,6 @@ a.mcard.mlink{display:block;color:inherit;text-decoration:none;cursor:pointer}a.
 .bctool{display:flex;flex-wrap:wrap;gap:6px 12px;margin:6px 0}
 .bctool .bcg{display:flex;flex-wrap:wrap;gap:4px}
 .bctool button.on{background:#1e293b;border-color:#64748b;color:#fff}
-.rtabs{grid-template-columns:repeat(6,1fr)}
-.rtabs button{padding:6px 4px}
-@media (max-width:640px){.rtabs{grid-template-columns:repeat(3,1fr)}}
+.rtabs{gap:6px;margin-bottom:8px}.rtabs button{min-width:0!important;flex:1 1 14%!important;padding:6px 8px;align-items:center}
+@media (max-width:700px){.rtabs button{flex:1 1 30%!important}}
+#tChart canvas#kcv{touch-action:pan-y}

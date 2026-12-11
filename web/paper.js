@@ -157,7 +157,7 @@
       return `<tr><td><a href="chart.html#${esc(x.code)}">${esc(x.name)} ${esc(x.code)}</a> <span class="tag" style="background:#ff1f1f;color:#fff">${x.rules.includes('P') ? '恐慌日' : ''}${x.rules.includes('A') ? '強勢急殺' : ''}</span></td><td>${fmt(x.close)}</td><td>${q.price ? fmt(q.price) : '—'}</td><td>${has ? '已持有' : `${lots(px)} 張（約 ${fmt(lots(px) * px * 1000, 0)}）`}</td><td>${has ? '' : `<button class="small" data-qbuy="${esc(x.code)}" data-lots="${lots(px)}">帶入下單</button>`}</td></tr>`; }).join('')}</table></div>
       <p class="muted small">系統規則：下午 1 點左右進場，抱 40 個交易日。每筆約總資產 10%（最多 10 萬），最多同時 10 檔。回測勝率約 85%，但也出現過單筆 −37%。</p>` : `<p class="muted small">${TD ? `${esc(TD.d)} 收盤沒有波段買點。` : '計畫還沒產生。'}沒有買點時，照回測把閒置資金放在大盤（例如 0050）表現最好。</p>`;
     return `<section class="block vttoday" id="vttoday"><h2>今天建議的操作 <span class="muted small">${TD ? `大盤${TD.bull ? '在季線上（多頭）' : TD.bull === false ? '在季線下（空頭）' : ''}` : ''}</span></h2>
-      ${P.length ? `<h3>模擬持股怎麼調整</h3>${S.pulse ? adv : '<p class="muted small">導師建議計算中…</p>'}${dueH}` : ''}
+      ${P.length ? `<h3>模擬持股怎麼調整</h3>${S.pulse ? adv : '<p class="muted small">導師建議計算中…</p>'}${dueH}${perHold()}` : ''}
       <h3>今天的波段買點</h3>${sw}
       <h3>今日買點（全部） <span class="muted small" id="blInfo"></span></h3>
       <div class="bltypes">${Object.entries(BT).map(([k, t]) => `<label class="tchip ${BF.includes(k) ? 'on' : ''}" style="--c:${t[1]}"><input type="checkbox" data-bt="${k}" ${BF.includes(k) ? 'checked' : ''}>${t[0]}${t[2] ? '<i>回測有效</i>' : ''}</label>`).join('')}</div>
@@ -204,6 +204,16 @@
   const qsell = b => b.onclick = () => { T.side = 'sell'; T.code = b.dataset.qsell; const sh = +b.dataset.sh; if (sh % 1000 === 0) { T.unit = 'lot'; T.qty = sh / 1000; } else { T.unit = 'share'; T.qty = sh; } T.note = '照導師建議'; render(); quote(T.code); $('#ticket').scrollIntoView({ behavior: 'smooth' }); };
   const qbuy = b => b.onclick = () => { T.side = 'buy'; T.code = b.dataset.qbuy; T.unit = 'lot'; T.qty = +b.dataset.lots; T.note = b.dataset.note || '照系統波段買點'; render(); quote(T.code); $('#ticket').scrollIntoView({ behavior: 'smooth' }); };
 
+  // 每一檔模擬持股今天怎麼做
+  function perHold() {
+    const P = S.positions || []; if (!P.length) return ''; const Q = S.quotes || {}; const A = (S.pulse && S.pulse.advice && S.pulse.advice.items) || []; const cards = (S.pulse && S.pulse.cards) || [];
+    const tot = +S.account.cash + P.reduce((a, p) => a + ((Q[p.code] || {}).price || +p.cost / +p.shares) * +p.shares, 0);
+    const rows = P.map(p => { const q = Q[p.code] || {}; const px = q.price || +p.cost / +p.shares; const g = px * +p.shares / +p.cost - 1; const w = px * +p.shares / tot; const a = A.find(x => x.code === p.code); const c = cards.find(x => x.code === p.code);
+      let act; if (a) { const t = { sellsig: `出現賣點，賣一半（${fmt(a.sh, 0)} 股）`, trim: `比重太高，減碼 ${fmt(a.sh, 0)} 股`, switch: '偏弱，可以賣出換強勢股', 'switch-wait': '偏弱，但先續抱不殺低' }[a.kind] || a.title; act = t; }
+      else { const lv = c && c.levels ? c.levels.find(l => l.key === 'lo20') : null; act = '續抱' + (lv ? `：跌破 ${fmt(lv.price)} 再處理` : ''); if (c && (c.sells || []).length && window.SellSig && !SellSig.good(c.sells).length) act += `（有${c.sells.map(t => SellSig.TYPES[t].name).join('、')}，回測沒用）`; }
+      return `<tr><td><a href="chart.html#${esc(p.code)}">${esc(p.name)}</a></td><td class="${cls(g)}">${pct(g)}</td><td>${Math.round(w * 100)}%</td><td>${c ? esc(c.ind.stateName) : '—'}</td><td><b>${esc(act)}</b></td><td>${a && a.sh ? `<button class="small" data-qsell="${esc(p.code)}" data-sh="${a.sh}">帶入賣出</button>` : ''}</td></tr>`; });
+    return `<h3>每一檔今天怎麼做</h3><div class="scroll"><table class="tbl"><tr><th>股票</th><th>損益</th><th>占總資產</th><th>狀態</th><th>今天</th><th></th></tr>${rows.join('')}</table></div>${S.pulse ? '' : '<p class="muted small">建議計算中…</p>'}`;
+  }
   function rerenderToday() {
     const el = $('#vttoday'); if (!el) return; const total = +S.account.cash + (S.positions || []).reduce((a, p) => a + (((S.quotes || {})[p.code] || {}).price || +p.cost / +p.shares) * +p.shares, 0);
     el.outerHTML = todayHtml(total); bindToday();

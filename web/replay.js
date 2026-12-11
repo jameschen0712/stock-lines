@@ -203,7 +203,7 @@
         <div class="rpnext"><button id="next" class="rpgo">${last ? '結算成績 ✓' : '下一天 ▶'}</button>${last ? '' : '<button id="end" class="ghost small">提前結算</button>'}${R.skipNextAsk ? '<a href="#" id="reask" class="muted small">換天前恢復確認</a>' : ''}</div>
       </section>
       ${R.tasks ? taskHtml() : ''}
-      <section class="block vttoday" id="tAdv"><h2>今天建議的操作</h2>${adv.map(x => `<div class="adv a-${x.lv}"><div class="at">${x.lv === 'red' ? '🔴' : x.lv === 'yellow' ? '🟡' : '🟢'} <b>${esc(x.t)}</b>${x.sell ? ` <button class="small" data-sell="${esc(x.code)}" data-sh="${x.sell}">賣出</button>` : ''}${x.buy0050 ? ' <button class="small" id="b0050">買 0050</button>' : ''}</div>${x.html ? `<p class="small">${x.html}</p>` : ''}<details><summary>為什麼？</summary><p>${esc(x.why)}</p></details></div>`).join('')}</section>
+      <section class="block vttoday" id="tAdv"><h2>今天建議的操作</h2>${adv.map(x => `<div class="adv a-${x.lv}"><div class="at">${x.lv === 'red' ? '🔴' : x.lv === 'yellow' ? '🟡' : '🟢'} <b>${esc(x.t)}</b>${x.sell ? ` <button class="small" data-sell="${esc(x.code)}" data-sh="${x.sell}">賣出</button>` : ''}${x.buy0050 ? ' <button class="small" id="b0050">買 0050</button>' : ''}</div>${x.html ? `<p class="small">${x.html}</p>` : ''}<details><summary>為什麼？</summary><p>${esc(x.why)}</p></details></div>`).join('')}${holdTable(adv)}</section>
       <section class="block rpchart" id="tChart"><h2>個股走勢 <span class="muted small">只畫到 ${esc(dl(d))}，看不到未來</span></h2>
         <div class="rpsearch"><input id="kq" placeholder="輸入代號看走勢，例如 2330" autocomplete="off" value="${esc(OPEN || '')}"><button id="kgo" class="ghost small">看走勢</button>
           <span class="knav"><select id="ksrc" class="sel"><option value="buy" ${NAVSRC === 'buy' ? 'selected' : ''}>今日買點</option><option value="pos" ${NAVSRC === 'pos' ? 'selected' : ''}>我的持股</option><option value="watch" ${NAVSRC === 'watch' ? 'selected' : ''}>練習自選股</option></select><button id="kprev" class="ghost small">◀ 上一檔</button><span id="kpos" class="muted small"></span><button id="knext" class="small">下一檔 ▶</button></span></div>
@@ -246,6 +246,18 @@
     bindRows(document);
   }
 
+  // 每一檔持股今天怎麼做（有建議的照建議，沒有的寫續抱和要注意的價位）
+  function holdTable(adv) {
+    const d = D(), P = Object.entries(R.pos); if (!P.length) return '';
+    const total = R.cash + valueAt();
+    const rows = P.map(([c, p]) => { const b = barAt(c, d); const px = b ? b.c : p.cost / p.sh; const g = px * p.sh / p.cost - 1; const held = R.i - p.i0; const w = px * p.sh / total;
+      const a = adv.find(x => x.code === c); const st = window.SellSig ? sellsOf(c, d) : []; const gray = st.filter(t => !SellSig.TYPES[t].good);
+      let act, cl = '';
+      if (a) { act = a.t.replace(`${p.name}：`, ''); cl = a.sell ? 'dnc' : ''; }
+      else { const notes = []; if (p.sig === 'w') notes.push(`波段還要抱 ${Math.max(0, 40 - held)} 天`); if (p.sig === 's') notes.push('漲 3% 或滿 20 天就賣'); if (p.stop) notes.push(`跌破 ${fmt(p.stop)} 停損`); if (p.tp) notes.push(`漲到 ${fmt(p.tp)} 停利`); if (gray.length) notes.push(`有${gray.map(t => SellSig.TYPES[t].name).join('、')}（回測沒用，不用理）`); act = '續抱' + (notes.length ? '：' + notes.join('；') : ''); }
+      return `<tr><td><a href="#" data-k="${esc(c)}">${esc(p.name)}</a></td><td class="${cls(g)}">${pct(g)}</td><td>${Math.round(w * 100)}%</td><td>${held} 天</td><td class="${cl}"><b>${esc(act)}</b></td><td>${a && a.sell ? `<button class="small" data-sell="${esc(c)}" data-sh="${a.sell}">賣出</button>` : ''}</td></tr>`; });
+    return `<h3 class="rph3">每一檔今天怎麼做</h3><div class="scroll"><table class="tbl"><tr><th>股票</th><th>損益</th><th>占總資產</th><th>抱了</th><th>今天</th><th></th></tr>${rows.join('')}</table></div>`;
+  }
   let SFX = LS.get('rp:sellf', ['top', 'fade', 'hot']);
   function sellHtml(d, M) {
     if (!window.SellSig) return ''; const T = SellSig.TYPES; const L = ((M.x || {})[d] || []).map(x => ({ c: x[0], close: x[1], chg: x[2], t: [...x[3]].map(k => SLET[k]) }));

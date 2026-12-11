@@ -30,7 +30,7 @@
   BasicChart.prototype._layout = function (W, H) {
     const top = 8, axisH = 22, padR = 64, gap = 8, hasChips = !!(this.data && this.data.chips);
     const avail = H - top - axisH; const mainH = Math.round(avail * (hasChips ? 0.46 : 0.56)); const rest = avail - mainH - gap * (hasChips ? 3 : 2);
-    const vH = Math.round(rest * (hasChips ? 0.3 : 0.45)), s1 = Math.round(rest * (hasChips ? 0.35 : 0.55)), s2 = rest - vH - s1;
+    const vH = Math.round(rest * (hasChips ? 0.26 : 0.45)), s1 = Math.round(rest * (hasChips ? 0.3 : 0.55)), s2 = rest - vH - s1;
     let y = top; const P = {}; P.main = [y, y + mainH]; y += mainH + gap; P.vol = [y, y + vH]; y += vH + gap; P.s1 = [y, y + s1]; y += s1; if (hasChips) { y += gap; P.s2 = [y, y + s2]; }
     return { P, x0: 6, x1: W - padR, axisY: H - axisH };
   };

@@ -8,6 +8,8 @@
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="today.css">
 <style>
+  .guide{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin:10px 0 24px;line-height:1.7}.guide h2{font-size:17px;margin:16px 0 6px}.guide h2:first-child{margin-top:0}.guide p,.guide li{color:#cbd5e1}.guide ol,.guide ul{padding-left:20px;margin:4px 0}
+  .gtbl{border-collapse:collapse;width:100%;font-size:14px;margin:6px 0}.gtbl th,.gtbl td{border:1px solid var(--line);padding:8px 10px;vertical-align:top;text-align:left}.gtbl th:first-child{color:#86efac}.gtbl th:last-child{color:#fcd34d}
   .help{max-width:720px;margin:0 auto;padding:16px 16px 40px}
   .help h1{font-size:24px;margin:10px 0 4px}
   .step{display:flex;gap:14px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin:12px 0}
@@ -21,7 +23,43 @@
 <div id="app" class="today">
   <header><a class="brand" href="./" title="回首頁">股脈</a><nav class="nav"><a href="./">今日操作</a><a href="buy.html">今日買點</a><a href="watch.html">自選股</a><a href="chart.html">個股走勢</a><a href="pulse.html">個股把脈</a><a class="on" href="help.html">教學</a></nav></header>
   <main class="help">
-    <h1>三分鐘學會</h1>
+    <h1>股脈怎麼看、怎麼參考</h1>
+    <div class="guide">
+      <h2>一句話</h2>
+      <p>股脈把網站上的東西分成兩種：<b>「回測有效的買點」</b>可以照著做；<b>其他指標和燈號</b>是幫你看懂現況的參考，不要單靠它們買賣。</p>
+
+      <h2>兩種東西，信任程度不一樣</h2>
+      <table class="gtbl">
+        <tr><th>可以照著做（回測有效）</th><th>只當參考（幫你看懂）</th></tr>
+        <tr><td>🔺 <b>波段買點</b>：13:00 尾盤買、抱 40 個交易日。過去 12 年 581 次，85% 賺錢。<br>△ <b>短線買點</b>：隔天開盤買、漲 3～5% 賣，勝率 95% 以上。</td>
+            <td>K 線顏色、三條線（趨勢／資金／動能）、小紅點小綠圈、三線翻多、帶量突破、燈號（偏強／觀望／偏弱）、關鍵價位、籌碼。這些描述「現在怎樣」，回測沒有比隨便買好。</td></tr>
+      </table>
+      <p class="muted">「回測」＝把規則套到 2015–2026 年的上市股票，看照做會怎樣（已扣手續費和稅）。過去有效不保證以後有效。</p>
+
+      <h2>上班族的一天，照這樣看就好</h2>
+      <ol>
+        <li><b>早上（或 09:10 Telegram）</b>：看「今日操作」最上面那一行。✅ 綠框就不用管；🔔 紅框才看是哪一檔碰到什麼價。</li>
+        <li><b>13:00 午休</b>：打開「今日買點」，按「只看回測有效」。有紅色「波段買點」而且 13:25 前條件還在，就尾盤買，記下 40 個交易日後的日期，到時候賣。沒有就不用買。</li>
+        <li><b>下班後（或 17:40 Telegram）</b>：看「導師建議」：有沒有哪檔占太多要減碼、哪檔偏弱要換。</li>
+      </ol>
+
+      <h2>三個最重要的原則</h2>
+      <ul>
+        <li><b>每筆只用總資金的十分之一。</b>勝率再高，單筆還是可能大賠（最差一筆 −37%），分散才撐得住。</li>
+        <li><b>買點很少是正常的。</b>好的買點多半出現在大跌之後，平常幾個月才幾次。沒訊號的時候，資金放 0050 這類大盤 ETF 比空等好。</li>
+        <li><b>單檔不要超過三成。</b>一檔出事不會拖垮全部；減碼盡量等反彈到 20 日線再賣，不殺低。</li>
+      </ul>
+
+      <h2>常見誤會</h2>
+      <ul>
+        <li>「三條線都翻紅就是買點」→ 回測和隨便買差不多，只能當參考。</li>
+        <li>「燈號偏弱就要賣」→ 燈號是描述現況；要不要賣看導師建議和你設的停損價。</li>
+        <li>「勝率 85% 就穩賺」→ 是 100 次裡大約 85 次賺，賠的那幾次可能賠很多。</li>
+      </ul>
+      <p class="muted">網站的內容是依歷史資料整理的參考，不是投資建議，最後決定由你自己做。</p>
+    </div>
+
+    <h1>三分鐘學會操作</h1>
     <p class="muted">每天打開「今日操作」，由上往下看就好。</p>
 
     <div class="step"><div class="num">1</div><div>

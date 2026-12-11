@@ -111,3 +111,6 @@ footer{padding:14px}
 .sel{background:#0b121b;border:1px solid var(--line);color:var(--text);border-radius:8px;padding:6px 8px;font-size:13.5px}
 .fq{padding:6px 10px;font-size:14px;width:160px}
 .buyc.short{border-left-color:#fb923c}
+
+.explain{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:8px 12px;margin:8px 0}.explain summary{cursor:pointer;color:var(--accent);font-size:14px}
+.xtbl td{white-space:normal;vertical-align:top;min-width:90px;line-height:1.5}.xtbl td:nth-child(2),.xtbl td:nth-child(3){min-width:200px}

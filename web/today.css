@@ -176,3 +176,23 @@ a.mcard.mlink{display:block;color:inherit;text-decoration:none;cursor:pointer}a.
 @media (max-width:700px){.navbar:not(.hidden){display:flex;position:fixed;left:8px;right:8px;bottom:calc(8px + env(safe-area-inset-bottom));z-index:50;align-items:center;justify-content:space-between;gap:8px;background:#0b2230ee;border:1px solid #155e75;border-radius:14px;padding:8px;box-shadow:0 8px 24px rgba(0,0,0,.5)}.navbar span{text-align:center;font-size:13px;line-height:1.3;flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.navbar button{padding:10px 14px}body{padding-bottom:70px}}
 .fcbox{margin-top:10px;background:#0f1b27;border:1px solid #1f3b50;border-radius:12px;padding:10px 12px}.fcbox:empty{display:none}.fchead{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin-bottom:4px}.fcn{display:flex;gap:4px}.fcn button.on{background:#0891b2;color:#fff;border-color:#0891b2}.pc .fcline{margin:4px 0;color:#bae6fd}
 .tfbar{display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin:6px 0}.tfbar button.on{background:#0891b2;color:#fff;border-color:#0891b2}.tfbar span{margin-left:6px}
+/* ---------- 手機版 ---------- */
+.mtab,.msheet{display:none}
+@media (max-width:700px){
+  header .nav{display:none!important}
+  body.hasmtab{padding-bottom:calc(64px + env(safe-area-inset-bottom))}
+  .mtab{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:60;background:#0b1320f2;border-top:1px solid #1f2a37;padding:4px 2px calc(4px + env(safe-area-inset-bottom));backdrop-filter:blur(8px)}
+  .mtab a,.mtab button{flex:1;display:flex;flex-direction:column;align-items:center;gap:1px;font-size:11.5px;color:#94a3b8;text-decoration:none;background:none;border:0;padding:4px 0;border-radius:10px}
+  .mtab span{font-size:18px;line-height:1.2}.mtab .on{color:#5eead4;background:#0f2a2a}
+  .msheet:not(.hidden){display:flex;position:fixed;inset:0;z-index:70;background:rgba(2,6,12,.6);align-items:flex-end}
+  .msbox{width:100%;background:#0f1b27;border-radius:16px 16px 0 0;padding:12px 12px calc(76px + env(safe-area-inset-bottom));display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .msbox a{display:flex;gap:8px;align-items:center;padding:14px;border-radius:12px;background:#131c28;color:var(--text);text-decoration:none;font-size:15px}.msbox a.on{outline:2px solid #5eead4}.msbox span{font-size:20px}
+  .msbox button{padding:12px}
+  .navbar:not(.hidden){bottom:calc(70px + env(safe-area-inset-bottom))!important}
+  /* 表格：字小一點、第一欄（股票名稱）左右捲動時固定 */
+  .scroll .tbl{font-size:13px}.scroll .tbl td,.scroll .tbl th{padding:7px 8px;white-space:nowrap}
+  .scroll .tbl td:first-child,.scroll .tbl th:first-child{position:sticky;left:0;background:#0e1520;z-index:1}
+  .block{padding-left:12px;padding-right:12px}
+  .rptop b{font-size:17px}.vtsum b{font-size:17px}
+  button,.btnlink{min-height:36px}
+}

@@ -197,3 +197,11 @@ a.mcard.mlink{display:block;color:inherit;text-decoration:none;cursor:pointer}a.
   button,.btnlink{min-height:36px}
 }
 @media (max-width:700px){.tfbar span{display:none}.tfbar button{flex:1;min-width:0;padding:6px 0}}
+@media (max-width:700px){
+  .vtbar{font-size:13px;padding:8px 12px}.rpbar #rpRec,.rpbar #rpHelp{padding:4px 10px;min-height:30px}
+  .rpsearch{flex-wrap:wrap}.rpsearch input{flex:1 1 100%!important;min-width:0}.rpsearch>button{flex:1}
+  .knav{margin-left:0!important;width:100%;display:flex}.knav select{flex:1.4;min-width:0}.knav button{flex:1;padding:8px 4px}.knav #kpos{flex:none}
+  .khint{display:none}
+  .rpctl{gap:6px}.rpctl label{flex:1 1 45%;display:flex;flex-direction:column;font-size:12px}.rpctl select{width:100%}
+  details.explain:not([data-open]){}
+}

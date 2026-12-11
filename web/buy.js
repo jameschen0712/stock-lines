@@ -3,6 +3,7 @@
   const A = window.APP; const $ = s => document.querySelector(s);
   document.querySelectorAll('.brand').forEach(e => e.textContent = A.name);
   const sb = window.supabase.createClient(A.supabaseUrl, A.supabaseAnonKey);
+  if (window.innerWidth < 700) document.querySelectorAll('details.explain').forEach(d => d.removeAttribute('open')); // 手機：說明表先收起來
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const fmt = (v, d) => Number.isFinite(v) ? v.toLocaleString('zh-TW', { minimumFractionDigits: d ?? (Math.abs(v) >= 1000 ? 0 : 2), maximumFractionDigits: d ?? (Math.abs(v) >= 1000 ? 0 : 2) }) : '—';
   const pct = (v, d = 1) => Number.isFinite(v) ? (v >= 0 ? '+' : '') + (v * 100).toFixed(d) + '%' : '—';

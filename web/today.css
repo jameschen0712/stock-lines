@@ -163,3 +163,4 @@ tr.dim{opacity:.5}
 .chform{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px}.chform input#cTitle{flex:1 1 260px;padding:8px}
 .qst{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:8px 0}.qst input{width:110px;padding:7px}
 .rvw .adv{margin-bottom:6px}
+.knav{display:inline-flex;gap:6px;align-items:center;margin-left:auto}.khint{margin:2px 0 6px}#blist tr.kon td{background:#0b2a36}

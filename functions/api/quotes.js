@@ -27,7 +27,7 @@ async function yahoo(codes, log) {
         const price = raw(m.price); const [date, time] = taipei(m.regularMarketTime);
         out[code] = { code, name: m.symbolName, market: String(m.symbol).endsWith('.TWO') ? 'TPEx' : 'TWSE', price, traded: price != null,
           open: raw(m.regularMarketOpen), high: raw(m.regularMarketDayHigh), low: raw(m.regularMarketDayLow), prev: raw(m.regularMarketPreviousClose),
-          vol: Math.round((parseFloat(m.volume) || 0) / 1000), limitUp: raw(m.limitUpPrice), limitDown: raw(m.limitDownPrice), date, time,
+          sector: m.sectorName || null, vol: Math.round((parseFloat(m.volume) || 0) / 1000), limitUp: raw(m.limitUpPrice), limitDown: raw(m.limitDownPrice), date, time,
           inPct: m.inMarketPercentage || null, status: m.marketStatus || null };
       }
     } catch (e) { log.push('yahoo error ' + e.message); }

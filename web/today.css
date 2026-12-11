@@ -30,3 +30,8 @@ footer{padding:14px}
 .health .tag{align-self:flex-start}
 .mcards{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:10px}.mcard{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 14px;font-variant-numeric:tabular-nums}.mnm{color:var(--muted);font-size:13px}.mpx{font-size:24px;font-weight:700}
 .assess{margin-top:10px;background:#0f1824;border:1px solid var(--line);border-radius:12px;padding:10px 14px}.assess p{margin:4px 0}
+.btnlink{display:inline-block;padding:5px 10px;border-radius:10px;background:#14b8a6;color:#04201d;font-weight:600;font-size:12.5px;text-decoration:none}
+.pick{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.pick input{width:200px}.pick button{padding:9px 16px}.mine{display:flex;gap:6px;flex-wrap:wrap}.mine a{padding:6px 10px;border-radius:99px;background:#1e2b3b;color:var(--text);text-decoration:none;font-size:13px}
+.h2{font-size:17px;margin:18px 0 6px}#report .assess{margin-top:8px}
+@media (max-width:640px){.nav a{padding:6px 7px}}
+#report a,.muted a{color:var(--accent)}

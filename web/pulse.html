@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0e1520">
+<title>股脈｜個股把脈</title>
+<meta name="claude:search" content="股脈個股把脈報告：單一台股的現況診斷、相對大盤強弱、歷史上類似情況之後的漲跌機率、解套機率與停損、減碼、加碼參考價位，可設定自訂停損價與目標價。深色看盤風格。">
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="today.css">
+</head>
+<body>
+<div id="login" class="screen hidden">
+  <form id="loginForm" class="card">
+    <h1 class="brand"></h1>
+    <p class="muted">請用管理者給你的帳號登入</p>
+    <input id="email" type="email" placeholder="Email" autocomplete="username" required>
+    <input id="password" type="password" placeholder="密碼" autocomplete="current-password" required>
+    <button type="submit">登入</button>
+    <p id="loginErr" class="err"></p>
+  </form>
+</div>
+<div id="app" class="today hidden">
+  <header>
+    <span class="brand"></span>
+    <nav class="nav"><a href="./" data-keep>今日操作</a><a href="chart.html" data-keep>個股走勢</a><a class="on" href="pulse.html">個股把脈</a><a href="help.html">教學</a></nav>
+    <span class="grow"></span>
+  </header>
+  <section class="block">
+    <div class="pick"><input id="code" placeholder="輸入代號，例如 2454" autocomplete="off"><button id="go">把脈</button><span id="mine" class="mine"></span></div>
+  </section>
+  <section class="block" id="report"><p class="muted">選一檔股票開始。</p></section>
+</div>
+<script src="vendor/supabase.js"></script>
+<script src="config.js"></script>
+<script src="lines.js"></script>
+<script src="pulse.js"></script>
+</body>
+</html>

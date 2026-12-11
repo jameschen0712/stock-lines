@@ -141,7 +141,12 @@
       else if (n >= maxD) { act = `已持有 ${n} 個交易日，到期：<b>今天 13:25 前賣出</b>${n > maxD ? '（已超過期限）' : ''}。`; lvl = 2; }
       else if (n === maxD - 1) { act = `續抱，停利單掛 <b>${fmt(target)}</b>。明天是第 ${maxD} 個交易日，明天收盤前一定要賣。`; lvl = 1; }
       else { act = `續抱，停利單掛 <b>${fmt(target)}</b>（${Number.isFinite(price) ? `還差 ${pct(target / price - 1)}` : '漲 ' + (tp * 100) + '%'}）。最晚第 ${maxD} 個交易日（約 ${addTradingDays(now.date, maxD - n)}）收盤前賣。`; lvl = 0; }
-      return { p, q, price, target, n, maxD, pl, act, lvl, rule };
+      // 自訂價位：停損、目標、提醒
+      const isToday = q.date === now.date.replace(/-/g, ''); const lo = isToday ? q.low : null, hi = isToday ? q.high : null; const mine = [];
+      if (p.stop_price) { const hit = (lo ?? price) <= p.stop_price; mine.push(`停損 ${fmt(+p.stop_price)}${hit ? '（<b class="dnc">已跌破</b>）' : ''}`); if (hit) { act = `🔔 跌破你設的停損價 ${fmt(+p.stop_price)}。` + act; lvl = Math.max(lvl, 3); } }
+      if (p.target_price) { const hit = (hi ?? price) >= p.target_price; mine.push(`目標 ${fmt(+p.target_price)}${hit ? '（<b class="upc">已達到</b>）' : ''}`); if (hit) { act = `🔔 漲到你設的目標價 ${fmt(+p.target_price)}。` + act; lvl = Math.max(lvl, 3); } }
+      if (p.alert_price) { const hit = lo != null && hi != null && lo <= p.alert_price && hi >= p.alert_price; mine.push(`提醒 ${fmt(+p.alert_price)}${hit ? '（<b>今天碰到了</b>）' : ''}`); if (hit) lvl = Math.max(lvl, 2); }
+      return { p, q, price, target, n, maxD, pl, act, lvl, rule, mine };
     }).sort((a, b) => b.lvl - a.lvl);
     $('#sellCount').textContent = items.filter(x => x.lvl >= 2).length ? `${items.filter(x => x.lvl >= 2).length} 檔要動作` : (items.length ? `持有 ${items.length} 檔` : '');
     $('#sells').innerHTML = items.length ? items.map(x => `
@@ -149,9 +154,10 @@
         <div class="row1"><a class="nm" href="chart.html${demo ? '?demo' : ''}#${esc(x.p.code)}">${esc(x.p.name || NAMES[x.p.code] || '')} <span class="cd">${esc(x.p.code)}</span></a><span class="tag r${esc(x.p.rule)}">${esc(x.rule.name)}</span>
           <span class="px ${cls(x.pl)}">${fmt(x.price)}</span><span class="${cls(x.pl)}">${pct(x.pl)}</span></div>
         <p class="act">${x.lvl >= 2 ? '🔔 ' : ''}${x.act}</p>
+        ${x.mine.length ? `<p class="small">我的價位：${x.mine.join('｜')}</p>` : ''}
         ${healthHtml(x.p, now, ph)}
         <p class="muted small">${esc(x.p.buy_date)} 以 ${fmt(x.p.buy_price)} 買 ${x.p.shares >= 1000 && x.p.shares % 1000 === 0 ? x.p.shares / 1000 + ' 張' : x.p.shares + ' 股'}｜已持有 ${x.n}${x.maxD ? ' / ' + x.maxD : ''} 個交易日｜未實現 ${Number.isFinite(x.price) ? fmt((x.price - x.p.buy_price) * x.p.shares, 0) + ' 元' : '—'}（未扣費用）</p>
-        <div class="btns"><button class="ghost small" data-sell="${x.p.id}">已賣出</button><button class="ghost small" data-del="${x.p.id}">刪除</button>
+        <div class="btns"><a class="btnlink" href="pulse.html${demo ? '?demo' : ''}#${esc(x.p.code)}">把脈／設價位</a><button class="ghost small" data-sell="${x.p.id}">已賣出</button><button class="ghost small" data-del="${x.p.id}">刪除</button>
           <span class="sellf hidden" id="sf${x.p.id}"><input type="number" step="0.01" placeholder="賣出價" value="${Number.isFinite(x.price) ? x.price : ''}"><button class="small" data-sellok="${x.p.id}">確定</button></span></div>
       </article>`).join('') : '<p class="muted">目前沒有登記的持股。買進後在下方「持股登記」填一筆，這裡就會提醒你什麼時候賣。</p>';
   }

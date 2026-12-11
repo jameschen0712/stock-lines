@@ -175,7 +175,7 @@ export default {
   },
   async scheduled(event, env, ctx) {
     const now = tpe();
-    if (event.cron === '40 9 * * 1-5') ctx.waitUntil(daily(env).then(r => console.log(r)));
+    if (event.cron.startsWith('40 9 ')) ctx.waitUntil(daily(env).then(r => console.log(r)));
     else ctx.waitUntil(intraday(env).then(r => console.log(r)).catch(e => console.error(e)));
     void now;
   },

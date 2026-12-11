@@ -70,12 +70,16 @@
     // K 線：顏色＝多空狀態（多頭強紅、多頭整理橘、空頭反彈藍、空頭綠）；資料不足時灰色
     const cw = Math.max(1, Math.min(14, bw * 0.66));
     for (let i = a; i < b; i++) {
-      const r = rows[i], s0 = L.state[i], col = s0 == null ? '#64748b' : C.state[s0], x = X(i);
+      const r = rows[i], s0 = L.state[i], col = r.ghost ? (r.c >= r.o ? '#f87171' : '#4ade80') : s0 == null ? '#64748b' : C.state[s0], x = X(i);
+      g.globalAlpha = r.ghost ? 0.45 : 1;
       g.strokeStyle = col; g.fillStyle = col; g.lineWidth = 1;
       g.beginPath(); g.moveTo(Math.round(x) + .5, Y(r.h)); g.lineTo(Math.round(x) + .5, Y(r.l)); g.stroke();
       const y1 = Y(Math.max(r.o, r.c)), y2 = Y(Math.min(r.o, r.c));
       g.fillRect(x - cw / 2, y1, cw, Math.max(1, y2 - y1));
+      g.globalAlpha = 1;
     }
+    // 模擬區：虛線分隔＋標示
+    const GF = this.data.ghostFrom; if (GF != null && GF >= a && GF < b) { const xg = X(GF) - bw / 2; g.strokeStyle = '#38bdf8'; g.setLineDash([4, 4]); g.beginPath(); g.moveTo(xg, m0); g.lineTo(xg, lay.axisY); g.stroke(); g.setLineDash([]); g.fillStyle = '#38bdf8'; g.font = 'bold 12px system-ui'; g.fillText('模擬（歷史相似走勢）▶', xg + 6, m0 + 14); g.font = '11px system-ui, -apple-system, "Noto Sans TC", sans-serif'; }
     // 一般買賣點（三條線短線翻多／翻空）：小而淡——回測顯示它們本身沒有比隨機好
     for (let i = a; i < b; i++) {
       const s = L.sig[i]; if (!s) continue; const x = X(i), rad = Math.max(2, Math.min(3.2, bw * 0.22));

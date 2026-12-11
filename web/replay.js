@@ -366,7 +366,11 @@
       const canvas = cv.cloneNode(); cv.replaceWith(canvas); // 換一檔就換新的畫布，避免舊的事件
       KC = new Chart(canvas, i => { const x = rows[i]; title.textContent = `${R.blind ? blindLbl(x.d) : x.d}　開 ${fmt(x.raw ? x.raw.o : x.o)} 高 ${fmt(x.raw ? x.raw.h : x.h)} 低 ${fmt(x.raw ? x.raw.l : x.l)} 收 ${fmt(x.raw ? x.raw.c : x.c)}　${ST[L.state[i]] || ''}　動能 ${(L.mom[i] * 100).toFixed(1)}%${swing[x.d] ? '　▲ 波段買點' : rules[x.d] ? '　△ 短線買點' : ''}`; });
       KC.set({ rows, L, idx: rows.map(x => IXm[x.d]), rules, swing, blind: !!R.blind, sells: window.SellSig ? SellSig.series(rows, L) : null });
-      if (window.Forecast && $('#kfc')) Forecast.mount($('#kfc'), () => Forecast.fromLines(rows, L, rows.map(x => IXm[x.d])), raw.at(-1).c, 'rpFcN'); // 只用到今天為止的資料
+      if (window.Forecast && $('#kfc')) Forecast.mount($('#kfc'), () => Forecast.fromLines(rows, L, rows.map(x => IXm[x.d])), raw.at(-1).c, 'rpFcN', async (which, n) => { // 只用到今天為止的資料
+        const base = { rows, L, idx: rows.map(x => IXm[x.d]), rules, swing, blind: !!R.blind, sells: window.SellSig ? SellSig.series(rows, L) : null };
+        if (!which) { KC.set(base); return; } await Forecast.loadPaths(); const k = rows.length - 1; const ix = base.idx.filter(Number.isFinite); const ab = ix.length >= 60 ? ix.at(-1) > ix.slice(-60).reduce((x, y) => x + y, 0) / 60 : true;
+        const key = Forecast.pathKey(L.state[k], L.mom[k], ab); const G = key ? Forecast.ghost(rows, key, which, n) : []; if (!G.length) return; const all = rows.concat(G);
+        KC.set({ ...base, rows: all, L: Lines.compute(all), idx: all.map(r => r.ghost ? undefined : IXm[r.d]), ghostFrom: rows.length }); KC.n = Math.min(all.length, Math.max(KC.n, n * 3)); KC.end = all.length; KC.draw(); });
       const last = raw.at(-1), prev = raw.at(-2), v0 = last.c * last.v / 1e6, v20 = raw.slice(-20).reduce((a, r) => a + r.c * r.v, 0) / 20 / 1e6;
       const ma = n => raw.length >= n ? raw.slice(-n).reduce((a, r) => a + r.c, 0) / n : NaN; const chg = prev ? last.c / prev.c - 1 : NaN;
       const sg = ((dayData(d).s[d] || []).find(x => x[0] === code) || [, , , ''])[3]; const p = R.pos[code];

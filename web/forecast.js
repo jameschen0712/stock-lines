@@ -26,12 +26,30 @@
   // 方便用：給 rows（Lines.adjust 後）、L（Lines.compute）、大盤收盤陣列，算出今天的分組
   function fromLines(rows, L, ixCloses) { const k = rows.length - 1; let above = null; const ix = (ixCloses || []).filter(Number.isFinite); if (ix.length >= 60) { const ma = ix.slice(-60).reduce((a, b) => a + b, 0) / 60; above = ix.at(-1) > ma; } return cell(L.state[k], L.mom[k], above !== false); }
   // 一整塊（含天數選擇）放進 box；price 用原始收盤
-  async function mount(box, getCell, price, key = 'fcN') {
+  async function mount(box, getCell, price, key = 'fcN', onSim) {
     await load(); const c = getCell(); if (!c) { box.innerHTML = '<p class="muted small">資料不足，算不出歷史相似情況（例如剛上市、指標還在暖身）。</p>'; return; }
     let n = 20; try { n = +localStorage.getItem(key) || 20; } catch (e) {}
-    const draw = () => { box.innerHTML = `<div class="fchead"><b>後續走勢模擬</b><span class="fcn">${[5, 10, 20, 40, 60].map(d => `<button class="ghost small ${d === n ? 'on' : ''}" data-fn="${d}">${d} 天</button>`).join('')}</span></div>${svg(c, price, n)}<p class="small">${text(c, price, n)}。</p><p class="muted small">這<b>不是預測</b>：是 2015 年以來上市股票裡，「三條線狀態、動能、大盤位置」和現在很像的 ${c.n.toLocaleString()} 個情況，之後實際走勢的分布。深色是一半的機會、淺色是八成的機會；還有一成的機會比上緣更高、一成比下緣更低。</p>`;
-      box.querySelectorAll('[data-fn]').forEach(b => b.onclick = () => { n = +b.dataset.fn; try { localStorage.setItem(key, n); } catch (e) {} draw(); }); };
+    const draw = () => { box.innerHTML = `<div class="fchead"><b>後續走勢模擬</b><span class="fcn">${[5, 10, 20, 40, 60].map(d => `<button class="ghost small ${d === n ? 'on' : ''}" data-fn="${d}">${d} 天</button>`).join('')}</span></div>${svg(c, price, n)}<p class="small">${text(c, price, n)}。</p><p class="muted small">這<b>不是預測</b>：是 2015 年以來上市股票裡，「三條線狀態、動能、大盤位置」和現在很像的 ${c.n.toLocaleString()} 個情況，之後實際走勢的分布。深色是一半的機會、淺色是八成的機會；還有一成的機會比上緣更高、一成比下緣更低。${key === 'rpFcN' ? '<br>注意：這份統計用的是 2015～2026 年的全部資料，可能包含練習日期之後的行情，只當參考。' : ''}</p>`;
+      if (onSim) { box.insertAdjacentHTML('afterbegin', `<div class="fchead fcsim"><b>模擬後續 K 棒（畫在上面的 K 線右邊）</b><span class="fcn">${[['off', '不顯示'], ['bear', '偏悲觀'], ['mid', '中間'], ['bull', '偏樂觀'], ['rand', '隨機一條']].map(([k, t]) => `<button class="ghost small ${SIM === k ? 'on' : ''}" data-sim="${k}">${t}</button>`).join('')}</span></div><p class="muted small">模擬的 K 棒是<b>歷史上真的發生過</b>、而且當時情況和現在很像的一段走勢，套到現在的價格上；長度跟著下面選的天數。這只是其中一種可能，不是預測。</p>`);
+        box.querySelectorAll('[data-sim]').forEach(b => b.onclick = () => { SIM = b.dataset.sim; draw(); onSim(SIM === 'off' ? null : SIM, n); }); }
+      box.querySelectorAll('[data-fn]').forEach(b => b.onclick = () => { n = +b.dataset.fn; try { localStorage.setItem(key, n); } catch (e) {} draw(); if (onSim && SIM !== 'off') onSim(SIM, n); }); };
+    let SIM = 'off';
     draw();
   }
-  G.Forecast = { load, cell, at, text, svg, fromLines, mount };
+  // ---- 模擬後續 K 棒：用歷史上真的發生過的一段走勢（21 條，依 60 天後漲跌排序：0＝最差、10＝中間、20＝最好）----
+  let PATHS = null, PP = null;
+  const loadPaths = () => PP || (PP = fetch('data/forecast_paths.json').then(r => r.json()).then(j => (PATHS = j)).catch(() => null));
+  function pathKey(state, mom, above) { if (!DATA) return null; const E = DATA.momEdges; let k = 0; while (k < E.length && mom >= E[k]) k++; const a = above ? 1 : 0; return PATHS && (PATHS.cells[`${state}_${k}_${a}`] ? `${state}_${k}_${a}` : PATHS.cells[`${state}_x_${a}`] ? `${state}_x_${a}` : null); }
+  // 把一條路徑變成接在 rows 後面的 K 棒（rows 是 Lines.adjust 後的資料）
+  function ghost(rows, key, which, n) {
+    const P = PATHS && PATHS.cells[key]; if (!P) return [];
+    const k = which === 'rand' ? Math.floor(Math.random() * P.length) : { bear: 4, mid: 10, bull: 16 }[which] ?? 10; const a = P[k];
+    const last = rows.at(-1); const c0 = last.c, rc0 = last.rc ?? last.c; const v20 = rows.slice(-20).reduce((x, r) => x + (+r.v || 0), 0) / 20;
+    const out = []; let t = Date.parse(String(last.d).slice(0, 10) + 'T00:00:00Z');
+    for (let j = 0; j < Math.min(n, a.length / 5); j++) { do { t += 864e5; } while ([0, 6].includes(new Date(t).getUTCDay()));
+      const [o, h, l, c, v] = a.slice(j * 5, j * 5 + 5).map((x, m) => m < 4 ? x / 1000 : x / 10);
+      out.push({ d: new Date(t).toISOString().slice(0, 10), o: c0 * (1 + o), h: c0 * (1 + h), l: c0 * (1 + l), c: c0 * (1 + c), ro: rc0 * (1 + o), rh: rc0 * (1 + h), rl: rc0 * (1 + l), rc: rc0 * (1 + c), v: v * v20, ref: null, adj: 0, ghost: true }); }
+    return out;
+  }
+  G.Forecast = { load, cell, at, text, svg, fromLines, mount, loadPaths, pathKey, ghost };
 })(window);

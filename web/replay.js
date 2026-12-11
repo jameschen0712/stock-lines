@@ -175,7 +175,7 @@
     if (w.length && R.cash > 20000 && nPos < 10) out.push({ lv: 'green', t: `今天有 ${w.length} 檔波段買點，可以用現金買進（每檔約總資產 10%）`, html: nm(w), why: '波段買點是回測最有效的買點：下午 1 點左右買、抱 40 個交易日，85% 賺錢、平均 +23%。點名字看走勢，再按「買進」。' });
     if (sh.length && R.cash > 20000 && nPos < 10) out.push({ lv: 'green', t: `今天有 ${sh.length} 檔短線買點，可以小量買進`, html: nm(sh), why: '短線買點回測勝率 95% 以上，但每筆只賺 3～5%：買進後漲 3～5% 就賣、最多抱 20 天。練習時用收盤價買。' });
     const other = (M.s[d] || []).filter(x => !R.pos[x[0]] && /[tfbp]/.test(x[3]) && !/[ws]/.test(x[3]));
-    if (!w.length && !sh.length && cashR > 0.5) out.push({ lv: 'yellow', t: `今天沒有回測有效的買點；現金占 ${Math.round(cashR * 100)}%，閒錢可以先放大盤（0050）`, buy0050: true, why: `回測發現：沒有好買點的時候，把閒置現金放在大盤，比一直拿現金好（2015 年以來年化 17.5%，只拿現金的版本 14.4%）。等出現波段買點，再賣一部分 0050 去買。${other.length ? `另外今天有 ${other.length} 檔灰色買點，回測和隨便買差不多，想練習判斷可以挑幾檔看走勢。` : ''}` });
+    if (!w.length && !sh.length && cashR > 0.5) out.push({ lv: 'yellow', t: `今天沒有回測有效的買點；現金占 ${Math.round(cashR * 100)}%，閒錢可以先放大盤（0050）`, buy0050: true, why: `回測發現：只做波段、閒錢不動，最近兩年只有 +27.7%（同期大盤 +69.8%）；波段買點＋閒錢放大盤，兩年 +71.3%，2015 年以來年化 17.5%（大盤 14.4%）。等出現波段買點，再賣一部分 0050 去買。${other.length ? `另外今天有 ${other.length} 檔灰色買點，回測和隨便買差不多，想練習判斷可以挑幾檔看走勢。` : ''}` });
     if (!out.length) out.push({ lv: 'green', t: '今天不用動', why: `持股沒有超過 30%、沒有到期的波段、也沒有需要處理的弱勢股；今天也沒有回測有效的買點。${other.length ? `今天有 ${other.length} 檔灰色買點，可以練習看走勢判斷。` : ''}按「下一天」繼續。` });
     return { out, bull };
   }

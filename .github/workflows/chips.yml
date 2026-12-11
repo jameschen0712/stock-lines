@@ -1,0 +1,22 @@
+name: 回補籌碼（法人、融資融券，手動）
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'probe 或 backfill'
+        default: 'backfill'
+      from:
+        description: '日期（probe：哪一天；backfill：從哪天開始）'
+        default: '2023-07-01'
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - run: node updater/chips.js ${{ github.event.inputs.mode }} ${{ github.event.inputs.from }}
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}

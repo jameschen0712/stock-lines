@@ -75,12 +75,22 @@
       const y1 = Y(Math.max(r.o, r.c)), y2 = Y(Math.min(r.o, r.c));
       g.fillRect(x - cw / 2, y1, cw, Math.max(1, y2 - y1));
     }
-    // 買賣點：買＝K 線下方實心紅點，賣＝上方空心綠圈
+    // 一般買賣點（三條線短線翻多／翻空）：小而淡——回測顯示它們本身沒有比隨機好
     for (let i = a; i < b; i++) {
-      const s = L.sig[i]; if (!s) continue; const x = X(i), rad = Math.max(2.5, Math.min(4.5, bw * 0.3));
-      g.beginPath();
-      if (s === 'buy') { g.fillStyle = C.up; g.arc(x, Y(rows[i].l) + 8, rad, 0, 7); g.fill(); }
-      else { g.strokeStyle = C.dn; g.lineWidth = 1.6; g.arc(x, Y(rows[i].h) - 8, rad, 0, 7); g.stroke(); }
+      const s = L.sig[i]; if (!s) continue; const x = X(i), rad = Math.max(2, Math.min(3.2, bw * 0.22));
+      g.beginPath(); g.globalAlpha = 0.6;
+      if (s === 'buy') { g.fillStyle = C.up; g.arc(x, Y(rows[i].l) + 7, rad, 0, 7); g.fill(); }
+      else { g.strokeStyle = C.dn; g.lineWidth = 1.3; g.arc(x, Y(rows[i].h) - 7, rad, 0, 7); g.stroke(); }
+      g.globalAlpha = 1;
+    }
+    // 回測過的買點（A 強勢股急殺、B 超跌跳空、P 恐慌反轉日）：大紅三角形＋字母
+    const RS = this.data.rules || {};
+    for (let i = a; i < b; i++) {
+      const sg = RS[rows[i].d]; if (!sg) continue; const x = X(i), sz = Math.max(7, Math.min(11, bw * 0.7)), y = Y(rows[i].l) + 12 + (L.sig[i] === 'buy' ? 6 : 0);
+      g.beginPath(); g.moveTo(x, y); g.lineTo(x - sz, y + sz * 1.6); g.lineTo(x + sz, y + sz * 1.6); g.closePath();
+      g.fillStyle = '#ff2d2d'; g.strokeStyle = '#fff'; g.lineWidth = 1.2; g.fill(); g.stroke();
+      g.fillStyle = '#fff'; g.font = `bold ${Math.round(sz * 0.95)}px system-ui`; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText(sg.r, x, y + sz * 1.05); g.textAlign = 'left'; g.textBaseline = 'alphabetic';
     }
 
     // ---- 趨勢（面積） ----

@@ -72,13 +72,25 @@
       const raw = (await api.prices(s.code)).map(r => ({ d: r.d, o: +r.o, h: +r.h, l: +r.l, c: +r.c, v: +r.v, ref: r.ref == null ? null : +r.ref }));
       if (raw.length < 30) { $('#title').innerHTML = `<span class="nm">${s.name}</span><span class="cd">${s.code}</span><span class="muted">資料不足</span>`; return; }
       const rows = Lines.adjust(raw); const L = Lines.compute(rows); const idx = rows.map(r => INDEX[r.d]);
-      cur = { s, rows, L }; chart.set({ rows, L, idx });
+      const rules = await ruleSignals(s.code); cur = { s, rows, L, rules }; chart.set({ rows, L, idx, rules });
       const last = rows.at(-1), prev = rows.at(-2), ch = last.rc - (last.ref ?? prev.rc), pct = ch / (last.ref ?? prev.rc) * 100;
       $('#title').innerHTML = `<span class="nm">${s.name}</span><span class="cd">${s.code}　${s.market === 'TWSE' ? '上市' : '上櫃'}</span><span class="px ${ch >= 0 ? 'upc' : 'dnc'}">${fmt(last.rc)}</span><span class="${ch >= 0 ? 'upc' : 'dnc'}">${ch >= 0 ? '▲' : '▼'} ${fmt(Math.abs(ch))} (${pct.toFixed(2)}%)</span><span class="muted small">${last.d}</span>`;
       localStorage && (() => { try { localStorage.setItem('last', s.code); } catch (e) {} })();
       history.replaceState(null, '', `#${s.code}`);
     } catch (e) { $('#title').innerHTML = `<span class="err">讀取失敗：${e.message || e}</span>`; }
     finally { $('#loading').classList.add('hidden'); }
+  }
+
+  // ---------- 回測過的買點（歷史：data/signals.json；之後：每日計畫 daily_plan） ----------
+  let SIGS = null, PLANS = null;
+  const RNAME = { A: '強勢股急殺', B: '超跌跳空', P: '恐慌反轉日' }, RTP = { A: 5, B: 3, P: 5 };
+  async function ruleSignals(code) {
+    if (!SIGS) SIGS = await fetch('data/signals.json').then(r => r.json()).catch(() => ({ s: {}, built: '' }));
+    if (!PLANS && sb) { try { const { data } = await sb.from('daily_plan').select('d,buys:data->buys').gt('d', SIGS.built || '2000-01-01').order('d'); PLANS = data || []; } catch (e) { PLANS = []; } }
+    const m = {};
+    for (const [d, r, ret, days] of (SIGS.s[code] || [])) m[d] = { r, ret, days };
+    for (const p of PLANS || []) for (const b of (p.buys || [])) if (b.code === code && !m[p.d]) m[p.d] = { r: b.rule, ret: null, days: null };
+    return m;
   }
 
   // ---------- 當日資訊 ----------
@@ -93,6 +105,7 @@
     $('#info').innerHTML = `<span><b>${r.d}</b></span>${st}${sg}
       <span>開 <b>${fmt(r.ro)}</b></span><span>高 <b>${fmt(r.rh)}</b></span><span>低 <b>${fmt(r.rl)}</b></span><span>收 <b class="${ch >= 0 ? 'upc' : 'dnc'}">${fmt(r.rc)}</b> <span class="${ch >= 0 ? 'upc' : 'dnc'}">${ch >= 0 ? '+' : ''}${fmt(ch)} (${(ch / base * 100).toFixed(2)}%)</span></span>
       <span>量 <b>${fmt(r.v / 1000, 0)}</b> 張</span>
+      ${cur.rules && cur.rules[r.d] ? `<span class="rulehit">▲ 回測買點：${RNAME[cur.rules[r.d].r]}（隔天開盤買、漲 ${RTP[cur.rules[r.d].r]}% 停利）${cur.rules[r.d].ret != null ? `→ 結果 <b class="${cur.rules[r.d].ret > 0 ? 'upc' : 'dnc'}">${cur.rules[r.d].ret > 0 ? '+' : ''}${cur.rules[r.d].ret}%</b>（${cur.rules[r.d].days} 天）` : ''}</span>` : ''}
       <span>趨勢 <b class="${sgnc(L.trend[i])}">${fmt(L.trend[i])}</b></span><span>資金 <b class="${sgnc(L.flow[i])}">${fmt(L.flow[i] * 100, 1)}</b></span><span>動能 <b class="${sgnc(L.mom[i])}">${fmt(L.mom[i] * 100, 2)}%</b></span>`;
   }
 

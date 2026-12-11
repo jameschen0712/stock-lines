@@ -40,3 +40,8 @@ a.brand{text-decoration:none;cursor:pointer}
   button{font-size:15px}
   .card{padding:22px}
 }
+
+.tri{display:inline-block;width:0;height:0;border-left:6px solid transparent;border-right:6px solid transparent;border-bottom:10px solid #ff2d2d;margin-right:5px;vertical-align:middle}
+.rulehit{color:#fff;background:#7f1d1d;border-radius:6px;padding:1px 8px}
+@media (max-width:700px){#info{min-height:0;font-size:13px;gap:2px 10px}#title{padding-top:6px}}
+#title,#info,header,footer{flex-shrink:0}

@@ -33,7 +33,7 @@
     if (o) rows.push(`<h4>歷史勝算</h4><p>${esc(o.text)} 5 天後上漲機率 ${p0(o.up5)}；20 天常見範圍 ${pct(o.lo20)} 到 ${pct(o.hi20)}，期間最大跌幅一半超過 ${pct(o.ddMed)}。</p><p class="muted small">全體上市股票 2015–2026 的統計，同一天很多檔一起出現，實際把握度比數字低。</p>`);
     if (ch) rows.push(`<h4>籌碼（${esc(ch.asOf || '')}）</h4><ul>${ch.read.map(x => `<li>${esc(x)}</li>`).join('')}${ch.fHold != null ? `<li>外資持股 ${ch.fHold}%${ch.fHoldChg20 != null ? `，20 天${ch.fHoldChg20 >= 0 ? '增加' : '減少'} ${Math.abs(ch.fHoldChg20).toFixed(2)} 個百分點` : ''}</li>` : ''}</ul>`);
     rows.push(`<h4>位置</h4><table class="tbl"><tr><td>20／60／240 日線</td><td>${fmt(I.m20)}／${fmt(I.m60)}／${fmt(I.m240)}</td></tr><tr><td>近一年高／低</td><td>${fmt(I.hi250)}／${fmt(I.lo250)}（離高點 ${pct(c.price / I.hi250 - 1)}）</td></tr>
-      <tr><td>近 5／20／60 天</td><td>${pct(I.ret5)}／${pct(I.ret20)}／${pct(I.ret60)}（大盤 ${pct(I.ixRet5)}／${pct(I.ixRet20)}／${pct(I.ixRet60)}）</td></tr><tr><td>每天平均波動</td><td>${fmt(I.atr)}（${pct(I.atrPct)}）</td></tr></table>`);
+      <tr><td>近 5／20／60 天</td><td>${pct(I.ret5)}／${pct(I.ret20)}／${pct(I.ret60)}（大盤 ${pct(I.ixRet5)}／${pct(I.ixRet20)}／${pct(I.ixRet60)}）</td></tr><tr><td>每天平均波動</td><td>${fmt(I.atr)}（${(I.atrPct * 100).toFixed(1)}%）</td></tr></table>`);
     rows.push(`<h4>關鍵價位</h4><table class="tbl">${c.levels.map(l => `<tr><td>${esc(l.label)}</td><td><b>${fmt(l.price)}</b>（${pct(l.dist)}）</td><td class="muted">${esc(l.why)}</td></tr>`).join('')}</table>`);
     rows.push('<p class="muted small">這些是依資料整理的條件與參考價位，不是回測過的賣出規則，也不是投資建議。</p>');
     return `<div class="det">${rows.join('')}</div>`;

@@ -154,3 +154,4 @@ tr.dim{opacity:.5}
 .tuov h3{margin:4px 0 6px;color:#a5f3fc}.tuov p{margin:0;line-height:1.7}
 .tuhl{outline:3px solid #22d3ee;outline-offset:4px;border-radius:12px;box-shadow:0 0 0 9999px rgba(2,6,12,.55);position:relative;z-index:997}
 @media (max-width:700px){.rptop{grid-template-columns:1fr 1fr;position:static}.rpnext{grid-column:1/-1;align-items:stretch}.rpnext .rpgo{width:100%}.seg3 button{min-width:0;flex:1 1 100%}.krow canvas{height:300px}}
+.whyd summary{cursor:pointer;color:var(--muted);font-size:13px}.whyd .why{margin-top:4px}

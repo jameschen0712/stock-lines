@@ -205,10 +205,17 @@
   // ---------- 導師建議 ----------
   function mentorHtml(P) {
     const A = P.advice; if (!A || !A.items) return '';
+    // 先講今天要做什麼（一句話），細節和原因收在「怎麼做、為什麼」
+    const card = code => (P.cards || []).find(c => c.code === code);
+    const today = x => { const c = card(x.code); const px = c && c.price;
+      if (x.kind === 'trim') { const sh = x.sh >= 1000 ? Math.floor(x.sh / 1000) * 1000 : x.sh; return px && x.price && px >= x.price * 0.995 ? `今天賣 ${fmt(sh, 0)} 股，比重降到 ${Math.round(A.cap * 100)}% 以下` : `今天先不動，漲到 ${fmt(x.price)} 再賣 ${fmt(sh, 0)} 股`; }
+      if (x.kind === 'switch') return '今天可以賣出，換到強勢股';
+      if (x.kind === 'switch-wait') return '今天續抱，不殺低換股';
+      return '今天不用動'; };
     const it = A.items.map(x => `<div class="adv a-${x.level}">
-      <div class="at">${x.level === 'red' ? '🔴' : x.level === 'yellow' ? '🟡' : '🟢'} ${esc(x.title)}</div>
-      <p class="aa"><b>怎麼做：</b>${esc(x.action)}</p>
-      <details><summary>為什麼？</summary>
+      <div class="at">${x.level === 'red' ? '🔴' : x.level === 'yellow' ? '🟡' : '🟢'} ${x.name ? esc(x.name) + '：' : ''}<b>${esc(today(x))}</b></div>
+      <details><summary>怎麼做、為什麼？</summary>
+        <p><b>${esc(x.title)}</b></p><p><b>怎麼做：</b>${esc(x.action)}</p>
         <p><b>白話：</b>${esc(x.why)}</p>${x.history ? `<p><b>歷史上：</b>${esc(x.history)}</p>` : ''}${x.ifWrong ? `<p><b>如果判斷錯：</b>${esc(x.ifWrong)}</p>` : ''}
       </details></div>`).join('');
     const S = A.strong || [];

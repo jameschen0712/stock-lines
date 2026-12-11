@@ -38,12 +38,13 @@
   function card(x) {
     const chg = x.prev ? x.price / x.prev - 1 : NaN; const sw = x.types.has('swing'), sh = x.types.has('short');
     const tags = [...x.types].map(k => `<span class="tag" style="background:${TYPES[k].color};color:#fff" title="${esc(TYPES[k].stat)}">${TYPES[k].name}</span>`).join('');
-    const extra = sw ? `<p class="act small">波段買法：13:00～13:25 尾盤買，<b>抱 40 個交易日</b>收盤賣，中間不用盯盤。</p>` : sh ? `<p class="act small">短線買法：開盤買，漲 ${x.shortRule === 'B' ? 3 : 5}% 停利，最多抱 20 個交易日。</p>` : `<p class="muted small">這類買點回測和隨便買差不多，只當觀察參考。</p>`;
+    // 一句話講今天怎麼做；原因收在「為什麼選它」
+    const extra = sw ? `<p class="act"><b>今天：</b>下午 1 點左右買進，抱 40 個交易日再賣</p>` : sh ? `<p class="act"><b>今天：</b>明天開盤買，漲 ${x.shortRule === 'B' ? 3 : 5}% 就賣</p>` : `<p class="muted small"><b>今天：</b>觀察就好（這類買點回測和隨便買差不多）</p>`;
     return `<article class="buyc ${sw ? 'swing' : sh ? 'short' : 'plain'}" data-code="${esc(x.code)}">
       <div class="row1 tap"><span class="nm">${esc(x.name)} <span class="cd">${esc(x.code)}</span></span>${tags}<span class="tag" style="background:#1e2b3b;color:#cbd5e1">${esc(x.when)}</span>
         <span class="px ${cls(chg)}">${fmt(x.price)}</span><span class="${cls(chg)}">${pct(chg, 2)}</span><span class="chev">▾</span></div>
-      ${x.whys.length ? `<p class="why">${x.whys.map(esc).join('')}</p>` : ''}
       ${extra}
+      ${x.whys.length ? `<details class="whyd"><summary>為什麼選它</summary><p class="why">${x.whys.map(esc).join('')}</p></details>` : ''}
       <div class="mini hidden"><div class="mtitle muted small">讀取中…</div><canvas></canvas>
         <div class="btns"><a class="btnlink" href="chart.html#${esc(x.code)}">完整走勢</a><a class="btnlink ghostlink" href="pulse.html#${esc(x.code)}">把脈</a><a class="btnlink vtlink" href="paper.html?buy=${esc(x.code)}">模擬買進</a></div></div>
     </article>`;

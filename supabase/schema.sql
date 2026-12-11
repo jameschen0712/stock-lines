@@ -239,3 +239,17 @@ grant all on public.vt_accounts, public.vt_orders, public.vt_positions, public.v
 grant usage, select on all sequences in schema public to service_role;
 -- 管理者：lovemanpilot@gmail.com
 insert into public.vt_admins (user_id) select id from auth.users where email = 'lovemanpilot@gmail.com' on conflict do nothing;
+
+-- 歷史練習：做完的練習成績（寫入一律經過 /api/paper，用 service key；學員只看自己的，管理者看全部）
+create table if not exists public.vt_replays (
+  id         bigint generated always as identity primary key,
+  user_id    uuid not null references auth.users(id) on delete cascade,
+  email      text,
+  from_d     date, to_d date, n integer,
+  cash0      numeric, total numeric, ret numeric, ix_ret numeric, mdd numeric, sys_ret numeric,
+  trades     integer, sells integer, wins integer,
+  by_sig     jsonb, orders jsonb,
+  created_at timestamptz default now()
+);
+alter table public.vt_replays enable row level security;
+revoke all on public.vt_replays from anon, authenticated;

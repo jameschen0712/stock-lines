@@ -36,6 +36,13 @@ export async function onRequestGet({ request, env, waitUntil }) {
       return json({ rows: accts.map(a => { const e = eq.find(x => x.account_id === a.id); const O = ords.filter(o => o.account_id === a.id); const sells = O.filter(o => o.side === 'sell');
         return { id: a.id, active: a.active, ended_at: a.ended_at, email: a.email, season: a.season, start_cash: +a.start_cash, started_at: a.started_at, total: e ? +e.total : +a.cash, asOf: e ? e.d : null, ret: (e ? +e.total : +a.cash) / +a.start_cash - 1, ixRet: a.start_ix && T.t00 ? T.t00.price / +a.start_ix - 1 : null, trades: O.length, closed: sells.length, wins: sells.filter(o => +o.pnl > 0).length, sys: O.filter(o => o.side === 'buy' && (o.signal === 'swing' || o.signal === 'short')).length }; }) });
     }
+    if (url.searchParams.get('replays')) {
+      // 歷史練習成績：自己的；管理者加 all=1 看全部
+      const adm = await D.get(`vt_admins?select=user_id&user_id=eq.${u.id}`).catch(() => []);
+      const all = url.searchParams.get('replays') === 'all' && adm.length;
+      const rows = await D.get(`vt_replays?select=id,email,from_d,to_d,n,cash0,total,ret,ix_ret,mdd,sys_ret,trades,sells,wins,by_sig,created_at${url.searchParams.get('orders') ? ',orders' : ''}${all ? '' : `&user_id=eq.${u.id}`}&order=created_at.desc&limit=500`);
+      return json({ rows, admin: adm.length > 0 });
+    }
     // 速度：能平行的都平行；病歷卡（最慢）另外用 ?pulse=1 載入，頁面先出來
     const PLANSEL = 'd,market:data->market,buys:data->buys,watch:data->watch,rules:data->rules,strong:data->strong,swing:data->swing';
     const wantPulse = !!url.searchParams.get('pulse');
@@ -97,6 +104,15 @@ export async function onRequestPost({ request, env }) {
       const [a] = await D.insert('vt_accounts', [{ user_id: u.id, email: u.email, season: old.length ? old[0].season + 1 : 1, start_cash: Math.round(cash + costSum), cash, start_ix: startIx }]);
       if (held.length) await D.insert('vt_positions', held.map(h => ({ account_id: a.id, user_id: u.id, code: h.code, name: (T[h.code] && T[h.code].name) || h.name, shares: h.shares, cost: Math.round(h.cost), first_buy: h.first_buy, signal: 'real' })));
       return json({ ok: true, account: a, imported: held.length });
+    }
+    if (b.action === 'replay_save') {
+      const r = b.result || {}; const num = v => Number.isFinite(+v) ? +v : null;
+      const [row] = await D.insert('vt_replays', [{ user_id: u.id, email: u.email, from_d: r.from, to_d: r.to, n: num(r.n), cash0: num(r.cash0), total: num(r.total), ret: num(r.ret), ix_ret: num(r.ixRet), mdd: num(r.mdd), sys_ret: num(r.sysRet), trades: num(r.trades), sells: num(r.sells), wins: num(r.wins), by_sig: r.bySig || null, orders: Array.isArray(r.orders) ? r.orders.slice(0, 2000) : null }]);
+      return json({ ok: true, id: row && row.id });
+    }
+    if (b.action === 'replay_delete') {
+      const adm = await D.get(`vt_admins?select=user_id&user_id=eq.${u.id}`); if (!adm.length) return json({ error: '只有管理者可以刪除' }, 403);
+      await D.del(`vt_replays?id=eq.${+b.id}`); return json({ ok: true });
     }
     if (b.action === 'delete_season') {
       // 只有管理者可以刪：打錯的期別整期刪掉（交易、持股、資產紀錄一起刪），不列入統計

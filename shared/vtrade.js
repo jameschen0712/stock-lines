@@ -11,6 +11,7 @@ const nextWeekday = d => { let t = Date.parse(d + 'T00:00:00Z'); do { t += 864e5
 const isWeekday = d => { const w = new Date(d + 'T00:00:00Z').getUTCDay(); return w > 0 && w < 6; };
 
 export function vdb(url, key) {
+  key = String(key || "").replace(/[^\x21-\x7e]/g, ""); url = String(url || "").trim(); // 貼上時常帶到空白或換行，會讓 header 無效
   const H = { apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }, base = `${url}/rest/v1/`;
   const ok = async (r, what) => { if (!r.ok) throw new Error(`${what} ${r.status} ${await r.text()}`); return r; };
   return {

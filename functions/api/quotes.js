@@ -16,11 +16,14 @@ async function authorized(request, env) {
   return r.ok;
 }
 
+let LAST = '';
 async function fetchChunk(chs, cookie) {
   const url = `${MIS}?ex_ch=${encodeURIComponent(chs.join('|'))}&json=1&delay=0&_=${Date.now()}`;
-  const r = await fetch(url, { headers: cookie ? { ...HDR, Cookie: cookie } : HDR });
-  const t = await r.text();
-  try { return JSON.parse(t); } catch (e) { return null; }
+  try {
+    const r = await fetch(url, { headers: cookie ? { ...HDR, Cookie: cookie } : HDR });
+    const t = await r.text(); LAST = `${r.status} ${t.slice(0, 300)}`;
+    try { return JSON.parse(t); } catch (e) { return null; }
+  } catch (e) { LAST = 'fetch error ' + e.message; return null; }
 }
 async function getCookie() {
   const r = await fetch('https://mis.twse.com.tw/stock/index.jsp', { headers: HDR });
@@ -53,7 +56,7 @@ export async function onRequestGet({ request, env, waitUntil }) {
     if (!j || !j.msgArray) { failed++; continue; }
     for (const m of j.msgArray) { const q = parse(m); if (q.code) out[q.code] = q; }
   }
-  const res = json({ at: new Date().toISOString(), failed, quotes: out }, 200, { 'Cache-Control': 'max-age=15' });
+  const res = json({ at: new Date().toISOString(), failed, ...(failed ? { debug: LAST } : {}), quotes: out }, 200, { 'Cache-Control': 'max-age=15' });
   waitUntil(cache.put(cacheKey, res.clone()));
   return res;
 }

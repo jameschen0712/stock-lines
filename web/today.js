@@ -169,8 +169,7 @@
 
 
   // ---------- 持股把脈（3 秒／30 秒／展開看全部） ----------
-  const LIGHT = { green: ['偏強', '#16a34a'], yellow: ['觀望', '#d97706'], red: ['偏弱', '#dc2626'] };
-  const p0 = v => Number.isFinite(v) ? Math.round(v * 100) + '%' : '—';
+  const LIGHT = PulseUI.LIGHT, p0 = PulseUI.p0;
   function renderBrief() {
     const el = $('#brief'); if (!el) return;
     if (!PULSE) { el.innerHTML = PERR ? `<p class="err">${esc(PERR)}</p>` : '<p class="muted">把脈中…（第一次約 5 秒）</p>'; return; }
@@ -185,41 +184,10 @@
       <div><span class="muted small">${P.marketOpen ? '今天' : '最近一天'}</span><b class="${cls(pf.today)}">${fmt(pf.today, 0)}（${pct(pf.todayPct, 2)}）</b></div>
       <div class="wbar">${pf.weights.map((w, i) => `<span style="flex:${w.w};background:hsl(${190 + i * 47},55%,42%)" title="${esc(w.name)} ${p0(w.w)}">${w.w > 0.08 ? esc(w.name) + ' ' + p0(w.w) : ''}</span>`).join('')}</div>
       ${pf.notes.length ? `<ul class="notes">${pf.notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul>` : ''}</div>` : '<p class="muted">還沒有登記持股，在下方「持股登記」新增後就會開始把脈。</p>';
-    const card = c => {
-      const L = LIGHT[c.light], H = c.hold, n = c.now;
-      const lv = c.levels.filter(l => ['lo20', 'm20', 'm60', 'cost', 'stop', 'target'].includes(l.key));
-      const ch = c.chips;
-      return `<article class="pc" style="border-left-color:${L[1]}">
-        <div class="row1"><a class="nm" href="pulse.html#${esc(c.code)}">${esc(c.name)} <span class="cd">${esc(c.code)}</span></a><span class="tag" style="background:${L[1]};color:#fff">${L[0]}</span>
-          <span class="px ${cls(c.chg)}">${fmt(c.price)}</span><span class="${cls(c.chg)}">${pct(c.chg, 2)}</span></div>
-        <p class="hd">${esc(c.head)}</p>
-        ${n ? `<p class="nw"><b>盤中：</b>${esc(n.text)}</p>` : ''}
-        <div class="meta"><span>損益 <b class="${cls(H.pnl)}">${pct(H.pnlPct)}</b>（${fmt(H.pnl, 0)}）</span><span>占 ${p0(H.weight)}</span><span>${esc(c.ind.stateName)}</span>${ch && ch.read[0] ? `<span>${esc(ch.read[0].replace(/（.*?）/, ''))}</span>` : ''}</div>
-        <div class="lv">${lv.map(l => `<span class="${l.price < c.price ? 'below' : 'above'}"><i>${esc(l.label)}</i>${fmt(l.price)}</span>`).join('')}</div>
-        <details><summary>看完整病歷</summary>${detailHtml(c)}</details>
-      </article>`;
-    };
+    const card = c => PulseUI.card(c);
     el.innerHTML = top + port + `<div class="pcs">${cards.map(card).join('')}</div>` + (bad.length ? `<p class="muted small">無法把脈：${bad.map(c => esc((c.name || c.code) + '（' + c.error + '）')).join('、')}</p>` : '') +
       (P.errors && P.errors.length ? `<p class="muted small">部分資料暫時抓不到：${esc(P.errors.slice(0, 3).join('；'))}</p>` : '');
     const b = $('#pRefresh'); if (b) b.onclick = () => loadPulse(true);
-  }
-  function detailHtml(c) {
-    const H = c.hold, I = c.ind, n = c.now, o = c.odds, ch = c.chips;
-    const rows = [];
-    rows.push(`<h4>條件式計畫</h4><ul>${c.plan.map(x => `<li>${esc(x)}</li>`).join('')}</ul>`);
-    rows.push(`<h4>為什麼是「${esc(c.lightName)}」</h4><ul>${c.factors.map(f => `<li>${f.good ? '👍' : '👎'} ${esc(f.t)}</li>`).join('')}</ul>`);
-    if (n) rows.push(`<h4>盤中 4 件事（${esc(n.hm)}）</h4><table class="tbl"><tr><td>跟大盤比</td><td>${pct(n.chg, 2)} vs 大盤 ${pct(n.ixChg, 2)} → ${n.rel <= -0.01 ? '比大盤弱' : n.rel >= 0.01 ? '比大盤強' : '同步'}</td></tr>
-      <tr><td>成交量</td><td>${n.volRatio ? `預估全天 ${n.volRatio.toFixed(2)} 倍 20 日均量${n.volRatio >= 1.5 ? '（爆量）' : n.volRatio <= 0.7 ? '（量縮）' : ''}` : '開盤太早，還不準'}</td></tr>
-      <tr><td>關鍵價位</td><td>${n.flags.length ? n.flags.map(f => esc(f.text)).join('、') : '沒有碰到'}${n.vwapAbove == null ? '' : n.vwapAbove ? '；在今天均價之上' : '；在今天均價之下'}${n.outRatio != null ? `；外盤占 ${p0(n.outRatio)}` : ''}</td></tr>
-      <tr><td>同類股</td><td>${Number.isFinite(n.secMed) ? `${esc(c.sectorName)} 前 ${n.secN} 大中位數 ${pct(n.secMed)}，${p0(n.secBreadth)} 下跌；這檔${n.vsSec <= -0.015 ? '比同業弱' : n.vsSec >= 0.015 ? '比同業強' : '和同業差不多'}` : '—'}</td></tr></table>`);
-    if (H) rows.push(`<h4>你的持股</h4><p>${H.shares.toLocaleString()} 股，平均成本 ${fmt(H.cost)}，損益 ${pct(H.pnlPct)}（${fmt(H.pnl, 0)} 元，未扣費用）。${H.need > 0 ? `回本要漲 <b>${pct(H.need)}</b>；歷史上相似情況，60 天內最高價漲到這個幅度的機率約 <b>${p0(H.reach60)}</b>，120 天內約 <b>${p0(H.reach120)}</b>。` : ''}</p>`);
-    if (o) rows.push(`<h4>歷史勝算</h4><p>${esc(o.text)} 5 天後上漲機率 ${p0(o.up5)}；20 天常見範圍 ${pct(o.lo20)} 到 ${pct(o.hi20)}，期間最大跌幅一半超過 ${pct(o.ddMed)}。</p><p class="muted small">全體上市股票 2015–2026 的統計，同一天很多檔一起出現，實際把握度比數字低。</p>`);
-    if (ch) rows.push(`<h4>籌碼（${esc(ch.asOf || '')}）</h4><ul>${ch.read.map(x => `<li>${esc(x)}</li>`).join('')}${ch.fHold != null ? `<li>外資持股 ${ch.fHold}%${ch.fHoldChg20 != null ? `，20 天${ch.fHoldChg20 >= 0 ? '增加' : '減少'} ${Math.abs(ch.fHoldChg20).toFixed(2)} 個百分點` : ''}</li>` : ''}</ul>`);
-    rows.push(`<h4>位置</h4><table class="tbl"><tr><td>20／60／240 日線</td><td>${fmt(I.m20)}／${fmt(I.m60)}／${fmt(I.m240)}</td></tr><tr><td>近一年高／低</td><td>${fmt(I.hi250)}／${fmt(I.lo250)}（離高點 ${pct(c.price / I.hi250 - 1)}）</td></tr>
-      <tr><td>近 5／20／60 天</td><td>${pct(I.ret5)}／${pct(I.ret20)}／${pct(I.ret60)}（大盤 ${pct(I.ixRet5)}／${pct(I.ixRet20)}／${pct(I.ixRet60)}）</td></tr><tr><td>每天平均波動</td><td>${fmt(I.atr)}（${pct(I.atrPct)}）</td></tr></table>`);
-    rows.push(`<h4>關鍵價位</h4><table class="tbl">${c.levels.map(l => `<tr><td>${esc(l.label)}</td><td><b>${fmt(l.price)}</b>（${pct(l.dist)}）</td><td class="muted">${esc(l.why)}</td></tr>`).join('')}</table>`);
-    rows.push('<p class="muted small">這些是依資料整理的條件與參考價位，不是回測過的賣出規則，也不是投資建議。</p>');
-    return `<div class="det">${rows.join('')}</div>`;
   }
   async function loadPulse(force) {
     if (!force && PULSE && Date.now() - PAT < 110e3) return;

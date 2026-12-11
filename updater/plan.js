@@ -4,6 +4,7 @@
 // 輸入：stocks [{code,name,market}]，rowsByCode {code: [{d,o,h,l,c,v,ref}] 依日期排序，未還原}，index [{d,c}]
 // 輸出：{ d, market, rules, buys:[...], watch:[...], strong:[...], r20cut }
 
+const SellSig = require('../web/sellsig.js');
 const RULES = {
   A: { name: '強勢股急殺', tp: 0.05, maxDays: 20,
        how: '近一個月漲幅排在前 20% 的強勢股，收盤卻跌到 26 日均線下 10% 以上',
@@ -121,7 +122,7 @@ function buildPlan(stocks, rowsByCode, index) {
   // 全部買點（給「今日買點」頁篩選）：回測有效的（波段、短線）＋常見但回測和隨便買差不多的（列出來但標明）
   const ema = (a, n) => { const k = 2 / (n + 1); const o = []; let e = a[0]; for (let i = 0; i < a.length; i++) { e = i ? a[i] * k + e * (1 - k) : a[i]; o.push(e); } return o; };
   const swingSet = new Map(swing.map(x => [x.code, x.rules])); const buySet = new Map(); for (const b of buys) buySet.set(b.code, (buySet.get(b.code) || '') + b.rule);
-  const signals = [];
+  const signals = [], sells = [];
   for (const u of U) {
     const R = u.R, C = u.C, n = u.n; if (n < 150) continue;
     const V = R.map(r => r.raw.v), m20 = sma(C, 20), m26 = sma(C, 26), m60 = sma(C, 60), m72 = sma(C, 72);
@@ -135,6 +136,8 @@ function buildPlan(stocks, rowsByCode, index) {
     const k = n - 1, v20 = V.slice(n - 21, n - 1).reduce((a, b) => a + b, 0) / 20;
     let hh55 = -Infinity; for (let j = n - 56; j < n - 1; j++) hh55 = Math.max(hh55, C[j]);
     let touched = false; for (let j = n - 6; j < n - 1; j++) if (R[j].l <= m20[j] * 1.01) touched = true;
+    { const st = SellSig.detect(C, R.map(r => r.o), V, k, bull(k) === false && bull(k - 1) === true); // 賣點
+      if (st.length) sells.push({ code: u.code, name: u.name, close: R[k].raw.c, chg: +(R[k].raw.c / R[k - 1].raw.c - 1).toFixed(4), val20: Math.round(u.val20), types: st }); }
     const types = [];
     if (swingSet.has(u.code)) types.push('swing');
     if (buySet.has(u.code)) types.push('short');
@@ -148,6 +151,7 @@ function buildPlan(stocks, rowsByCode, index) {
       above60: C[k] > m60[k], trendUp: trend(k) > 0, types, rules: (swingSet.get(u.code) || '') + (buySet.get(u.code) || '') });
   }
   signals.sort((a, b) => b.val20 - a.val20);
+  sells.sort((a, b) => (SellSig.good(b.types).length - SellSig.good(a.types).length) || b.val20 - a.val20);
 
   // 盤中即時用的狀態：每檔昨天收盤後的累計值，網頁拿現價就能算出今天的所有買點（不用等收盤）
   // [名稱, 昨收, 近25日收盤和, 近19日和, 近59日和, 近71日和, 72天前的X, 近55日最高收盤, 20日均量(股), 資金EMA上, 資金EMA下, 昨天(高+低+收)/3, 昨天短線多(1/0), 昨天三線多(1/0), 近5天碰過20日線(1/0), 20天前收盤, 20日均成交值, 昨天最高]
@@ -167,6 +171,6 @@ function buildPlan(stocks, rowsByCode, index) {
     state[u.code] = [u.name, R[k].raw.c, r(sum(n - 25, k)), r(sum(n - 19, k)), r(sum(n - 59, k)), r(sum(n - 71, k)), r(X[n - 72]), r(hh),
       Math.round(V.slice(n - 20).reduce((a, b) => a + b, 0) / 20), Math.round(G[k]), Math.round(Qd[k]), r(P3[k]), bull ? 1 : 0, all3 ? 1 : 0, touched, r(C[n - 20]), Math.round(u.val20), R[k].raw.h];
   }
-  return { d, generated: new Date().toISOString(), market, rules: RULES, r20cut: +r20cut.toFixed(4), panicN: PANIC_N, buys, watch, strong, swing, signals, state };
+  return { d, generated: new Date().toISOString(), market, rules: RULES, r20cut: +r20cut.toFixed(4), panicN: PANIC_N, buys, watch, strong, swing, signals, sells, state };
 }
 module.exports = { buildPlan, RULES, adjust };

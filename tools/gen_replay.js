@@ -3,6 +3,7 @@
 const fs = require('fs'); const { buildPlan } = require('../updater/plan');
 const P = JSON.parse(fs.readFileSync('/home/claude/gsresearch/data/panel.json', 'utf8'));
 const from = process.argv[2] || '2024-01-02'; const OUT = __dirname + '/../web/data/replay/';
+const SL = { top: 'T', fade: 'F', hot: 'H', flipdn: 'd', brk20: 'm', low20: 'l' };
 const T = { swing: 'w', short: 's', three: 't', flip: 'f', breakout: 'b', pullback: 'p' };
 const names = {}; const months = {};
 const i0 = P.dates.findIndex(d => d >= from);
@@ -22,6 +23,8 @@ for (let N = i0 + 1; N <= P.dates.length; N++) {
   M.days.push(d); M.m[d] = [Math.round(p.market.close * 100) / 100, Math.round(p.market.ma60), Math.round(p.market.ma20)];
   // [代號, 收盤, 漲跌, 買點類型, 20日均成交值(百萬), 今天成交值(百萬)]
   M.s[d] = p.signals.slice(0, 200).map(x => { names[x.code] = x.name; const r = rows[x.code].at(-1); return [x.code, x.close, x.chg, x.types.map(k => T[k]).join(''), Math.round(x.val20 / 1e6), Math.round(r.c * r.v / 1e6)]; });
+  // 賣點：[代號, 收盤, 漲跌, 類型字母]（T 高檔爆量長黑、F 過熱後轉弱、H 過熱、d 短線翻空、m 跌破20日線、l 跌破20日低點）
+  M.x = M.x || {}; M.x[d] = (p.sells || []).slice(0, 200).map(x => { names[x.code] = x.name; return [x.code, x.close, x.chg, x.types.map(t => SL[t]).join('')]; });
   M.w[d] = p.swing.map(x => { names[x.code] = x.name; return [x.code, x.rules]; });
   M.b[d] = p.buys.map(x => { names[x.code] = x.name; return [x.code, x.rule]; });
   if (N % 20 === 0) console.log(d, ((Date.now() - t0) / 1000).toFixed(0) + 's', 'sig', p.signals.length);

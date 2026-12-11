@@ -171,13 +171,13 @@
       }
     }
     const nm = L => L.slice(0, 5).map(([c]) => `<a href="#" data-k="${esc(c)}">${esc(NAMES[c] || c)}</a>`).join('、') + (L.length > 5 ? ` 等 ${L.length} 檔` : '');
-    const cashR = R.cash / total, nPos = Object.keys(R.pos).length;
+    const cashR = R.cash / total, nPos = Object.keys(R.pos).length; let maxW = 0; for (const [c, p] of Object.entries(R.pos)) { const b = barAt(c, d); maxW = Math.max(maxW, (b ? b.c : p.cost / p.sh) * p.sh / total); }
     const w = (M.w[d] || []).filter(([c]) => !R.pos[c]); const sh = (M.b[d] || []).filter(([c]) => !R.pos[c] && !w.some(x => x[0] === c));
     if (w.length && R.cash > 20000 && nPos < 10) out.push({ lv: 'green', t: `今天有 ${w.length} 檔波段買點，可以用現金買進（每檔約總資產 10%）`, html: nm(w), why: '波段買點是回測最有效的買點：下午 1 點左右買、抱 40 個交易日，85% 賺錢、平均 +23%。點名字看走勢，再按「買進」。' });
     if (sh.length && R.cash > 20000 && nPos < 10) out.push({ lv: 'green', t: `今天有 ${sh.length} 檔短線買點，可以小量買進`, html: nm(sh), why: '短線買點回測勝率 95% 以上，但每筆只賺 3～5%：買進後漲 3～5% 就賣、最多抱 20 天。練習時用收盤價買。' });
     const other = (M.s[d] || []).filter(x => !R.pos[x[0]] && /[tfbp]/.test(x[3]) && !/[ws]/.test(x[3]));
     if (!w.length && !sh.length && cashR > 0.5) out.push({ lv: 'yellow', t: `今天沒有回測有效的買點；現金占 ${Math.round(cashR * 100)}%，閒錢可以先放大盤（0050）`, buy0050: true, why: `回測發現：只做波段、閒錢不動，最近兩年只有 +27.7%（同期大盤 +69.8%）；波段買點＋閒錢放大盤，兩年 +71.3%，2015 年以來年化 17.5%（大盤 14.4%）。等出現波段買點，再賣一部分 0050 去買。${other.length ? `另外今天有 ${other.length} 檔灰色買點，回測和隨便買差不多，想練習判斷可以挑幾檔看走勢。` : ''}` });
-    if (!out.length) out.push({ lv: 'green', t: '今天不用動', why: `持股沒有超過 30%、沒有到期的波段、也沒有需要處理的弱勢股；今天也沒有回測有效的買點。${other.length ? `今天有 ${other.length} 檔灰色買點，可以練習看走勢判斷。` : ''}按「下一天」繼續。` });
+    if (!out.length) out.push({ lv: 'green', t: '今天不用動', why: `沒有任何「一檔」超過總資產 30%（目前股票合計占 ${Math.round((1 - cashR) * 100)}%、${nPos} 檔，最大一檔 ${Math.round(maxW * 100)}%）、沒有到期的波段、也沒有需要處理的弱勢股；今天也沒有回測有效的買點。${other.length ? `今天有 ${other.length} 檔灰色買點，可以練習看走勢判斷。` : ''}按「下一天」繼續。` });
     return { out, bull };
   }
 
@@ -194,7 +194,7 @@
       <section class="block rptop" id="tTop">
         <div class="rpday"><span class="muted small">今天${R.blind ? '（盲測）' : ''}</span><b>${esc(R.blind ? `第 ${R.i + 1} 天` : d)}</b><span class="muted small">第 ${R.i + 1} 天，共 ${R.days.length} 天</span></div>
         <div><span class="muted small">加權指數</span><b>${fmt(m[0], 0)}</b><span class="small ${cls(ixPrev ? m[0] - ixPrev : 0)}">${ixPrev ? pct(m[0] / ixPrev - 1, 2) : ''} ${bull ? '季線上（多頭）' : '季線下（空頭）'}</span></div>
-        <div><span class="muted small">總資產</span><b>${fmt(total, 0)}</b><span class="small">現金 ${fmt(R.cash, 0)}</span></div>
+        <div><span class="muted small">總資產</span><b>${fmt(total, 0)}</b><span class="small">現金 ${fmt(R.cash, 0)}｜股票占 ${Math.round(val / total * 100)}%</span></div>
         <div><span class="muted small">報酬</span><b class="${cls(ret)}">${pct(ret, 2)}</b><span class="small">同期大盤 ${pct(ixRet, 2)}</span></div>
         <div class="rpnext"><button id="next" class="rpgo">${last ? '結算成績 ✓' : '下一天 ▶'}</button>${last ? '' : '<button id="end" class="ghost small">提前結算</button>'}${R.skipNextAsk ? '<a href="#" id="reask" class="muted small">換天前恢復確認</a>' : ''}</div>
       </section>

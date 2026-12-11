@@ -212,7 +212,8 @@
     if (!TQ || !TQ.price) { el.textContent = `查不到 ${T.code} 的報價`; return; }
     const sh = T.unit === 'lot' ? T.qty * 1000 : T.qty; const amt = TQ.price * sh; const pos = (S.positions || []).find(p => p.code === T.code);
     const chg = TQ.prev ? TQ.price / TQ.prev - 1 : NaN;
-    el.innerHTML = `<b>${esc(TQ.name)} ${esc(T.code)}</b> 現價 <b class="${cls(chg)}">${fmt(TQ.price)}</b>（${pct(chg, 2)}）｜${fmt(sh, 0)} 股約 <b>${fmt(amt, 0)}</b> 元，手續費約 ${fmt(fee(amt), 0)}${T.side === 'sell' ? `、證交稅約 ${fmt(Math.round(amt * 0.003), 0)}` : ''} 元｜${S.marketOpen ? '現在下單用即時價馬上成交' : '現在下單用最新成交價（最後一筆）馬上成交'}${T.side === 'sell' ? `｜持有 ${pos ? fmt(+pos.shares, 0) : 0} 股` : `｜現金 ${fmt(+S.account.cash, 0)}`}`;
+    const lim = T.side === 'buy' && TQ.limitUp && TQ.price >= TQ.limitUp ? '<b class="err">漲停中，買不到</b>｜' : T.side === 'sell' && TQ.limitDown && TQ.price <= TQ.limitDown ? '<b class="err">跌停中，賣不掉</b>｜' : '';
+    el.innerHTML = `${lim}<b>${esc(TQ.name)} ${esc(T.code)}</b> 現價 <b class="${cls(chg)}">${fmt(TQ.price)}</b>（${pct(chg, 2)}）｜${fmt(sh, 0)} 股約 <b>${fmt(amt, 0)}</b> 元，手續費約 ${fmt(fee(amt), 0)}${T.side === 'sell' ? `、證交稅約 ${fmt(Math.round(amt * 0.003), 0)}` : ''} 元｜${S.marketOpen ? '現在下單用即時價馬上成交' : '現在下單用最新成交價（最後一筆）馬上成交'}${T.side === 'sell' ? `｜持有 ${pos ? fmt(+pos.shares, 0) : 0} 股` : `｜現金 ${fmt(+S.account.cash, 0)}`}`;
   }
   async function submit() {
     const msg = $('#tmsg'); if (!T.code) { msg.textContent = '請先輸入股票'; return; }

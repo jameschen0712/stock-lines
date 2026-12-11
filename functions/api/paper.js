@@ -114,7 +114,9 @@ export async function onRequestPost({ request, env }) {
       // 24 小時都能交易：一律用最新成交價（盤中即時價；收盤後就是最後一筆成交價）立刻成交
       const px = q.price || q.prev; if (!px) return json({ error: `${code} 目前沒有成交價` }, 400);
       const open = marketOpen(q, now);
-      if (open && side === 'buy' && q.limitUp && q.price >= q.limitUp && q.low >= q.limitUp) return json({ error: '這檔鎖漲停，買不到' }, 400);
+      // 漲停買不到、跌停賣不掉（和真的一樣；收盤後以最後一筆成交價判斷）
+      if (side === 'buy' && q.limitUp && px >= q.limitUp) return json({ error: `${q.name} 現在漲停（${q.limitUp}），買不到` }, 400);
+      if (side === 'sell' && q.limitDown && px <= q.limitDown) return json({ error: `${q.name} 現在跌停（${q.limitDown}），賣不掉` }, 400);
       const r = await fill(D, acct, base, px, now);
       if (r.cancel) return json({ error: r.cancel }, 400);
       const [o] = await D.insert('vt_orders', [{ ...base, ...r, reason: `${open ? '盤中' : '最新成交價'} ${q.hm || now.hm} 以 ${px} 成交` }]);

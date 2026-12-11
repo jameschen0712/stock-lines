@@ -45,7 +45,7 @@ export async function onRequestGet({ request, env, waitUntil }) {
   const json = (o, s = 200, extra = {}) => new Response(JSON.stringify(o), { status: s, headers: { 'Content-Type': 'application/json; charset=utf-8', ...extra } });
   if (!(await authorized(request, env))) return json({ error: '請先登入' }, 401);
   const u = new URL(request.url);
-  const codes = [...new Set((u.searchParams.get('codes') || '').split(',').map(s => s.trim()).filter(s => /^[0-9A-Za-z]{2,7}$/.test(s)))].slice(0, 600);
+  const codes = [...new Set((u.searchParams.get('codes') || '').split(',').map(s => s.trim()).filter(s => /^[0-9A-Za-z]{2,7}$/.test(s)))].slice(0, 1200);
   if (!codes.length) return json({ error: '沒有代號' }, 400);
   // 15 秒快取：同時有好幾個人開網頁，也不會一直打行情來源
   const cacheKey = new Request(`https://cache.local/quotes?c=${codes.slice().sort().join(',')}`);

@@ -66,16 +66,20 @@
     const todayPlan = PLANS.find(p => p.d === t.date) || null; const P0 = PLANS[0]; PLAN = PLANS.find(p => p.d < t.date) || null;
     const m = {};
     const put = (code, name, extra) => { const x = m[code] || (m[code] = { code, name, types: new Set(), whys: [], when: extra.when }); Object.assign(x, { ...extra, types: x.types, whys: x.whys }); return x; };
-    // 收盤資料（今天收盤後是今天，盤中是昨天）
-    if (P0) for (const s of P0.signals || []) { const x = put(s.code, s.name, { price: s.close, prev: s.close / (1 + s.chg), val20: s.val20, mom: s.mom, above60: s.above60, trendUp: s.trendUp, when: P0.d }); s.types.forEach(k => x.types.add(k)); }
-    if (P0) { for (const s of P0.swing || []) { const x = put(s.code, s.name, { price: m[s.code] ? m[s.code].price : s.close, val20: s.val20, mom: s.mom, when: P0.d }); x.types.add('swing'); x.whys.push(s.why); x.swingRules = s.rules; }
-      for (const b of P0.buys || []) { const x = put(b.code, b.name, { price: m[b.code] ? m[b.code].price : b.close, val20: b.val20, mom: b.mom, when: P0.d }); x.types.add('short'); x.whys.push(b.why); x.shortRule = (x.shortRule || '') + b.rule; } }
-    // 盤中即時（今天還沒收盤）
     let liveInfo = null;
-    if (!todayPlan && (open || (t.dow > 0 && t.dow < 6 && t.hm >= '13:31'))) { const L = live(); liveInfo = L; if (L) for (const h of L.hits) { const q = Q[h.code] || {};
-      const x = put(h.code, h.name, { price: h.price, prev: h.prev, val20: h.val20, mom: h.mom, when: '盤中' }); x.live = true; x.types.add(h.rule === 'B' ? 'short' : 'swing'); x.whys.push(h.why); } }
+    const trading = t.dow > 0 && t.dow < 6 && t.hm >= '09:00';
+    if (!todayPlan && trading && PLAN && PLAN.state && Q.t00 && Q.t00.date === t.date) {
+      // 盤中（或收盤後、今天的計畫還沒算好）：用昨天收盤的狀態＋現價，隨時算出今天的買點
+      const L = LiveSig.liveSignals(PLAN, Q, t.hm > '13:30' ? '13:30' : t.hm, Q.t00 && Q.t00.price); liveInfo = L;
+      for (const h of L.list) { const x = put(h.code, h.name, { price: h.price, prev: h.prev, val20: h.val20, mom: h.mom, above60: h.above60, trendUp: h.trendUp, when: t.hm < '13:31' ? '盤中' : '今天' }); x.live = true; h.types.forEach(k => x.types.add(k)); x.whys.push(...h.whys); }
+    } else {
+      const P1 = todayPlan || P0;
+      if (P1) for (const s of P1.signals || []) { const x = put(s.code, s.name, { price: s.close, prev: s.close / (1 + s.chg), val20: s.val20, mom: s.mom, above60: s.above60, trendUp: s.trendUp, when: P1.d }); s.types.forEach(k => x.types.add(k)); }
+      if (P1) { for (const s of P1.swing || []) { const x = put(s.code, s.name, { price: m[s.code] ? m[s.code].price : s.close, val20: s.val20, mom: s.mom, when: P1.d }); x.types.add('swing'); x.whys.push(s.why); }
+        for (const b of P1.buys || []) { const x = put(b.code, b.name, { price: m[b.code] ? m[b.code].price : b.close, val20: b.val20, mom: b.mom, when: P1.d }); x.types.add('short'); x.whys.push(b.why); x.shortRule = (x.shortRule || '') + b.rule; } }
+    }
     // 現價
-    for (const x of Object.values(m)) { const q = Q[x.code]; if (q && q.price && x.when !== '盤中') { x.price = q.price; x.prev = q.prev; } }
+    for (const x of Object.values(m)) { const q = Q[x.code]; if (q && q.price && !x.live) { x.price = q.price; x.prev = q.prev; } }
     return { list: Object.values(m), todayPlan, liveInfo, P0, open, t };
   }
 
@@ -84,7 +88,7 @@
     $('#status').innerHTML = `<span><b>${t.date.slice(5).replace('-', '/')} ${t.hm}</b> <span class="tag ph-${open ? 'open' : 'closed'}">${open ? '盤中' : '非盤中'}</span></span><span class="muted small">收盤資料 ${P0 ? P0.d : '—'}｜行情 ${QAT || '—'}</span><button id="rf" class="ghost small">更新</button>`;
     $('#rf').onclick = () => load(true);
     $('#sub').innerHTML = todayPlan ? `今天（${todayPlan.d}）收盤確認的買點。波段買點的尾盤時機已過；短線買點明天開盤買。` :
-      liveInfo ? `標「盤中」的是即時檢查（${t.hm < '13:00' ? '13:00 前先觀察，13:00～13:25 仍成立才尾盤買' : '13:00～13:25 仍成立就尾盤買'}，恐慌計數 ${liveInfo.panicCount} / ${PLAN ? PLAN.panicN : 30}）；其他是 ${P0 ? P0.d : ''} 收盤出現的買點。` : `${P0 ? P0.d : ''} 收盤出現的買點。`;
+      liveInfo ? `用即時股價隨時更新（每分鐘），把現價當成今天收盤來算。條件到收盤前可能改變：波段買點 ${t.hm < '13:00' ? '13:00 前先觀察，13:00～13:25 仍成立才尾盤買' : '13:00～13:25 仍成立就尾盤買'}。恐慌計數 ${liveInfo.panicCount} / ${PLAN ? PLAN.panicN : 30}。` : `${P0 ? P0.d : ''} 收盤出現的買點。`;
     // 類型篩選
     const cnt = {}; for (const x of list) for (const k of x.types) cnt[k] = (cnt[k] || 0) + 1;
     $('#ftypes').innerHTML = Object.entries(TYPES).map(([k, T]) => `<label class="tchip ${F.types.includes(k) ? 'on' : ''}" style="--c:${T.color}" title="${esc(T.stat)}"><input type="checkbox" data-type="${k}" ${F.types.includes(k) ? 'checked' : ''}>${T.name}<b>${cnt[k] || 0}</b>${T.good ? '<i>回測有效</i>' : ''}</label>`).join('') +
@@ -126,8 +130,8 @@
     try {
       if (!PLANS.length || force) { const { data, error } = await sb.from('daily_plan').select('d,data').order('d', { ascending: false }).limit(10); if (error) throw error; PLANS = (data || []).map(r => ({ d: r.d, ...r.data })); }
       const t = now(); const P = PLANS.find(p => p.d < t.date);
-      const codes = ['t00', ...new Set([...(P ? P.watch.map(w => w.code) : []), ...PLANS.flatMap(p => (p.swing || []).map(s => s.code)), ...(PLANS[0] ? PLANS[0].buys.map(b => b.code) : []), ...(PLANS[0] ? (PLANS[0].signals || []).map(s => s.code) : [])])];
-      const r = await quotes(codes.slice(0, 600)); Q = r.quotes || {}; QAT = r.at ? new Date(r.at).toLocaleTimeString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false }) : '';
+      const codes = ['t00', ...new Set([...(P && P.state ? Object.keys(P.state) : []), ...(P ? P.watch.map(w => w.code) : []), ...PLANS.flatMap(p => (p.swing || []).map(s => s.code)), ...(PLANS[0] ? PLANS[0].buys.map(b => b.code) : []), ...(PLANS[0] ? (PLANS[0].signals || []).map(s => s.code) : [])])];
+      const r = await quotes(codes.slice(0, 1200)); Q = r.quotes || {}; QAT = r.at ? new Date(r.at).toLocaleTimeString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false }) : '';
     } catch (e) { $('#status').innerHTML = `<span class="err">讀取失敗：${esc(e.message || e)}</span>`; }
     render();
   }

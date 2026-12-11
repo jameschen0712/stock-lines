@@ -148,6 +148,25 @@ function buildPlan(stocks, rowsByCode, index) {
       above60: C[k] > m60[k], trendUp: trend(k) > 0, types, rules: (swingSet.get(u.code) || '') + (buySet.get(u.code) || '') });
   }
   signals.sort((a, b) => b.val20 - a.val20);
-  return { d, generated: new Date().toISOString(), market, rules: RULES, r20cut: +r20cut.toFixed(4), panicN: PANIC_N, buys, watch, strong, swing, signals };
+
+  // 盤中即時用的狀態：每檔昨天收盤後的累計值，網頁拿現價就能算出今天的所有買點（不用等收盤）
+  // [名稱, 昨收, 近25日收盤和, 近19日和, 近59日和, 近71日和, 72天前的X, 近55日最高收盤, 20日均量(股), 資金EMA上, 資金EMA下, 昨天(高+低+收)/3, 昨天短線多(1/0), 昨天三線多(1/0), 近5天碰過20日線(1/0), 20天前收盤, 20日均成交值, 昨天最高]
+  const state = {};
+  for (const u of U) {
+    const R = u.R, C = u.C, n = u.n; if (n < 150) continue;
+    const V = R.map(r => r.raw.v), m20 = sma(C, 20), m26 = sma(C, 26), m72 = sma(C, 72);
+    const X = C.map((c, i) => c - m72[i]);
+    const P3 = R.map(r => (r.h + r.l + r.c) / 3);
+    const G = ema(P3.map((x, i) => i ? Math.max(x - P3[i - 1], 0) * V[i] : 0), 8), Qd = ema(P3.map((x, i) => i ? Math.max(P3[i - 1] - x, 0) * V[i] : 0), 8);
+    const k = n - 1, sum = (a, b) => { let t = 0; for (let j = a; j <= b; j++) t += C[j]; return t; };
+    const flow = G[k] / (G[k] + Qd[k]) - 0.5, mom = C[k] / m26[k] - 1, tr = X[k] - X[k - 72];
+    const bull = mom > 0 || (tr > 0 && flow > 0), all3 = tr > 0 && flow > 0 && mom > 0;
+    let hh = -Infinity; for (let j = n - 55; j <= k; j++) hh = Math.max(hh, C[j]);
+    let touched = 0; for (let j = n - 5; j <= k; j++) if (R[j].l <= m20[j] * 1.01) touched = 1;
+    const r = x => +x.toFixed(3);
+    state[u.code] = [u.name, R[k].raw.c, r(sum(n - 25, k)), r(sum(n - 19, k)), r(sum(n - 59, k)), r(sum(n - 71, k)), r(X[n - 72]), r(hh),
+      Math.round(V.slice(n - 20).reduce((a, b) => a + b, 0) / 20), Math.round(G[k]), Math.round(Qd[k]), r(P3[k]), bull ? 1 : 0, all3 ? 1 : 0, touched, r(C[n - 20]), Math.round(u.val20), R[k].raw.h];
+  }
+  return { d, generated: new Date().toISOString(), market, rules: RULES, r20cut: +r20cut.toFixed(4), panicN: PANIC_N, buys, watch, strong, swing, signals, state };
 }
 module.exports = { buildPlan, RULES, adjust };

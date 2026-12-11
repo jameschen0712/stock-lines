@@ -68,7 +68,7 @@
     const put = (code, name, extra) => { const x = m[code] || (m[code] = { code, name, types: new Set(), whys: [], when: extra.when }); Object.assign(x, { ...extra, types: x.types, whys: x.whys }); return x; };
     let liveInfo = null;
     const trading = t.dow > 0 && t.dow < 6 && t.hm >= '09:00';
-    if (!todayPlan && trading && PLAN && PLAN.state && Q.t00 && Q.t00.date === t.date) {
+    if (!todayPlan && trading && PLAN && PLAN.state && Q.t00 && Q.t00.date === t.date.replace(/-/g, '')) {
       // 盤中（或收盤後、今天的計畫還沒算好）：用昨天收盤的狀態＋現價，隨時算出今天的買點
       const L = LiveSig.liveSignals(PLAN, Q, t.hm > '13:30' ? '13:30' : t.hm, Q.t00 && Q.t00.price); liveInfo = L;
       for (const h of L.list) { const x = put(h.code, h.name, { price: h.price, prev: h.prev, val20: h.val20, mom: h.mom, above60: h.above60, trendUp: h.trendUp, when: t.hm < '13:31' ? '盤中' : '今天' }); x.live = true; h.types.forEach(k => x.types.add(k)); x.whys.push(...h.whys); }

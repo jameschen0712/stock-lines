@@ -6,16 +6,10 @@
 const DEFAULT_URL = 'https://diifvlgkysbikxqkvnxc.supabase.co';
 const DEFAULT_ANON = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRpaWZ2bGdreXNiaWt4cWt2bnhjIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY5MzM1MDgsImV4cCI6MjExMjUwOTUwOH0.KsaLJ_o-V3_yTHaq8giS9QEE_Mnp2UNjjhWqoeTN5U0';
 const UA = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36', Accept: 'application/json' };
+import { authorized } from '../../shared/edgeauth.js';
 const SPECIAL = { t00: '^TWII', o00: '^TWOII' };
 const BACK = { '^TWII': 't00', '^TWOII': 'o00' };
 
-async function authorized(request, env) {
-  const url = env.SUPABASE_URL || DEFAULT_URL, anon = env.SUPABASE_ANON_KEY || DEFAULT_ANON;
-  const auth = request.headers.get('Authorization') || '';
-  if (!auth.startsWith('Bearer ')) return false;
-  const r = await fetch(`${url}/auth/v1/user`, { headers: { apikey: anon, Authorization: auth } });
-  return r.ok;
-}
 const raw = x => { if (x == null) return null; const v = parseFloat(typeof x === 'object' ? x.raw : x); return Number.isFinite(v) && v > 0 ? v : null; };
 // UTC 時間 → 台北日期 YYYYMMDD、時間 HH:MM:SS
 const taipei = iso => { if (!iso) return [null, null]; const t = new Date(Date.parse(iso) + 8 * 3600e3).toISOString(); return [t.slice(0, 10).replace(/-/g, ''), t.slice(11, 19)]; };

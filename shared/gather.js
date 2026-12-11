@@ -21,6 +21,10 @@ export async function checkup(positions, extra = [], opts = {}) {
   const Q = await Y.quotes([...codes, 't00', 'o00']);
   const syms = codes.map(c => Q[c] && Q[c].symbol).filter(Boolean);
   const D = await Y.charts([...syms, '^TWII', '^TWOII'], 'd');
+  // 日線有快取（30 分鐘），今天那根用即時報價補上或更新
+  for (const [c, bars] of Object.entries(D)) { const q = Q[c]; if (!q || !q.traded || q.date !== now.date || !bars || !bars.length) continue;
+    const bar = { d: now.date, hm: q.hm, o: q.open || q.price, h: q.high || q.price, l: q.low || q.price, c: q.price, v: q.vol || bars.at(-1).v };
+    if (bars.at(-1).d === now.date) bars[bars.length - 1] = bar; else if (bars.at(-1).d < now.date) bars.push(bar); }
   const taiex = D.t00, otc = D.o00;
   const market = { t00: readIndex('加權指數', taiex, Q.t00), o00: readIndex('櫃買指數', otc, Q.o00) };
 

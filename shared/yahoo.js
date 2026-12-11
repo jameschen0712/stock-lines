@@ -12,11 +12,27 @@ const num = x => { if (x == null) return null; const v = parseFloat(typeof x ===
 const pos = x => { const v = num(x); return v != null && v > 0 ? v : null; };
 const tpeISO = ms => new Date(ms + 8 * 3600e3).toISOString();
 
-async function J(path) {
-  const r = await fetch(BASE + path, { headers: UA });
+// 快取：同一個請求在有效時間內直接用上次的結果（Cloudflare 邊緣快取，所有使用者共用；本機另有記憶體快取）
+// 盤中會變的（報價、同類股）快取短；一天才變一次的（日線、法人、融資）快取長。
+const MEM = new Map();
+async function J(path, ttl = 0) {
+  const url = BASE + path;
+  if (ttl > 0) {
+    const m = MEM.get(url); if (m && m.exp > Date.now()) return m.data;
+    const cache = typeof caches !== 'undefined' ? caches.default : null;
+    if (cache) { try { const hit = await cache.match(url); if (hit) { const data = await hit.json(); MEM.set(url, { exp: Date.now() + ttl * 1000, data }); return data; } } catch (e) { /* 快取壞了就重抓 */ } }
+    const r = await fetch(url, { headers: UA });
+    if (!r.ok) throw new Error(`Yahoo ${r.status}（${path.split(';')[0]}）`);
+    const text = await r.text(); const data = JSON.parse(text);
+    MEM.set(url, { exp: Date.now() + ttl * 1000, data }); if (MEM.size > 500) MEM.delete(MEM.keys().next().value);
+    if (cache) { try { await cache.put(url, new Response(text, { headers: { 'Content-Type': 'application/json', 'Cache-Control': `public, max-age=${ttl}` } })); } catch (e) { /* 寫不進快取不影響結果 */ } }
+    return data;
+  }
+  const r = await fetch(url, { headers: UA });
   if (!r.ok) throw new Error(`Yahoo ${r.status}（${path.split(';')[0]}）`);
   return r.json();
 }
+export const TTL = { quote: 15, sector: 120, tick: 60, daily: 1800, chips: 6 * 3600 };
 
 function parseQuote(m) {
   const ms = Date.parse(m.regularMarketTime); const t = Number.isFinite(ms) ? tpeISO(ms) : '';
@@ -38,7 +54,7 @@ export async function quotes(codes) {
   const out = {};
   for (let i = 0; i < codes.length; i += 50) {
     const syms = codes.slice(i, i + 50).map(sym);
-    const j = await J(`StockServices.stockList;fields=avgPrice;symbols=${encodeURIComponent(syms.join(','))}`);
+    const j = await J(`StockServices.stockList;fields=avgPrice;symbols=${encodeURIComponent(syms.join(','))}`, TTL.quote);
     if (Array.isArray(j)) for (const m of j) { const q = parseQuote(m); out[q.code] = q; }
   }
   return out;
@@ -48,10 +64,11 @@ export async function quotes(codes) {
 // symbols 要用 Yahoo 的真正代號（上櫃是 .TWO），先用 quotes() 查出來
 export async function charts(symbols, mode = 'd') {
   const out = {};
-  for (let i = 0; i < symbols.length; i += 10) {
-    const part = symbols.slice(i, i + 10);
+  // 每檔分開抓，快取才能跨使用者共用（大家的持股組合不同）
+  await Promise.all(symbols.map(async sy => {
+    const part = [sy];
     const arg = encodeURIComponent(JSON.stringify(part));
-    const j = await J(`FinanceChartService.ApacLibraCharts;${mode === 'd' ? 'period=d;' : ''}symbols=${arg}${mode === 'd' ? '' : ';type=tick'}`);
+    const j = await J(`FinanceChartService.ApacLibraCharts;${mode === 'd' ? 'period=d;' : ''}symbols=${arg}${mode === 'd' ? '' : ';type=tick'}`, mode === 'd' ? TTL.daily : TTL.tick);
     for (const x of j || []) {
       const c = x.chart; if (!c || !c.timestamp) continue; const q = c.indicators.quote[0];
       const bars = [];
@@ -63,20 +80,20 @@ export async function charts(symbols, mode = 'd') {
       }
       out[codeOf(x.symbol)] = bars;
     }
-  }
+  }));
   return out;
 }
 
 // 三大法人每日買賣超（張）：新到舊
 export async function institutions(symbol, limit = 20) {
-  const j = await J(`StockServices.tradesWithQuoteStats;limit=${limit};period=day;symbol=${encodeURIComponent(symbol)}`);
+  const j = await J(`StockServices.tradesWithQuoteStats;limit=${limit};period=day;symbol=${encodeURIComponent(symbol)}`, TTL.chips);
   return (j.list || []).map(r => ({ d: String(r.date).slice(0, 10), foreign: r.foreignDiffVolK, trust: r.investmentTrustDiffVolK, dealer: r.dealerDiffVolK,
     total: r.totalDiffVolK, foreignHold: num(r.foreignHoldPercent), vol: num(r.volumeK), price: num(r.price) }));
 }
 
 // 融資融券（張）：新到舊
 export async function credits(symbol, limit = 20) {
-  const j = await J(`StockServices.credits;limit=${limit};period=day;symbol=${encodeURIComponent(symbol)}`);
+  const j = await J(`StockServices.credits;limit=${limit};period=day;symbol=${encodeURIComponent(symbol)}`, TTL.chips);
   const L = (j.data && j.data.result && j.data.result.credits) || [];
   return L.map(r => ({ d: String(r.date).slice(0, 10), margin: num(r.financingTotalVolK), marginUse: num(r.financingUsageRatio),
     short: num(r.shortTotalVolK), lending: num(r.lendingTotalVolK), dayTrade: num(r.dayTradingVolK) }));
@@ -86,7 +103,7 @@ export async function credits(symbol, limit = 20) {
 export async function sector(exchange, sectorId) {
   const out = [];
   for (let off = 0; off < 300; off += 30) {
-    const j = await J(`StockServices.getClassQuotes;exchange=${exchange};offset=${off};sectorId=${sectorId}`);
+    const j = await J(`StockServices.getClassQuotes;exchange=${exchange};offset=${off};sectorId=${sectorId}`, TTL.sector);
     for (const m of j.list || []) out.push(parseQuote(m));
     const next = j.pagination && j.pagination.nextOffset; if (!next || !(j.list || []).length) break;
   }

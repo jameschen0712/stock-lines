@@ -47,7 +47,7 @@
   } : {
     plan: async () => { const { data, error } = await sb.from('daily_plan').select('d,data').order('d', { ascending: false }).limit(1); if (error) throw error; return data[0] ? data[0].data : null; },
     dates: async () => { const { data, error } = await sb.from('index_daily').select('d').order('d', { ascending: false }).limit(80); if (error) throw error; return data.map(r => r.d).reverse(); },
-    stocks: () => all(() => sb.from('stocks').select('code,name,market').order('code')),
+    stocks: () => cachedStocks(() => all(() => sb.from('stocks').select('code,name,market').order('code'))),
     quotes: async codes => { const r = await authFetch(sb, '/api/quotes?codes=' + codes.join(',')); if (!r.ok) throw new Error('即時行情 ' + r.status); return r.json(); },
     positions: async () => { const { data, error } = await sb.from('positions').select('*').order('buy_date'); if (error) throw error; return data; },
     addPos: async p => { const { error } = await sb.from('positions').insert(p); if (error) throw error; },
@@ -219,7 +219,7 @@
   }
 
   async function loadPulse(force) {
-    if (!force && PULSE && Date.now() - PAT < 110e3) return;
+    if (!force && PULSE && Date.now() - PAT < 170e3) return; // 盤中每 3 分鐘重新把脈一次就夠（伺服器端另有快取）
     try { PULSE = await api.pulse(); PERR = ''; PAT = Date.now(); } catch (e) { PERR = '把脈失敗：' + (e.message || e); }
     renderBrief();
   }

@@ -12,7 +12,7 @@
     index: () => fetch('demo/index.json').then(r => r.json()),
     prices: code => fetch(`demo/${code}.json`).then(r => r.ok ? r.json() : [])
   } : {
-    stocks: () => all(() => sb.from('stocks').select('code,name,market').order('code')),
+    stocks: () => cachedStocks(() => all(() => sb.from('stocks').select('code,name,market').order('code'))),
     index: () => all(() => sb.from('index_daily').select('d,c').order('d')),
     prices: async code => {
       // 資料庫的長歷史 + Yahoo 最近一年半（補上資料庫還沒更新的日子，含今天盤中）

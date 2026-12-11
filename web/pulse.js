@@ -30,8 +30,8 @@
     index: async () => { const { data, error } = await sb.from('index_daily').select('d,c').order('d', { ascending: false }).limit(300); if (error) throw error; return data.reverse(); },
     stocks: () => all(() => sb.from('stocks').select('code,name,market').order('code')),
     plan: async () => { const { data } = await sb.from('daily_plan').select('data').order('d', { ascending: false }).limit(1); return data && data[0] ? data[0].data : null; },
-    quotes: async codes => { const { data } = await sb.auth.getSession(); const r = await fetch('/api/quotes?codes=' + codes.join(','), { headers: { Authorization: 'Bearer ' + (data.session ? data.session.access_token : '') } }); return r.ok ? r.json() : { quotes: {} }; },
-    pulse: async code => { const { data } = await sb.auth.getSession(); const r = await fetch('/api/pulse?codes=' + encodeURIComponent(code), { headers: { Authorization: 'Bearer ' + (data.session ? data.session.access_token : '') } }); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || r.status); return j; },
+    quotes: async codes => { const r = await authFetch(sb, '/api/quotes?codes=' + codes.join(',')); return r.ok ? r.json() : { quotes: {} }; },
+    pulse: async code => { const r = await authFetch(sb, '/api/pulse?codes=' + encodeURIComponent(code)); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || r.status); return j; },
     positions: async () => { const { data, error } = await sb.from('positions').select('*').is('sell_date', null); if (error) throw error; return data; },
     updPos: async (id, ch) => { const { error } = await sb.from('positions').update(ch).eq('id', id); if (error) throw error; },
   };

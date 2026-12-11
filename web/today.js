@@ -48,12 +48,12 @@
     plan: async () => { const { data, error } = await sb.from('daily_plan').select('d,data').order('d', { ascending: false }).limit(1); if (error) throw error; return data[0] ? data[0].data : null; },
     dates: async () => { const { data, error } = await sb.from('index_daily').select('d').order('d', { ascending: false }).limit(80); if (error) throw error; return data.map(r => r.d).reverse(); },
     stocks: () => all(() => sb.from('stocks').select('code,name,market').order('code')),
-    quotes: async codes => { const { data } = await sb.auth.getSession(); const r = await fetch('/api/quotes?codes=' + codes.join(','), { headers: { Authorization: 'Bearer ' + (data.session ? data.session.access_token : '') } }); if (!r.ok) throw new Error('即時行情 ' + r.status); return r.json(); },
+    quotes: async codes => { const r = await authFetch(sb, '/api/quotes?codes=' + codes.join(',')); if (!r.ok) throw new Error('即時行情 ' + r.status); return r.json(); },
     positions: async () => { const { data, error } = await sb.from('positions').select('*').order('buy_date'); if (error) throw error; return data; },
     addPos: async p => { const { error } = await sb.from('positions').insert(p); if (error) throw error; },
     updPos: async (id, ch) => { const { error } = await sb.from('positions').update(ch).eq('id', id); if (error) throw error; },
     delPos: async id => { const { error } = await sb.from('positions').delete().eq('id', id); if (error) throw error; },
-    pulse: async () => { const { data } = await sb.auth.getSession(); const r = await fetch('/api/pulse', { headers: { Authorization: 'Bearer ' + (data.session ? data.session.access_token : '') } }); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || ('把脈 ' + r.status)); return j; },
+    pulse: async () => { const r = await authFetch(sb, '/api/pulse'); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || ('把脈 ' + r.status)); return j; },
     history: async code => { const { data, error } = await sb.from('prices').select('d,o,h,l,c,v,ref').eq('code', code).order('d', { ascending: false }).limit(260); if (error) throw error; return data.reverse(); },
     recentPlans: async () => { const { data, error } = await sb.from('daily_plan').select('d,buys:data->buys').order('d', { ascending: false }).limit(15); if (error) throw error; return data; },
     capital: async () => { const { data } = await sb.from('settings').select('capital').limit(1); return data && data[0] ? +data[0].capital : 1000000; },
@@ -137,7 +137,7 @@
       <span class="muted small">計畫資料 ${PLAN ? PLAN.d : '—'}｜行情 ${QAT ? QAT : '—'}${QERR ? `｜<span class="err">${esc(QERR)}</span>` : ''}</span>
       <button id="refresh" class="ghost small">更新</button>`;
     $('#refresh').onclick = () => load(true);
-    $('#capTxt').textContent = fmt(CAP, 0);
+    $('#capTxt').textContent = CAP >= 1e4 ? (+(CAP / 1e4).toFixed(1)).toLocaleString() + ' 萬' : fmt(CAP, 0);
     const n = $('#notice');
     if (role === 'stale') { n.textContent = `操作計畫停在 ${PLAN.d}。如果中間不是連假，代表收盤資料沒有更新（每天 16:40、19:20 自動更新），下面的買進名單可能已過期。`; n.classList.remove('hidden'); }
     else if (role === 'none') { n.textContent = '還沒有操作計畫：收盤更新程式第一次執行後就會出現。'; n.classList.remove('hidden'); }

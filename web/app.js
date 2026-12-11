@@ -24,7 +24,7 @@
     }
   };
   async function recent(code) {
-    try { const { data } = await sb.auth.getSession(); const r = await fetch('/api/chart?code=' + encodeURIComponent(code), { headers: { Authorization: 'Bearer ' + (data.session ? data.session.access_token : '') } }); return r.ok ? r.json() : null; } catch (e) { return null; }
+    try { const r = await authFetch(sb, '/api/chart?code=' + encodeURIComponent(code)); return r.ok ? r.json() : null; } catch (e) { return null; }
   }
 
   // ---------- 登入 ----------

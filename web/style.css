@@ -25,3 +25,18 @@ footer{padding:8px 14px 14px;border-top:1px solid var(--line)}.legend{display:fl
 .dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px;vertical-align:middle}.dot.buy{background:#ef4444}.dot.sell{border:2px solid #22c55e;width:8px;height:8px}
 @media (max-width:640px){header .brand{display:none}#chartWrap{min-height:520px}#title .px{font-size:20px}}
 a.brand{text-decoration:none;cursor:pointer}
+
+/* ===== 手機版（≤ 700px） ===== */
+@media (max-width:700px){
+  html,body{font-size:15px}
+  header{flex-wrap:wrap;gap:6px 8px;padding:8px 10px;position:sticky;top:0;z-index:20;background:var(--bg)}
+  header .brand{display:inline!important;font-size:18px;margin-right:auto}
+  header .grow{display:none}
+  header .nav{order:10;flex:1 0 100%;display:flex;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;gap:2px;margin:0 -4px}
+  header .nav::-webkit-scrollbar{display:none}
+  header .nav a{flex:0 0 auto;white-space:nowrap;padding:7px 12px;font-size:14.5px}
+  header button.ghost{padding:6px 9px;font-size:13px;white-space:nowrap;border-radius:8px}
+  header .search{order:11;flex:1 0 100%;max-width:none}
+  button{font-size:15px}
+  .card{padding:22px}
+}

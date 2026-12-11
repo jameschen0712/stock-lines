@@ -9,7 +9,7 @@ export async function onRequestGet({ request, env, waitUntil }) {
   const json = (o, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'private, max-age=30' } });
   if (!(await authorized(request, env))) return json({ error: '請先登入' }, 401);
   if (!env.SUPABASE_SERVICE_KEY) return json({ error: '伺服器還沒設定好' }, 503);
-  const now = taipei(); const ck = new Request(new URL(request.url).origin + '/__live/' + now.date + '/' + now.hm.slice(0, 4));
+  const now = taipei(); const ck = new Request(new URL(request.url).origin + '/__live/' + now.date + '/' + now.hm.slice(0, 5));
   const hit = await caches.default.match(ck); if (hit) return new Response(hit.body, { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'private, max-age=30' } });
   try {
     const D = vdb(env.SUPABASE_URL || URL_, env.SUPABASE_SERVICE_KEY);

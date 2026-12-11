@@ -24,3 +24,4 @@ footer{padding:8px 14px 14px;border-top:1px solid var(--line)}.legend{display:fl
 .legend i{display:inline-block;width:12px;height:8px;border-radius:2px;margin-right:5px;vertical-align:middle}.legend i.dash{height:0;border-top:2px dashed #8a9bc4;width:16px}
 .dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px;vertical-align:middle}.dot.buy{background:#ef4444}.dot.sell{border:2px solid #22c55e;width:8px;height:8px}
 @media (max-width:640px){header .brand{display:none}#chartWrap{min-height:520px}#title .px{font-size:20px}}
+a.brand{text-decoration:none;cursor:pointer}

@@ -19,10 +19,10 @@ async function J(path) {
 }
 
 function parseQuote(m) {
-  const t = m.regularMarketTime ? tpeISO(Date.parse(m.regularMarketTime)) : '';
+  const ms = Date.parse(m.regularMarketTime); const t = Number.isFinite(ms) ? tpeISO(ms) : '';
   const price = pos(m.price);
   return {
-    code: codeOf(m.symbol), symbol: m.symbol, name: m.symbolName, exchange: m.exchange, // TAI 上市、TWO 上櫃
+    code: codeOf(m.symbol), symbol: m.symbol, name: String(m.symbolName || '').replace(/\*$/, ''), exchange: m.exchange, // TAI 上市、TWO 上櫃
     sectorId: m.sectorId, sectorName: m.sectorName,
     price, traded: price != null, prev: pos(m.regularMarketPreviousClose), open: pos(m.regularMarketOpen),
     high: pos(m.regularMarketDayHigh), low: pos(m.regularMarketDayLow), avg: pos(m.avgPrice),

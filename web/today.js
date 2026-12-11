@@ -37,6 +37,7 @@
     addPos: async p => { const a = await api.positions(); a.push({ ...p, id: Date.now() }); LS.set('demo_positions', a); },
     updPos: async (id, ch) => { const a = await api.positions(); LS.set('demo_positions', a.map(p => p.id === id ? { ...p, ...ch } : p)); },
     delPos: async id => { const a = await api.positions(); LS.set('demo_positions', a.filter(p => p.id !== id)); },
+    pulse: async () => null,
     history: code => fetch(`demo/${code}.json`).then(r => r.ok ? r.json() : []).catch(() => []),
     recentPlans: () => fetch('demo/plan.json').then(r => r.json()).then(p => [{ d: p.d, buys: p.buys }]),
     capital: async () => LS.get('demo_capital', 1000000),
@@ -52,6 +53,7 @@
     addPos: async p => { const { error } = await sb.from('positions').insert(p); if (error) throw error; },
     updPos: async (id, ch) => { const { error } = await sb.from('positions').update(ch).eq('id', id); if (error) throw error; },
     delPos: async id => { const { error } = await sb.from('positions').delete().eq('id', id); if (error) throw error; },
+    pulse: async () => { const { data } = await sb.auth.getSession(); const r = await fetch('/api/pulse', { headers: { Authorization: 'Bearer ' + (data.session ? data.session.access_token : '') } }); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || ('把脈 ' + r.status)); return j; },
     history: async code => { const { data, error } = await sb.from('prices').select('d,o,h,l,c,v,ref').eq('code', code).order('d', { ascending: false }).limit(260); if (error) throw error; return data.reverse(); },
     recentPlans: async () => { const { data, error } = await sb.from('daily_plan').select('d,buys:data->buys').order('d', { ascending: false }).limit(15); if (error) throw error; return data; },
     capital: async () => { const { data } = await sb.from('settings').select('capital').limit(1); return data && data[0] ? +data[0].capital : 1000000; },
@@ -83,7 +85,7 @@
   if (demo) $('#logout').classList.add('hidden');
 
   // ---------- 狀態 ----------
-  let PLAN = null, DATES = [], NAMES = {}, POS = [], CAP = 1000000, Q = {}, QAT = null, QERR = '', timer = null, HIST = {}, RECENT = [];
+  let PULSE = null, PERR = '', PAT = 0, PLAN = null, DATES = [], NAMES = {}, POS = [], CAP = 1000000, Q = {}, QAT = null, QERR = '', timer = null, HIST = {}, RECENT = [];
   const RULE = r => (PLAN && PLAN.rules[r]) || { name: '自己買的', tp: null, maxDays: null };
 
   function phase(now) {
@@ -159,13 +161,71 @@
           <span class="px ${cls(x.pl)}">${fmt(x.price)}</span><span class="${cls(x.pl)}">${pct(x.pl)}</span></div>
         <p class="act">${x.lvl >= 2 ? '🔔 ' : ''}${x.act}</p>
         ${x.mine.length ? `<p class="small">我的價位：${x.mine.join('｜')}</p>` : ''}
-        ${healthHtml(x.p, now, ph)}
         <p class="muted small">${esc(x.p.buy_date)} 以 ${fmt(x.p.buy_price)} 買 ${x.p.shares >= 1000 && x.p.shares % 1000 === 0 ? x.p.shares / 1000 + ' 張' : x.p.shares + ' 股'}｜已持有 ${x.n}${x.maxD ? ' / ' + x.maxD : ''} 個交易日｜未實現 ${Number.isFinite(x.price) ? fmt((x.price - x.p.buy_price) * x.p.shares, 0) + ' 元' : '—'}（未扣費用）</p>
-        <div class="btns"><a class="btnlink" href="pulse.html${demo ? '?demo' : ''}#${esc(x.p.code)}">把脈／設價位</a><button class="ghost small" data-sell="${x.p.id}">已賣出</button><button class="ghost small" data-del="${x.p.id}">刪除</button>
+        <div class="btns"><a class="btnlink" href="pulse.html${demo ? '?demo' : ''}#${esc(x.p.code)}">設提醒價位</a><button class="ghost small" data-sell="${x.p.id}">已賣出</button><button class="ghost small" data-del="${x.p.id}">刪除</button>
           <span class="sellf hidden" id="sf${x.p.id}"><input type="number" step="0.01" placeholder="賣出價" value="${Number.isFinite(x.price) ? x.price : ''}"><button class="small" data-sellok="${x.p.id}">確定</button></span></div>
       </article>`).join('') : '<p class="muted">目前沒有登記的持股。買進後在下方「持股登記」填一筆，這裡就會提醒你什麼時候賣。</p>';
   }
 
+
+  // ---------- 持股把脈（3 秒／30 秒／展開看全部） ----------
+  const LIGHT = { green: ['偏強', '#16a34a'], yellow: ['觀望', '#d97706'], red: ['偏弱', '#dc2626'] };
+  const p0 = v => Number.isFinite(v) ? Math.round(v * 100) + '%' : '—';
+  function renderBrief() {
+    const el = $('#brief'); if (!el) return;
+    if (!PULSE) { el.innerHTML = PERR ? `<p class="err">${esc(PERR)}</p>` : '<p class="muted">把脈中…（第一次約 5 秒）</p>'; return; }
+    const P = PULSE, pf = P.portfolio, h = P.headline;
+    const cards = P.cards.filter(c => !c.error && c.hold);
+    const bad = P.cards.filter(c => c.error);
+    const top = `<div class="brief b-${h.level}"><div class="bt">${h.level === 'red' ? '🔔' : '✅'} ${esc(h.text)}</div>
+      <div class="bs">${P.marketOpen ? '盤中' : '最近收盤'}｜更新 ${esc(new Date(P.at).toLocaleTimeString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false }).slice(0, 5))}<button id="pRefresh" class="ghost small">重新把脈</button></div></div>`;
+    const port = cards.length ? `<div class="port">
+      <div><span class="muted small">持股市值</span><b>${fmt(pf.value, 0)}</b></div>
+      <div><span class="muted small">總損益</span><b class="${cls(pf.pnl)}">${fmt(pf.pnl, 0)}（${pct(pf.pnlPct)}）</b></div>
+      <div><span class="muted small">${P.marketOpen ? '今天' : '最近一天'}</span><b class="${cls(pf.today)}">${fmt(pf.today, 0)}（${pct(pf.todayPct, 2)}）</b></div>
+      <div class="wbar">${pf.weights.map((w, i) => `<span style="flex:${w.w};background:hsl(${190 + i * 47},55%,42%)" title="${esc(w.name)} ${p0(w.w)}">${w.w > 0.08 ? esc(w.name) + ' ' + p0(w.w) : ''}</span>`).join('')}</div>
+      ${pf.notes.length ? `<ul class="notes">${pf.notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul>` : ''}</div>` : '<p class="muted">還沒有登記持股，在下方「持股登記」新增後就會開始把脈。</p>';
+    const card = c => {
+      const L = LIGHT[c.light], H = c.hold, n = c.now;
+      const lv = c.levels.filter(l => ['lo20', 'm20', 'm60', 'cost', 'stop', 'target'].includes(l.key));
+      const ch = c.chips;
+      return `<article class="pc" style="border-left-color:${L[1]}">
+        <div class="row1"><a class="nm" href="pulse.html#${esc(c.code)}">${esc(c.name)} <span class="cd">${esc(c.code)}</span></a><span class="tag" style="background:${L[1]};color:#fff">${L[0]}</span>
+          <span class="px ${cls(c.chg)}">${fmt(c.price)}</span><span class="${cls(c.chg)}">${pct(c.chg, 2)}</span></div>
+        <p class="hd">${esc(c.head)}</p>
+        ${n ? `<p class="nw"><b>盤中：</b>${esc(n.text)}</p>` : ''}
+        <div class="meta"><span>損益 <b class="${cls(H.pnl)}">${pct(H.pnlPct)}</b>（${fmt(H.pnl, 0)}）</span><span>占 ${p0(H.weight)}</span><span>${esc(c.ind.stateName)}</span>${ch && ch.read[0] ? `<span>${esc(ch.read[0].replace(/（.*?）/, ''))}</span>` : ''}</div>
+        <div class="lv">${lv.map(l => `<span class="${l.price < c.price ? 'below' : 'above'}"><i>${esc(l.label)}</i>${fmt(l.price)}</span>`).join('')}</div>
+        <details><summary>看完整病歷</summary>${detailHtml(c)}</details>
+      </article>`;
+    };
+    el.innerHTML = top + port + `<div class="pcs">${cards.map(card).join('')}</div>` + (bad.length ? `<p class="muted small">無法把脈：${bad.map(c => esc((c.name || c.code) + '（' + c.error + '）')).join('、')}</p>` : '') +
+      (P.errors && P.errors.length ? `<p class="muted small">部分資料暫時抓不到：${esc(P.errors.slice(0, 3).join('；'))}</p>` : '');
+    const b = $('#pRefresh'); if (b) b.onclick = () => loadPulse(true);
+  }
+  function detailHtml(c) {
+    const H = c.hold, I = c.ind, n = c.now, o = c.odds, ch = c.chips;
+    const rows = [];
+    rows.push(`<h4>條件式計畫</h4><ul>${c.plan.map(x => `<li>${esc(x)}</li>`).join('')}</ul>`);
+    rows.push(`<h4>為什麼是「${esc(c.lightName)}」</h4><ul>${c.factors.map(f => `<li>${f.good ? '👍' : '👎'} ${esc(f.t)}</li>`).join('')}</ul>`);
+    if (n) rows.push(`<h4>盤中 4 件事（${esc(n.hm)}）</h4><table class="tbl"><tr><td>跟大盤比</td><td>${pct(n.chg, 2)} vs 大盤 ${pct(n.ixChg, 2)} → ${n.rel <= -0.01 ? '比大盤弱' : n.rel >= 0.01 ? '比大盤強' : '同步'}</td></tr>
+      <tr><td>成交量</td><td>${n.volRatio ? `預估全天 ${n.volRatio.toFixed(2)} 倍 20 日均量${n.volRatio >= 1.5 ? '（爆量）' : n.volRatio <= 0.7 ? '（量縮）' : ''}` : '開盤太早，還不準'}</td></tr>
+      <tr><td>關鍵價位</td><td>${n.flags.length ? n.flags.map(f => esc(f.text)).join('、') : '沒有碰到'}${n.vwapAbove == null ? '' : n.vwapAbove ? '；在今天均價之上' : '；在今天均價之下'}${n.outRatio != null ? `；外盤占 ${p0(n.outRatio)}` : ''}</td></tr>
+      <tr><td>同類股</td><td>${Number.isFinite(n.secMed) ? `${esc(c.sectorName)} 前 ${n.secN} 大中位數 ${pct(n.secMed)}，${p0(n.secBreadth)} 下跌；這檔${n.vsSec <= -0.015 ? '比同業弱' : n.vsSec >= 0.015 ? '比同業強' : '和同業差不多'}` : '—'}</td></tr></table>`);
+    if (H) rows.push(`<h4>你的持股</h4><p>${H.shares.toLocaleString()} 股，平均成本 ${fmt(H.cost)}，損益 ${pct(H.pnlPct)}（${fmt(H.pnl, 0)} 元，未扣費用）。${H.need > 0 ? `回本要漲 <b>${pct(H.need)}</b>；歷史上相似情況，60 天內最高價漲到這個幅度的機率約 <b>${p0(H.reach60)}</b>，120 天內約 <b>${p0(H.reach120)}</b>。` : ''}</p>`);
+    if (o) rows.push(`<h4>歷史勝算</h4><p>${esc(o.text)} 5 天後上漲機率 ${p0(o.up5)}；20 天常見範圍 ${pct(o.lo20)} 到 ${pct(o.hi20)}，期間最大跌幅一半超過 ${pct(o.ddMed)}。</p><p class="muted small">全體上市股票 2015–2026 的統計，同一天很多檔一起出現，實際把握度比數字低。</p>`);
+    if (ch) rows.push(`<h4>籌碼（${esc(ch.asOf || '')}）</h4><ul>${ch.read.map(x => `<li>${esc(x)}</li>`).join('')}${ch.fHold != null ? `<li>外資持股 ${ch.fHold}%${ch.fHoldChg20 != null ? `，20 天${ch.fHoldChg20 >= 0 ? '增加' : '減少'} ${Math.abs(ch.fHoldChg20).toFixed(2)} 個百分點` : ''}</li>` : ''}</ul>`);
+    rows.push(`<h4>位置</h4><table class="tbl"><tr><td>20／60／240 日線</td><td>${fmt(I.m20)}／${fmt(I.m60)}／${fmt(I.m240)}</td></tr><tr><td>近一年高／低</td><td>${fmt(I.hi250)}／${fmt(I.lo250)}（離高點 ${pct(c.price / I.hi250 - 1)}）</td></tr>
+      <tr><td>近 5／20／60 天</td><td>${pct(I.ret5)}／${pct(I.ret20)}／${pct(I.ret60)}（大盤 ${pct(I.ixRet5)}／${pct(I.ixRet20)}／${pct(I.ixRet60)}）</td></tr><tr><td>每天平均波動</td><td>${fmt(I.atr)}（${pct(I.atrPct)}）</td></tr></table>`);
+    rows.push(`<h4>關鍵價位</h4><table class="tbl">${c.levels.map(l => `<tr><td>${esc(l.label)}</td><td><b>${fmt(l.price)}</b>（${pct(l.dist)}）</td><td class="muted">${esc(l.why)}</td></tr>`).join('')}</table>`);
+    rows.push('<p class="muted small">這些是依資料整理的條件與參考價位，不是回測過的賣出規則，也不是投資建議。</p>');
+    return `<div class="det">${rows.join('')}</div>`;
+  }
+  async function loadPulse(force) {
+    if (!force && PULSE && Date.now() - PAT < 110e3) return;
+    try { PULSE = await api.pulse(); PERR = ''; PAT = Date.now(); } catch (e) { PERR = '把脈失敗：' + (e.message || e); }
+    renderBrief();
+  }
 
   // ---------- 持股健檢：用三條線描述現況（不是回測過的賣出規則） ----------
   const STN = [['多頭強', '#ef4444'], ['多頭整理', '#f59e0b'], ['空頭反彈', '#38bdf8'], ['空頭', '#22c55e']];
@@ -358,7 +418,7 @@
     if (!(shares > 0)) { $('#posMsg').textContent = '請填張數或零股股數'; return; }
     try {
       await api.addPos({ code: $('#pCode').value.trim(), name: $('#pName').value.trim() || NAMES[$('#pCode').value.trim()] || null, rule, buy_date: $('#pDate').value, buy_price: +$('#pPrice').value, shares, tp: R.tp, max_days: R.maxDays });
-      $('#posMsg').textContent = '已登記'; e.target.reset(); $('#pDate').value = taipeiNow().date; await reloadPos(); load(true);
+      $('#posMsg').textContent = '已登記'; e.target.reset(); $('#pDate').value = taipeiNow().date; await reloadPos(); load(true); loadPulse(true);
     } catch (err) { $('#posMsg').textContent = '登記失敗：' + (err.message || err); }
   });
   $('#capBtn').addEventListener('click', () => {
@@ -381,9 +441,9 @@
       PLAN = plan; DATES = dates; CAP = cap; stocks.forEach(s => NAMES[s.code] = s.name);
       if (PLAN) [...PLAN.buys, ...PLAN.watch].forEach(s => NAMES[s.code] = NAMES[s.code] || s.name);
       RECENT = await api.recentPlans().catch(() => []);
-      await reloadPos(); await load(); loadHistories(); renderTg();
+      await reloadPos(); loadPulse(); await load(); renderTg();
       // 盤中每 60 秒更新一次
-      timer = setInterval(() => { const ph = phase(taipeiNow()); if (ph.k === 'open' && !document.hidden) load(); }, 60000);
+      timer = setInterval(() => { const ph = phase(taipeiNow()); if (ph.k === 'open' && !document.hidden) { load(); loadPulse(); } }, 60000);
       document.addEventListener('visibilitychange', () => { if (!document.hidden && phase(taipeiNow()).k === 'open') load(); });
     } catch (e) { $('#status').innerHTML = `<span class="err">讀取失敗：${esc(e.message || e)}</span>`; }
   }

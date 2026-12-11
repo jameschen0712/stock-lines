@@ -90,17 +90,14 @@ export async function onRequestPost({ request, env }) {
       if (side === 'buy' && prev && prev.state && prev.state[code] && marketOpen(Q.t00, now) && globalThis.LiveSig) { const L = globalThis.LiveSig.liveSignals({ ...prev, state: { [code]: prev.state[code] } }, Q, now.hm, Q.t00.price); const x = L.list.find(y => y.code === code); if (x) liveTypes = x.types; }
       const signal = side === 'buy' ? signalOf(plans, code, liveTypes, now) : null;
       const base = { account_id: acct.id, user_id: u.id, code, name: q.name, side, shares, signal, note: (b.note || '').slice(0, 200) || null };
-      if (marketOpen(q, now) && q.price) {
-        if (side === 'buy' && q.limitUp && q.price >= q.limitUp && q.low >= q.limitUp) return json({ error: '這檔鎖漲停，買不到' }, 400);
-        const r = await fill(D, acct, base, q.price, now);
-        if (r.cancel) return json({ error: r.cancel }, 400);
-        const [o] = await D.insert('vt_orders', [{ ...base, ...r, reason: `盤中 ${q.hm || now.hm} 以 ${q.price} 成交` }]);
-        return json({ ok: true, order: o, filled: true });
-      }
-      // 盤後：預約單（先粗略檢查，成交時再確認）
-      if (side === 'buy') { const est = (q.price || q.prev || 0) * shares; if (+acct.cash < est + fee(est)) return json({ error: `現金不夠（估計需要 ${Math.round(est + fee(est)).toLocaleString()} 元）` }, 400); }
-      const [o] = await D.insert('vt_orders', [{ ...base, status: 'pending' }]);
-      return json({ ok: true, order: o, filled: false });
+      // 24 小時都能交易：一律用最新成交價（盤中即時價；收盤後就是最後一筆成交價）立刻成交
+      const px = q.price || q.prev; if (!px) return json({ error: `${code} 目前沒有成交價` }, 400);
+      const open = marketOpen(q, now);
+      if (open && side === 'buy' && q.limitUp && q.price >= q.limitUp && q.low >= q.limitUp) return json({ error: '這檔鎖漲停，買不到' }, 400);
+      const r = await fill(D, acct, base, px, now);
+      if (r.cancel) return json({ error: r.cancel }, 400);
+      const [o] = await D.insert('vt_orders', [{ ...base, ...r, reason: `${open ? '盤中' : '最新成交價'} ${q.hm || now.hm} 以 ${px} 成交` }]);
+      return json({ ok: true, order: o, filled: true });
     }
     return json({ error: '不認得的動作' }, 400);
   } catch (e) { return json({ error: '失敗：' + e.message }, 500); }

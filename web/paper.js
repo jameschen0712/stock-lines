@@ -49,7 +49,7 @@
   // ---- 主畫面 ----
   function render() {
     const now = S.now || {}; const A0 = S.account;
-    $('#status').innerHTML = `<span><b>${esc((now.date || '').slice(5).replace('-', '/'))} ${esc(now.hm || '')}</b> <span class="tag ph-${S.marketOpen ? 'open' : 'closed'}">${S.marketOpen ? '盤中：下單即時成交' : '非盤中：下單為預約單'}</span></span><button id="rf" class="ghost small">更新</button>`;
+    $('#status').innerHTML = `<span><b>${esc((now.date || '').slice(5).replace('-', '/'))} ${esc(now.hm || '')}</b> <span class="tag ph-open">${S.marketOpen ? '盤中：用即時價成交' : '收盤後：用最新成交價成交'}</span></span><button id="rf" class="ghost small">更新</button>`;
     $('#rf').onclick = load;
     if (!A0) { $('#vtSeason').textContent = ''; $('#vt').innerHTML = startHtml(false) + adminHtml(); bindStart(); return; }
     $('#vtSeason').textContent = `｜第 ${A0.season} 期，${String(A0.started_at).slice(0, 10)} 開始`;
@@ -88,7 +88,7 @@
           ${cards.length ? `<details class="vtpulse"><summary>看模擬持股的病歷卡與導師建議</summary><div class="pcs">${cards.filter(c => !c.error).map(c => PulseUI.card(c)).join('')}</div></details>` : ''}` : '<p class="muted">還沒有模擬持股。可以從「今日買點」或「自選股」按「模擬買進」，或在上面下單。</p>'}
       </section>
 
-      ${pending.length ? `<section class="block"><h2>預約單（下個交易日開盤成交）</h2><div class="scroll"><table class="tbl"><tr><th>下單時間</th><th>股票</th><th>買賣</th><th>股數</th><th></th></tr>${pending.map(o => `<tr><td>${esc(new Date(o.created_at).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false }).slice(0, -3))}</td><td>${esc(o.name)} ${esc(o.code)}</td><td>${o.side === 'buy' ? '買' : '賣'}</td><td>${fmt(+o.shares, 0)}</td><td><button class="ghost small" data-cancel="${o.id}">取消</button></td></tr>`).join('')}</table></div></section>` : ''}
+      ${pending.length ? `<section class="block"><h2>舊的預約單</h2><div class="scroll"><table class="tbl"><tr><th>下單時間</th><th>股票</th><th>買賣</th><th>股數</th><th></th></tr>${pending.map(o => `<tr><td>${esc(new Date(o.created_at).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false }).slice(0, -3))}</td><td>${esc(o.name)} ${esc(o.code)}</td><td>${o.side === 'buy' ? '買' : '賣'}</td><td>${fmt(+o.shares, 0)}</td><td><button class="ghost small" data-cancel="${o.id}">取消</button></td></tr>`).join('')}</table></div></section>` : ''}
 
       <section class="block"><h2>成績分析：照系統買點 vs 自己判斷</h2>
         ${sells.length ? `<div class="scroll"><table class="tbl"><tr><th>買進時是</th><th>已賣出</th><th>賺錢比例</th><th>損益合計</th></tr>${Object.entries(SIG).filter(([k]) => bySig[k]).map(([k, s]) => `<tr><td><span class="tag" style="background:${s[1]};color:#fff">${s[0]}</span></td><td>${bySig[k].n} 筆</td><td>${Math.round(bySig[k].w / bySig[k].n * 100)}%</td><td class="${cls(bySig[k].pnl)}">${fmt(bySig[k].pnl, 0)}</td></tr>`).join('')}</table></div>
@@ -139,12 +139,12 @@
     if (!TQ || !TQ.price) { el.textContent = `查不到 ${T.code} 的報價`; return; }
     const sh = T.unit === 'lot' ? T.qty * 1000 : T.qty; const amt = TQ.price * sh; const pos = (S.positions || []).find(p => p.code === T.code);
     const chg = TQ.prev ? TQ.price / TQ.prev - 1 : NaN;
-    el.innerHTML = `<b>${esc(TQ.name)} ${esc(T.code)}</b> 現價 <b class="${cls(chg)}">${fmt(TQ.price)}</b>（${pct(chg, 2)}）｜${fmt(sh, 0)} 股約 <b>${fmt(amt, 0)}</b> 元，手續費約 ${fmt(fee(amt), 0)}${T.side === 'sell' ? `、證交稅約 ${fmt(Math.round(amt * 0.003), 0)}` : ''} 元｜${S.marketOpen ? '現在下單會用即時價成交' : '現在下單是預約單，下個交易日開盤價成交，金額會不一樣'}${T.side === 'sell' ? `｜持有 ${pos ? fmt(+pos.shares, 0) : 0} 股` : `｜現金 ${fmt(+S.account.cash, 0)}`}`;
+    el.innerHTML = `<b>${esc(TQ.name)} ${esc(T.code)}</b> 現價 <b class="${cls(chg)}">${fmt(TQ.price)}</b>（${pct(chg, 2)}）｜${fmt(sh, 0)} 股約 <b>${fmt(amt, 0)}</b> 元，手續費約 ${fmt(fee(amt), 0)}${T.side === 'sell' ? `、證交稅約 ${fmt(Math.round(amt * 0.003), 0)}` : ''} 元｜${S.marketOpen ? '現在下單用即時價馬上成交' : '現在下單用最新成交價（最後一筆）馬上成交'}${T.side === 'sell' ? `｜持有 ${pos ? fmt(+pos.shares, 0) : 0} 股` : `｜現金 ${fmt(+S.account.cash, 0)}`}`;
   }
   async function submit() {
     const msg = $('#tmsg'); if (!T.code) { msg.textContent = '請先輸入股票'; return; }
     const sh = T.unit === 'lot' ? T.qty * 1000 : T.qty; $('#tgo').disabled = true; msg.textContent = '送出中…';
-    try { const r = await api('POST', { action: 'order', code: T.code, side: T.side, shares: sh, note: T.note }); msg.innerHTML = r.filled ? `✅ 已成交：${r.order.side === 'buy' ? '買進' : '賣出'} ${esc(r.order.name)} ${fmt(sh, 0)} 股 @ ${fmt(+r.order.price)}` : `🕘 已送出預約單，下個交易日開盤價成交`; T.note = ''; await load(); $('#tmsg').innerHTML = msg.innerHTML; }
+    try { const r = await api('POST', { action: 'order', code: T.code, side: T.side, shares: sh, note: T.note }); msg.innerHTML = r.filled || true ? `✅ 已成交：${r.order.side === 'buy' ? '買進' : '賣出'} ${esc(r.order.name)} ${fmt(sh, 0)} 股 @ ${fmt(+r.order.price)}` : `🕘 已送出預約單，下個交易日開盤價成交`; T.note = ''; await load(); $('#tmsg').innerHTML = msg.innerHTML; }
     catch (e) { msg.innerHTML = `<span class="err">${esc(e.message)}</span>`; }
     finally { const b = $('#tgo'); if (b) b.disabled = false; }
   }

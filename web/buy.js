@@ -15,7 +15,7 @@
   $('#loginForm').addEventListener('submit', async e => { e.preventDefault(); const { error } = await sb.auth.signInWithPassword({ email: (v => v.includes('@') ? v : v + '@gumai.tw')($('#email').value.trim()), password: $('#password').value }); if (error) { $('#loginErr').textContent = '帳號或密碼不正確'; return; } boot(); });
   $('#logout').addEventListener('click', async () => { await sb.auth.signOut(); location.reload(); });
 
-  let PLANS = [], PLAN = null, Q = {}, QAT = '', SIGS = null;
+  let PLANS = [], PLAN = null, Q = {}, QAT = '';
   const quotes = async codes => { const r = await authFetch(sb, '/api/quotes?codes=' + codes.join(',')); if (!r.ok) throw new Error('即時行情 ' + r.status); return r.json(); };
 
   // 盤中即時：用昨天收盤的觀察名單＋現價判斷（和今日操作頁同一套）
@@ -76,18 +76,7 @@
   function bindCards() {
     document.querySelectorAll('.buyc .tap').forEach(row => row.onclick = () => { const c = row.closest('.buyc'); const m = c.querySelector('.mini'); const opening = m.classList.contains('hidden'); m.classList.toggle('hidden'); c.classList.toggle('open', opening); if (opening && !m.dataset.done) { m.dataset.done = '1'; mini(c.dataset.code, m); } });
   }
-  async function mini(code, box) {
-    try {
-      if (!SIGS) SIGS = await fetch('data/signals.json').then(r => r.json()).catch(() => ({ s: {}, w: {} }));
-      const r = await authFetch(sb, '/api/chart?code=' + encodeURIComponent(code)); const j = await r.json(); if (!r.ok) throw new Error(j.error || r.status);
-      const raw = j.bars.map(b => ({ d: b.d, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v * 1000, ref: null }));
-      const rows = Lines.adjust(raw), L = Lines.compute(rows); const IX = Object.fromEntries(j.index.map(x => [x.d, x.c]));
-      const rules = {}, swing = {}; for (const [d, rr, ret, days] of (SIGS.s[code] || [])) rules[d] = { r: rr, ret, days }; for (const [d, rr, ret] of ((SIGS.w || {})[code] || [])) swing[d] = { r: rr, ret };
-      for (const p of PLANS) { for (const s of p.swing || []) if (s.code === code) swing[p.d] = swing[p.d] || { r: s.rules, ret: null }; for (const b of p.buys || []) if (b.code === code) rules[p.d] = rules[p.d] || { r: b.rule }; }
-      const cv = box.querySelector('canvas'); const ch = new Chart(cv, i => { const x = rows[i]; box.querySelector('.mtitle').textContent = `${x.d}　收 ${fmt(x.rc)}　動能 ${(L.mom[i] * 100).toFixed(1)}%${swing[x.d] ? '　▲ 波段買點' : ''}`; });
-      ch.set({ rows, L, idx: rows.map(x => IX[x.d]), rules, swing });
-    } catch (e) { box.querySelector('.mtitle').textContent = '走勢讀取失敗：' + (e.message || e); }
-  }
+  const mini = (code, box) => MiniChart(sb, code, box, PLANS);
 
   async function load(force) {
     try {

@@ -161,3 +161,21 @@ revoke all on public.paper_accounts, public.paper_orders, public.paper_trades, p
 grant select on public.paper_accounts, public.paper_orders, public.paper_trades, public.paper_equity to authenticated;
 grant all on public.paper_accounts, public.paper_orders, public.paper_trades, public.paper_equity to service_role;
 grant usage, select on all sequences in schema public to service_role;
+
+-- ===== 自選股（2026-12-11 加入）=====
+create table if not exists public.watchlist (
+  id         bigint generated always as identity primary key,
+  user_id    uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  code       text not null,
+  name       text,
+  note       text,
+  created_at timestamptz default now(),
+  unique (user_id, code)
+);
+alter table public.watchlist enable row level security;
+drop policy if exists "own watchlist" on public.watchlist;
+create policy "own watchlist" on public.watchlist for all to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());
+revoke all on public.watchlist from anon;
+grant select, insert, update, delete on public.watchlist to authenticated;
+grant all on public.watchlist to service_role;
+grant usage, select on all sequences in schema public to authenticated;

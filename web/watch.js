@@ -1,0 +1,81 @@
+// 自選股：每個人自己的追蹤清單（Supabase watchlist，只看得到自己的）
+(function () {
+  const A = window.APP; const $ = s => document.querySelector(s);
+  document.querySelectorAll('.brand').forEach(e => e.textContent = A.name);
+  const sb = window.supabase.createClient(A.supabaseUrl, A.supabaseAnonKey);
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const fmt = (v, d) => Number.isFinite(v) ? v.toLocaleString('zh-TW', { minimumFractionDigits: d ?? (Math.abs(v) >= 1000 ? 0 : 2), maximumFractionDigits: d ?? (Math.abs(v) >= 1000 ? 0 : 2) }) : '—';
+  const pct = (v, d = 1) => Number.isFinite(v) ? (v >= 0 ? '+' : '') + (v * 100).toFixed(d) + '%' : '—';
+  const cls = v => v > 0 ? 'upc' : v < 0 ? 'dnc' : '';
+  const now = () => { const t = new Date(Date.now() + 8 * 3600e3).toISOString(); return { date: t.slice(0, 10), hm: t.slice(11, 16), dow: new Date(Date.now() + 8 * 3600e3).getUTCDay() }; };
+  const RN = { A: '強勢股急殺', B: '超跌跳空', P: '恐慌反轉日' };
+
+  async function boot() { const { data } = await sb.auth.getSession(); if (!data.session) { $('#login').classList.remove('hidden'); return; } $('#login').classList.add('hidden'); $('#app').classList.remove('hidden'); start(); }
+  $('#loginForm').addEventListener('submit', async e => { e.preventDefault(); const { error } = await sb.auth.signInWithPassword({ email: (v => v.includes('@') ? v : v + '@gumai.tw')($('#email').value.trim()), password: $('#password').value }); if (error) { $('#loginErr').textContent = '帳號或密碼不正確'; return; } boot(); });
+  $('#logout').addEventListener('click', async () => { await sb.auth.signOut(); location.reload(); });
+
+  let W = [], STOCKS = [], PLANS = [], Q = {}, QAT = '', SORT = (() => { try { return localStorage.getItem('wsort') || 'add'; } catch (e) { return 'add'; } })();
+  async function all(q) { const out = []; for (let f = 0; ; f += 1000) { const { data, error } = await q().range(f, f + 999); if (error) throw error; out.push(...data); if (data.length < 1000) break; } return out; }
+
+  // ---- 搜尋加入 ----
+  let list = [], sel = -1;
+  function suggest() {
+    const q = $('#wq').value.trim(); const ul = $('#wsugg'); if (!q) { ul.classList.add('hidden'); return; }
+    const ql = q.toLowerCase(); list = STOCKS.filter(s => s.code.toLowerCase().startsWith(ql) || (s.name || '').includes(q)).slice(0, 10); sel = list.length ? 0 : -1;
+    ul.innerHTML = list.map((s, i) => `<li data-i="${i}" class="${i === sel ? 'on' : ''}"><span class="code">${esc(s.code)}</span><span>${esc(s.name)}</span><span class="mk">${s.market === 'TWSE' ? '上市' : '上櫃'}</span></li>`).join('') || '<li class="muted">清單裡找不到，按「加入」直接用代號加</li>';
+    ul.classList.remove('hidden');
+  }
+  $('#wq').addEventListener('input', suggest);
+  $('#wq').addEventListener('keydown', e => { if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (!list.length) return; sel = (sel + (e.key === 'ArrowDown' ? 1 : -1) + list.length) % list.length; [...$('#wsugg').children].forEach((li, i) => li.classList.toggle('on', i === sel)); } if (e.key === 'Enter') { e.preventDefault(); add(list[sel] || null); } if (e.key === 'Escape') $('#wsugg').classList.add('hidden'); });
+  $('#wsugg').addEventListener('click', e => { const li = e.target.closest('li[data-i]'); if (li) add(list[+li.dataset.i]); });
+  $('#wgo').onclick = () => add(list[sel] || null);
+  document.addEventListener('click', e => { if (!e.target.closest('.wadd')) $('#wsugg').classList.add('hidden'); });
+  async function add(s) {
+    const raw = $('#wq').value.trim(); let code = s ? s.code : (raw.match(/^[0-9A-Za-z]{4,6}$/) || [])[0]; let name = s ? s.name : null;
+    if (!code) { $('#wmsg').textContent = '請輸入正確的代號，或從清單選一檔。'; return; }
+    if (W.some(w => w.code === code)) { $('#wmsg').textContent = `${code} 已經在自選股裡了。`; return; }
+    if (!name) { try { const r = await authFetch(sb, '/api/quotes?codes=' + code); const j = await r.json(); const q = (j.quotes || {})[code]; if (!q || !q.name) { $('#wmsg').textContent = `查不到 ${code}。`; return; } name = q.name; } catch (e) { $('#wmsg').textContent = '查詢失敗，請稍後再試。'; return; } }
+    const { error } = await sb.from('watchlist').insert({ code, name }); if (error) { $('#wmsg').textContent = '加入失敗：' + error.message; return; }
+    $('#wq').value = ''; $('#wsugg').classList.add('hidden'); $('#wmsg').textContent = `已加入 ${name}（${code}）。`; await reload(); await quotes(); render();
+  }
+
+  // ---- 畫面 ----
+  const sigOf = code => {
+    const t = now(); const out = [];
+    for (const p of PLANS) { const age = PLANS.indexOf(p); for (const s of p.swing || []) if (s.code === code) out.push({ kind: 'swing', d: p.d, rules: s.rules, fresh: age === 0 && p.d === t.date }); for (const b of p.buys || []) if (b.code === code) out.push({ kind: 'short', d: p.d, rules: b.rule, fresh: age === 0 }); }
+    return out;
+  };
+  function render() {
+    const t = now();
+    $('#status').innerHTML = `<span><b>${t.date.slice(5).replace('-', '/')} ${t.hm}</b></span><span class="muted small">行情 ${QAT || '—'}</span><button id="rf" class="ghost small">更新</button>`; $('#rf').onclick = async () => { await quotes(); render(); };
+    document.querySelectorAll('[data-sort]').forEach(b => { b.classList.toggle('on', b.dataset.sort === SORT); b.onclick = () => { SORT = b.dataset.sort; try { localStorage.setItem('wsort', SORT); } catch (e) {} render(); }; });
+    $('#wCount').textContent = W.length ? `${W.length} 檔` : '';
+    const items = W.map(w => { const q = Q[w.code] || {}; const chg = q.price && q.prev ? q.price / q.prev - 1 : NaN; return { w, q, chg, sig: sigOf(w.code) }; });
+    if (SORT === 'chg') items.sort((a, b) => (Number.isFinite(b.chg) ? b.chg : -9) - (Number.isFinite(a.chg) ? a.chg : -9));
+    else if (SORT === 'sig') items.sort((a, b) => b.sig.length - a.sig.length);
+    $('#wl').innerHTML = items.length ? items.map(({ w, q, chg, sig }) => {
+      const badges = sig.slice(0, 3).map(s => `<span class="tag" style="background:${s.kind === 'swing' ? '#ff1f1f' : '#fb923c'};color:#fff">${s.kind === 'swing' ? '波段' : '短線'} ${esc(s.d.slice(5).replace('-', '/'))}</span>`).join('');
+      return `<article class="buyc ${sig.some(s => s.kind === 'swing') ? 'swing' : 'plain'}" data-code="${esc(w.code)}">
+        <div class="row1 tap"><span class="nm">${esc(w.name || q.name || '')} <span class="cd">${esc(w.code)}</span></span>${badges}
+          <span class="px ${cls(chg)}">${fmt(q.price)}</span><span class="${cls(chg)}">${pct(chg, 2)}</span><span class="chev">▾</span></div>
+        <div class="wnote"><input data-note="${w.id}" value="${esc(w.note || '')}" placeholder="備註（例如：等回到 20 日線再看）" maxlength="200"></div>
+        <div class="mini hidden"><div class="mtitle muted small">讀取中…</div><canvas></canvas>
+          <div class="btns"><a class="btnlink" href="chart.html#${esc(w.code)}">完整走勢</a><a class="btnlink ghostlink" href="pulse.html#${esc(w.code)}">把脈</a><button class="ghost small" data-del="${w.id}">移除</button></div></div>
+      </article>`;
+    }).join('') : '<p class="muted">還沒有自選股。在上面輸入代號或名稱加入，例如 2330。</p>';
+    document.querySelectorAll('.buyc .tap').forEach(row => row.onclick = () => { const c = row.closest('.buyc'); const m = c.querySelector('.mini'); const opening = m.classList.contains('hidden'); m.classList.toggle('hidden'); c.classList.toggle('open', opening); if (opening && !m.dataset.done) { m.dataset.done = '1'; MiniChart(sb, c.dataset.code, m, PLANS); } });
+    document.querySelectorAll('[data-note]').forEach(inp => inp.onchange = async () => { const { error } = await sb.from('watchlist').update({ note: inp.value.trim() || null }).eq('id', +inp.dataset.note); $('#wmsg').textContent = error ? '備註儲存失敗：' + error.message : '備註已儲存'; const w = W.find(x => x.id === +inp.dataset.note); if (w && !error) w.note = inp.value.trim(); });
+    document.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => { if (b.dataset.confirm !== '1') { b.dataset.confirm = '1'; b.textContent = '確定移除？'; return; } const { error } = await sb.from('watchlist').delete().eq('id', +b.dataset.del); if (error) { $('#wmsg').textContent = '移除失敗：' + error.message; return; } await reload(); render(); });
+  }
+
+  async function reload() { const { data, error } = await sb.from('watchlist').select('*').order('created_at'); if (error) throw error; W = data || []; }
+  async function quotes() { if (!W.length) return; try { const r = await authFetch(sb, '/api/quotes?codes=' + W.map(w => w.code).join(',')); const j = await r.json(); Q = j.quotes || {}; QAT = j.at ? new Date(j.at).toLocaleTimeString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false }) : ''; } catch (e) { QAT = '讀取失敗'; } }
+  async function start() {
+    try {
+      const [st, pl] = await Promise.all([all(() => sb.from('stocks').select('code,name,market').order('code')).catch(() => []), sb.from('daily_plan').select('d,swing:data->swing,buys:data->buys').order('d', { ascending: false }).limit(10)]);
+      STOCKS = st; PLANS = (pl.data || []); await reload(); await quotes(); render();
+      setInterval(async () => { const t = now(); if (!document.hidden && t.dow > 0 && t.dow < 6 && t.hm >= '09:00' && t.hm < '13:31') { await quotes(); render(); } }, 60000);
+    } catch (e) { $('#status').innerHTML = `<span class="err">讀取失敗：${esc(e.message || e)}</span>`; }
+  }
+  boot();
+})();

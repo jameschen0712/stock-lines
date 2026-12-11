@@ -12,8 +12,9 @@ button.ghost{background:transparent;color:var(--muted);border:1px solid var(--li
 header{display:flex;align-items:center;gap:12px;padding:10px 14px;border-bottom:1px solid var(--line)}
 header .brand{font-size:18px}
 .search{position:relative;flex:1;max-width:420px}.search input{width:100%;padding:9px 12px}
-#sugg{position:absolute;z-index:5;left:0;right:0;top:100%;margin:4px 0 0;padding:4px;list-style:none;background:var(--panel);border:1px solid var(--line);border-radius:10px;max-height:320px;overflow:auto}
-#sugg li{padding:8px 10px;border-radius:8px;cursor:pointer;display:flex;gap:10px}#sugg li.on,#sugg li:hover{background:#1e2b3b}#sugg .code{color:var(--accent);min-width:56px}#sugg .mk{margin-left:auto;color:var(--muted);font-size:12px}
+#sugg,#wsugg{position:absolute;z-index:5;left:0;right:0;top:100%;margin:4px 0 0;padding:4px;list-style:none;background:var(--panel);border:1px solid var(--line);border-radius:10px;max-height:320px;overflow:auto}
+#sugg li,#wsugg li{padding:8px 10px;border-radius:8px;cursor:pointer;display:flex;gap:10px}#sugg li.on,#sugg li:hover{background:#1e2b3b}#sugg .code{color:var(--accent);min-width:56px}#sugg .mk{margin-left:auto;color:var(--muted);font-size:12px}
+#wsugg li.on,#wsugg li:hover{background:#1e2b3b}#wsugg .code{color:var(--accent);min-width:56px}#wsugg .mk{margin-left:auto;color:var(--muted);font-size:12px}
 #title{display:flex;align-items:baseline;gap:12px;padding:10px 14px 0;flex-wrap:wrap}#title .nm{font-size:20px;font-weight:700}#title .cd{color:var(--muted)}#title .px{font-size:22px;font-weight:700}
 .upc{color:#ef4444}.dnc{color:#22c55e}
 #info{display:flex;flex-wrap:wrap;gap:4px 16px;padding:6px 14px 8px;color:var(--muted);font-variant-numeric:tabular-nums;min-height:44px}#info b{color:var(--text);font-weight:600}
@@ -48,3 +49,4 @@ a.brand{text-decoration:none;cursor:pointer}
 
 .tri2{display:inline-block;width:0;height:0;border-left:5px solid transparent;border-right:5px solid transparent;border-bottom:8px solid #fb923c;margin-right:5px;vertical-align:middle}
 .swinghit{color:#fff;background:#b91c1c;border-radius:6px;padding:1px 8px;font-weight:600}
+.wadd.search{max-width:560px;position:relative;flex:none}

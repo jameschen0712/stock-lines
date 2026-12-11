@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0e1520">
+<title>股脈｜自選股</title>
+<meta name="claude:search" content="股脈自選股：使用者自己記錄想追蹤的台股清單，顯示即時股價、漲跌、多空狀態與是否出現波段或短線買點，可寫備註，點開直接看 K 線走勢。深色看盤風格。">
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="today.css">
+</head>
+<body>
+<div id="login" class="screen hidden">
+  <form id="loginForm" class="card">
+    <h1 class="brand"></h1>
+    <p class="muted">請用管理者給你的帳號登入</p>
+    <input id="email" type="text" placeholder="帳號（Email 或帳號名稱）" autocomplete="username" autocapitalize="none" required>
+    <input id="password" type="password" placeholder="密碼" autocomplete="current-password" required>
+    <button type="submit">登入</button>
+    <p id="loginErr" class="err"></p>
+  </form>
+</div>
+<div id="app" class="today hidden">
+  <header>
+    <a class="brand" href="./" title="回首頁"></a>
+    <nav class="nav"><a href="./" data-keep>今日操作</a><a href="buy.html">今日買點</a><a class="on" href="watch.html">自選股</a><a href="chart.html" data-keep>個股走勢</a><a href="pulse.html" data-keep>個股把脈</a><a href="help.html">教學</a></nav>
+    <span class="grow"></span>
+    <button id="logout" class="ghost" title="登出">登出</button>
+  </header>
+  <section id="status" class="status"></section>
+  <section class="block">
+    <h2>自選股 <span class="count" id="wCount"></span></h2>
+    <div class="wadd search">
+      <input id="wq" placeholder="輸入代號或名稱加入，例如 2330、台積電" autocomplete="off" spellcheck="false">
+      <ul id="wsugg" class="hidden"></ul>
+      <button id="wgo">加入</button>
+    </div>
+    <div class="wtools"><span class="muted small">排序：</span><button class="ghost small" data-sort="add">加入順序</button><button class="ghost small" data-sort="chg">今日漲跌</button><button class="ghost small" data-sort="sig">有買點的優先</button></div>
+    <p id="wmsg" class="muted small"></p>
+    <div id="wl" class="buylist"></div>
+  </section>
+  <footer><p class="muted small">點股票名稱那一列可以展開 K 線。波段買點：強勢股急殺、恐慌反轉日，當天 13:00～13:25 條件仍成立就尾盤買，抱 40 個交易日收盤賣。2015–2026 以收盤價回測 581 次、85% 賺錢、平均 +23%，最差的 10% 虧 6% 以上、最差一筆 −37%；訊號集中在大跌時期。短線買點：隔天開盤買、漲 3～5% 停利、最多 20 個交易日。只含上市普通股。歷史回測不保證未來，不是投資建議。</p></footer>
+</div>
+<script src="vendor/supabase.js"></script>
+<script src="config.js"></script>
+<script src="auth.js"></script>
+<script src="lines.js"></script>
+<script src="chart.js"></script>
+<script src="minichart.js"></script>
+<script src="watch.js"></script>
+</body>
+</html>

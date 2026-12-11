@@ -475,7 +475,7 @@
   function askNext(html) {
     return new Promise(res => {
       const d = document.createElement('div'); d.className = 'vtmodal';
-      d.innerHTML = `<div class="vtbox" role="dialog" aria-modal="true"><h3>進入下一天？</h3><div class="vtbody">${html}<label class="small muted"><input type="checkbox" id="nask"> 這段練習之後不要再問（設定裡可以再打開）</label></div><div class="vtbtns"><button class="ghost" data-x="0">再想想</button><button data-x="1">進入下一天 ▶</button></div></div>`;
+      d.innerHTML = `<div class="vtbox" role="dialog" aria-modal="true"><h3>進入下一天？</h3><div class="vtbody">${html}<label class="small muted"><input type="checkbox" id="nask"> 這段練習之後不要再問（「下一天」按鈕旁可以恢復）</label></div><div class="vtbtns"><button class="ghost" data-x="0">再想想</button><button data-x="1">進入下一天 ▶</button></div></div>`;
       d.onclick = e => { const b = e.target.closest('[data-x]'); if (!b) { if (e.target === d) { d.remove(); res(false); } return; } const ok = b.dataset.x === '1'; if (ok && d.querySelector('#nask').checked) { R.skipNextAsk = true; save(); } d.remove(); res(ok); };
       document.body.appendChild(d); d.querySelector('[data-x="1"]').focus();
     });

@@ -18,12 +18,16 @@ async function authorized(request, env) {
 
 let LAST = '';
 async function fetchChunk(chs, cookie) {
-  const url = `${MIS}?ex_ch=${encodeURIComponent(chs.join('|'))}&json=1&delay=0&_=${Date.now()}`;
-  try {
-    const r = await fetch(url, { headers: cookie ? { ...HDR, Cookie: cookie } : HDR });
-    const t = await r.text(); LAST = `${r.status} ${t.slice(0, 300)}`;
-    try { return JSON.parse(t); } catch (e) { return null; }
-  } catch (e) { LAST = 'fetch error ' + e.message; return null; }
+  const q = `?ex_ch=${encodeURIComponent(chs.join('|'))}&json=1&delay=0&_=${Date.now()}`;
+  // 先試 https，再試 http（證交所這台主機有時拒絕 Cloudflare 的 https 連線）
+  for (const base of [MIS, MIS.replace('https://', 'http://')]) {
+    try {
+      const r = await fetch(base + q, { headers: cookie ? { ...HDR, Cookie: cookie } : HDR });
+      const t = await r.text(); LAST += ` [${base.slice(0, 5)} ${r.status} ${t.slice(0, 120)}]`;
+      try { return JSON.parse(t); } catch (e) { /* 換下一個 */ }
+    } catch (e) { LAST += ` [${base.slice(0, 5)} error ${e.message}]`; }
+  }
+  return null;
 }
 async function getCookie() {
   const r = await fetch('https://mis.twse.com.tw/stock/index.jsp', { headers: HDR });

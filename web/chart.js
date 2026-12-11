@@ -83,14 +83,19 @@
       else { g.strokeStyle = C.dn; g.lineWidth = 1.3; g.arc(x, Y(rows[i].h) - 7, rad, 0, 7); g.stroke(); }
       g.globalAlpha = 1;
     }
-    // 回測過的買點（A 強勢股急殺、B 超跌跳空、P 恐慌反轉日）：大紅三角形＋字母
-    const RS = this.data.rules || {};
+    // 短線回測買點（A／B／P，隔天開盤買、漲 3～5% 停利）：空心小三角形
+    const RS = this.data.rules || {}, SW = this.data.swing || {};
     for (let i = a; i < b; i++) {
-      const sg = RS[rows[i].d]; if (!sg) continue; const x = X(i), sz = Math.max(7, Math.min(11, bw * 0.7)), y = Y(rows[i].l) + 12 + (L.sig[i] === 'buy' ? 6 : 0);
-      g.beginPath(); g.moveTo(x, y); g.lineTo(x - sz, y + sz * 1.6); g.lineTo(x + sz, y + sz * 1.6); g.closePath();
-      g.fillStyle = '#ff2d2d'; g.strokeStyle = '#fff'; g.lineWidth = 1.2; g.fill(); g.stroke();
-      g.fillStyle = '#fff'; g.font = `bold ${Math.round(sz * 0.95)}px system-ui`; g.textAlign = 'center'; g.textBaseline = 'middle';
-      g.fillText(sg.r, x, y + sz * 1.05); g.textAlign = 'left'; g.textBaseline = 'alphabetic';
+      const sg = RS[rows[i].d]; if (!sg || SW[rows[i].d]) continue; const x = X(i), sz = Math.max(4, Math.min(6, bw * 0.4)), y = Y(rows[i].l) + 12 + (L.sig[i] === 'buy' ? 6 : 0);
+      g.beginPath(); g.moveTo(x, y); g.lineTo(x - sz, y + sz * 1.6); g.lineTo(x + sz, y + sz * 1.6); g.closePath(); g.strokeStyle = '#fb923c'; g.lineWidth = 1.5; g.stroke();
+    }
+    // 上班族波段買點（13:00 尾盤買、抱 40 個交易日）：大紅實心三角形＋「波」
+    for (let i = a; i < b; i++) {
+      const sg = SW[rows[i].d]; if (!sg) continue; const x = X(i), sz = Math.max(8, Math.min(12, bw * 0.75)), y = Y(rows[i].l) + 12 + (L.sig[i] === 'buy' ? 6 : 0);
+      g.beginPath(); g.moveTo(x, y); g.lineTo(x - sz, y + sz * 1.7); g.lineTo(x + sz, y + sz * 1.7); g.closePath();
+      g.fillStyle = '#ff1f1f'; g.strokeStyle = '#fff'; g.lineWidth = 1.4; g.fill(); g.stroke();
+      g.fillStyle = '#fff'; g.font = `bold ${Math.round(sz * 0.9)}px system-ui`; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText('波', x, y + sz * 1.15); g.textAlign = 'left'; g.textBaseline = 'alphabetic';
     }
 
     // ---- 趨勢（面積） ----

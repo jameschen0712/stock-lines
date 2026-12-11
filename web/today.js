@@ -367,7 +367,7 @@
       const p = q.price, S25 = w.pMom * 25.1 / 0.9, mom = p / ((S25 + p) / 26) - 1, r20 = p / w.base20 - 1;
       if (!(p < w.pMom)) continue;
       const base = { w, q, p, mom, r20 };
-      if (r20 >= PLAN.r20cut && !w.todayA) hits.push({ ...base, rule: 'A', why: `現價 ${fmt(p)}，比 26 日均線低 ${(-mom * 100).toFixed(1)}%；近 20 天仍漲 ${(r20 * 100).toFixed(1)}%（前 20% 門檻約 ${(PLAN.r20cut * 100).toFixed(1)}%）。` });
+      if (r20 >= PLAN.r20cut) hits.push({ ...base, rule: 'A', repeat: !!w.todayA, why: `現價 ${fmt(p)}，比 26 日均線低 ${(-mom * 100).toFixed(1)}%；近 20 天仍漲 ${(r20 * 100).toFixed(1)}%（前 20% 門檻約 ${(PLAN.r20cut * 100).toFixed(1)}%）。` });
       if (idx && idx < PLAN.market.thrNext && q.low > w.prevHigh && !w.todayB) hits.push({ ...base, rule: 'B', why: `現價 ${fmt(p)}，比 26 日均線低 ${(-mom * 100).toFixed(1)}%；加權 ${fmt(idx, 0)} 在 60 日線（約 ${fmt(PLAN.market.thrNext, 0)}）下；今天最低 ${fmt(q.low)} 仍高於昨天最高 ${fmt(w.prevHigh)}。` });
       if (q.open && p / q.open - 1 > 0.04 && p > w.prevClose && !w.todayP) panic.push({ ...base, rule: 'P', why: `現價 ${fmt(p)}，比 26 日均線低 ${(-mom * 100).toFixed(1)}%；從開盤 ${fmt(q.open)} 拉上 ${pct(p / q.open - 1)}。` });
     }
@@ -384,11 +384,13 @@
     $('#watchCount').textContent = list.length ? `${list.length} 檔` : '';
     el.innerHTML = list.length ? list.map(h => {
       const rule = RULE(h.rule); const qty = lotsFor(h.p); const target = roundUp(h.p * (1 + rule.tp));
-      return `<article class="card2 lvl1">
+      const swing = [h, ...h.also].some(x => x.rule === 'A' || x.rule === 'P');
+      return `<article class="card2 ${swing ? 'lvl3' : 'lvl1'}">
         <div class="row1"><a class="nm" href="chart.html${demo ? '?demo' : ''}#${esc(h.w.code)}">${esc(h.w.name)} <span class="cd">${esc(h.w.code)}</span></a>
-          ${[h, ...h.also].map(x => `<span class="tag r${x.rule}">${esc(RULE(x.rule).name)}</span>`).join('')}<span class="tag warn">尾盤買入未回測</span>
+          ${[h, ...h.also].map(x => `<span class="tag r${x.rule}">${esc(RULE(x.rule).name)}</span>`).join('')}${swing ? '<span class="tag" style="background:#ff1f1f;color:#fff">波段</span>' : '<span class="tag warn">尾盤買入未回測</span>'}
           <span class="px ${cls(h.p - h.w.prevClose)}">${fmt(h.p)}</span><span class="${cls(h.p - h.w.prevClose)}">${pct(h.p / h.w.prevClose - 1, 2)}</span></div>
-        <p class="act">${held.has(h.w.code) ? '已持有。' : `若 13:25 前條件仍成立：以現價附近買 ${qtyText(qty)}（約 ${fmt(qty.cost, 0)} 元），停利單掛 <b>${fmt(target)}</b>（+${rule.tp * 100}%）。不想冒險就等收盤確認、明天開盤買。`}</p>
+        ${swing ? `<p class="act swingact">🔺 <b>波段買點（上班族）</b>：13:00～13:25 條件仍成立就尾盤買 ${qtyText(qty)}（約 ${fmt(qty.cost, 0)} 元），<b>抱 40 個交易日</b>（約到 ${addTradingDays(taipeiNow().date, 40)}）收盤賣，中間不用盯盤、不掛停利。</p>` : ''}
+        <p class="act">${held.has(h.w.code) ? '已持有。' : h.repeat && !h.also.some(x => x.rule !== 'A') ? '（短線規則昨天已出過訊號，只適用波段買法）' : `${swing ? '短線做法：' : ''}若 13:25 前條件仍成立：以現價附近買 ${qtyText(qty)}（約 ${fmt(qty.cost, 0)} 元），停利單掛 <b>${fmt(target)}</b>（+${rule.tp * 100}%）。不想冒險就等收盤確認、明天開盤買。`}</p>
         <p class="why"><b>目前條件：</b>${esc(h.why)}${h.also.map(x => ' ' + esc(x.why)).join('')}</p>
         <p class="muted small">${esc(rule.how)}。${esc(rule.stats)}。</p>
       </article>`;

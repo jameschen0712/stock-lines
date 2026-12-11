@@ -72,7 +72,7 @@
       const raw = (await api.prices(s.code)).map(r => ({ d: r.d, o: +r.o, h: +r.h, l: +r.l, c: +r.c, v: +r.v, ref: r.ref == null ? null : +r.ref }));
       if (raw.length < 30) { $('#title').innerHTML = `<span class="nm">${s.name}</span><span class="cd">${s.code}</span><span class="muted">資料不足</span>`; return; }
       const rows = Lines.adjust(raw); const L = Lines.compute(rows); const idx = rows.map(r => INDEX[r.d]);
-      const rules = await ruleSignals(s.code); cur = { s, rows, L, rules }; chart.set({ rows, L, idx, rules });
+      const rules = await ruleSignals(s.code); const swing = {}; for (const [d, r, ret] of ((SIGS && SIGS.w) || {})[s.code] || []) swing[d] = { r, ret }; cur = { s, rows, L, rules, swing }; chart.set({ rows, L, idx, rules, swing });
       const last = rows.at(-1), prev = rows.at(-2), ch = last.rc - (last.ref ?? prev.rc), pct = ch / (last.ref ?? prev.rc) * 100;
       $('#title').innerHTML = `<span class="nm">${s.name}</span><span class="cd">${s.code}　${s.market === 'TWSE' ? '上市' : '上櫃'}</span><span class="px ${ch >= 0 ? 'upc' : 'dnc'}">${fmt(last.rc)}</span><span class="${ch >= 0 ? 'upc' : 'dnc'}">${ch >= 0 ? '▲' : '▼'} ${fmt(Math.abs(ch))} (${pct.toFixed(2)}%)</span><span class="muted small">${last.d}</span>`;
       localStorage && (() => { try { localStorage.setItem('last', s.code); } catch (e) {} })();
@@ -105,7 +105,8 @@
     $('#info').innerHTML = `<span><b>${r.d}</b></span>${st}${sg}
       <span>開 <b>${fmt(r.ro)}</b></span><span>高 <b>${fmt(r.rh)}</b></span><span>低 <b>${fmt(r.rl)}</b></span><span>收 <b class="${ch >= 0 ? 'upc' : 'dnc'}">${fmt(r.rc)}</b> <span class="${ch >= 0 ? 'upc' : 'dnc'}">${ch >= 0 ? '+' : ''}${fmt(ch)} (${(ch / base * 100).toFixed(2)}%)</span></span>
       <span>量 <b>${fmt(r.v / 1000, 0)}</b> 張</span>
-      ${cur.rules && cur.rules[r.d] ? `<span class="rulehit">▲ 回測買點：${[...cur.rules[r.d].r].map(x => RNAME[x]).join('＋')}（隔天開盤買、漲 ${RTP[cur.rules[r.d].r[0]]}% 停利）${cur.rules[r.d].ret != null ? `→ 結果 <b class="${cur.rules[r.d].ret > 0 ? 'upc' : 'dnc'}">${cur.rules[r.d].ret > 0 ? '+' : ''}${cur.rules[r.d].ret}%</b>（${cur.rules[r.d].days} 天）` : ''}</span>` : ''}
+      ${cur.swing && cur.swing[r.d] ? `<span class="swinghit">▲ 波段買點：${[...cur.swing[r.d].r].map(x => RNAME[x]).join('＋')}（13:00 尾盤買、抱 40 個交易日）${cur.swing[r.d].ret != null ? `→ 結果 <b class="${cur.swing[r.d].ret > 0 ? 'upc' : 'dnc'}">${cur.swing[r.d].ret > 0 ? '+' : ''}${cur.swing[r.d].ret}%</b>` : '（還沒滿 40 天）'}</span>` : ''}
+      ${cur.rules && cur.rules[r.d] ? `<span class="rulehit">△ 短線買點：${[...cur.rules[r.d].r].map(x => RNAME[x]).join('＋')}（隔天開盤買、漲 ${RTP[cur.rules[r.d].r[0]]}% 停利）${cur.rules[r.d].ret != null ? `→ 結果 <b class="${cur.rules[r.d].ret > 0 ? 'upc' : 'dnc'}">${cur.rules[r.d].ret > 0 ? '+' : ''}${cur.rules[r.d].ret}%</b>（${cur.rules[r.d].days} 天）` : ''}</span>` : ''}
       <span>趨勢 <b class="${sgnc(L.trend[i])}">${fmt(L.trend[i])}</b></span><span>資金 <b class="${sgnc(L.flow[i])}">${fmt(L.flow[i] * 100, 1)}</b></span><span>動能 <b class="${sgnc(L.mom[i])}">${fmt(L.mom[i] * 100, 2)}%</b></span>`;
   }
 

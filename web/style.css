@@ -45,3 +45,6 @@ a.brand{text-decoration:none;cursor:pointer}
 .rulehit{color:#fff;background:#7f1d1d;border-radius:6px;padding:1px 8px}
 @media (max-width:700px){#info{min-height:0;font-size:13px;gap:2px 10px}#title{padding-top:6px}}
 #title,#info,header,footer{flex-shrink:0}
+
+.tri2{display:inline-block;width:0;height:0;border-left:5px solid transparent;border-right:5px solid transparent;border-bottom:8px solid #fb923c;margin-right:5px;vertical-align:middle}
+.swinghit{color:#fff;background:#b91c1c;border-radius:6px;padding:1px 8px;font-weight:600}

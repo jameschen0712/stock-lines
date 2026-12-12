@@ -10,6 +10,7 @@ import { decide, RULES as PRULES, heldDays as pHeld } from '../../shared/paper.j
 import stats from '../../web/data/stats.json';
 import { vdb, processPending as vtPending, snapshot as vtSnap, taipei as vtNow } from '../../shared/vtrade.js';
 import * as VY from '../../shared/yahoo.js';
+import { advise, lot as mlot } from '../../shared/mentor.js';
 
 const UA = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36', Accept: 'application/json' };
 const SITE = 'https://stock-lines.pages.dev';
@@ -132,6 +133,83 @@ async function intraday(env) {
     if (msgs.length) { await sendLong(env, u.tg_chat_id, `<b>股脈盤中提醒 ${now.hm}</b>\n\n${msgs.join('\n\n')}\n\n<a href="${SITE}">打開今日操作</a>`); sent++; }
   }
   return `sent ${sent}`;
+}
+
+// ---------- 導師模式（股脈祕法）----------
+async function loadMentors(D, onlyUser) {
+  const users = await D.get(`settings?select=user_id,tg_chat_id,cash,capital,notify,mentor&mentor=eq.true&tg_chat_id=not.is.null${onlyUser ? `&user_id=eq.${onlyUser}` : ''}`);
+  const pos = users.length ? await D.get(`positions?select=*&sell_date=is.null&user_id=in.(${users.map(u => u.user_id).join(',')})`) : [];
+  return users.map(u => ({ ...u, cash: u.cash == null ? +u.capital || 0 : +u.cash, pos: pos.filter(p => p.user_id === u.user_id) }));
+}
+const btn = a => [[{ text: `✅ 已照做`, callback_data: `m:${a.id}:y` }, { text: `❌ 沒做`, callback_data: `m:${a.id}:n` }]];
+// 收盤後：排出明天開盤要賣、要買的（每份計畫只送一次）
+async function mentorPlan(env, onlyUser) {
+  const D = db(env); const plan = await latestPlan(D); if (!plan || !plan.strat || !plan.strat.gm) return 'no plan';
+  const users = await loadMentors(D, onlyUser); let n = 0;
+  for (const u of users) {
+    if (!onlyUser && (await D.get(`alerts_sent?select=key&user_id=eq.${u.user_id}&key=eq.mentor-${plan.d}`)).length) continue;
+    const hist = {}; for (const p of u.pos) hist[p.code] = hist[p.code] || await closes(D, p.code, 80).catch(() => []);
+    const A = advise({ pos: u.pos, cash: u.cash, plan }, hist);
+    for (const h of [...A.hold, ...A.sells]) if (h.thr) await D.patch(`positions?id=eq.${h.id}`, { m60_thr: h.thr }).catch(() => {});
+    await D.upsert('mentor_equity', [{ user_id: u.user_id, d: plan.d, equity: A.equity }]).catch(() => {});
+    // 舊的還沒處理的建議作廢，換成這份
+    await D.patch(`mentor_actions?user_id=eq.${u.user_id}&status=eq.pending`, { status: 'expired' }).catch(() => {});
+    const rows = [...A.sells.map(p => ({ user_id: u.user_id, plan_d: plan.d, kind: 'sell', code: p.code, name: p.name, shares: p.shares, pos_id: p.id, why: p.why })),
+      ...A.buys.map(b => ({ user_id: u.user_id, plan_d: plan.d, kind: 'buy', code: b.code, name: b.name, shares: b.shares, why: b.why, price: b.close }))];
+    const saved = rows.length ? await D.insert('mentor_actions', rows) : [];
+    const head = [`<b>🧭 導師（股脈祕法）${plan.d.slice(5).replace('-', '/')} 收盤後</b>`, `總資產約 ${fmt(A.equity)}（現金 ${fmt(A.cash)}），每檔 ${fmt(A.per)} 元。`,
+      A.mkSell ? '⚠ 大盤跌破季線 3%，祕法全部出場，等大盤回到季線上再進場。' : A.mkUp ? '大盤在季線上，照名單補滿 10 檔。' : `大盤在季線下，先不買。收盤要站上 ${fmt(A.ixBuyAbove)} 才會有新買點。`];
+    if (!saved.length) head.push('明天開盤<b>不用動作</b>。' + (A.hold.length ? `\n持股 ${A.hold.length} 檔續抱，收盤跌破季線價才賣：\n` + A.hold.filter(h => h.thr).map(h => `· ${esc(h.name)} ${h.code}：${fmt(h.thr)}`).join('\n') : ''));
+    await send(env, u.tg_chat_id, head.join('\n'));
+    for (const a of saved) await tg(env, 'sendMessage', { chat_id: u.tg_chat_id, parse_mode: 'HTML', text: a.kind === 'sell' ? `🔻 明天開盤<b>賣</b> ${esc(a.name)} ${a.code} ${mlot(a.shares)}\n原因：${esc(a.why)}` : `🔺 明天開盤<b>買</b> ${esc(a.name)} ${a.code} ${mlot(a.shares)}（昨收 ${fmt(a.price)}，約 ${fmt(a.shares * a.price)} 元）\n原因：${esc(a.why)}`, reply_markup: { inline_keyboard: btn(a) } });
+    // 每週報告（週五）
+    if (new Date(plan.d + 'T00:00:00Z').getUTCDay() === 5) { const E = await D.get(`mentor_equity?select=d,equity&user_id=eq.${u.user_id}&order=d.desc&limit=6`); const I = await D.get(`index_daily?select=d,c&order=d.desc&limit=6`);
+      if (E.length >= 2) { const e0 = +E[E.length - 1].equity, e1 = +E[0].equity, i0 = +I[Math.min(I.length, E.length) - 1].c, i1 = +I[0].c; await send(env, u.tg_chat_id, `<b>📅 這週成績</b>\n總資產 ${fmt(e0)} → ${fmt(e1)}（${pct(e1 / e0 - 1, 2)}）\n同期大盤 ${pct(i1 / i0 - 1, 2)}`); } }
+    await D.insert('alerts_sent', [{ user_id: u.user_id, key: `mentor-${plan.d}`, d: plan.d, msg: `${saved.length} actions` }]).catch(() => {}); n++;
+  }
+  return `mentor ${n}`;
+}
+// 08:50：開盤前再提醒一次還沒回覆的
+async function mentorMorning(env) {
+  const D = db(env); const now = tpe(); const users = await loadMentors(D); let n = 0;
+  for (const u of users) { const A = await D.get(`mentor_actions?select=*&user_id=eq.${u.user_id}&status=eq.pending&plan_d=lt.${now.date}&order=kind.desc`); if (!A.length) continue;
+    await send(env, u.tg_chat_id, `<b>🧭 導師提醒 ${now.hm}</b>\n今天開盤要做 ${A.length} 件事：`);
+    for (const a of A) await tg(env, 'sendMessage', { chat_id: u.tg_chat_id, parse_mode: 'HTML', text: `${a.kind === 'sell' ? '🔻 賣' : '🔺 買'} ${esc(a.name)} ${a.code} ${mlot(a.shares)}`, reply_markup: { inline_keyboard: btn(a) } }); n++; }
+  return `mentor morning ${n}`;
+}
+// 已照做的建議：用今天開盤價登記到持股、更新現金
+async function mentorApply(env, onlyId) {
+  const D = db(env); const now = tpe(); if (now.hm < '09:01') return 'before open';
+  const A = await D.get(`mentor_actions?select=*&status=eq.done&applied=eq.false&plan_d=lt.${now.date}${onlyId ? `&id=eq.${onlyId}` : ''}`); if (!A.length) return 'nothing';
+  const Q = await quotes(['t00', ...new Set(A.map(a => a.code))]); if (!Q.t00 || Q.t00.ymd !== now.ymd) return 'market closed';
+  for (const a of A) { const q = Q[a.code]; const px = q && q.open; if (!px) continue; const st = (await D.get(`settings?select=cash,capital&user_id=eq.${a.user_id}`))[0] || {}; let cash = st.cash == null ? +st.capital || 0 : +st.cash;
+    if (a.kind === 'buy') { const cost = px * a.shares; cash -= cost + Math.max(1, Math.round(cost * 0.001425));
+      await D.insert('positions', [{ user_id: a.user_id, code: a.code, name: a.name, rule: 'X', buy_date: now.date, buy_price: px, shares: a.shares, note: '導師（股脈祕法）' }]); }
+    else { const amt = px * a.shares; cash += amt - Math.max(1, Math.round(amt * 0.001425)) - Math.round(amt * 0.003); if (a.pos_id) await D.patch(`positions?id=eq.${a.pos_id}`, { sell_date: now.date, sell_price: px }); }
+    await D.patch(`settings?user_id=eq.${a.user_id}`, { cash: Math.round(cash) }); await D.patch(`mentor_actions?id=eq.${a.id}`, { applied: true, price: px }); }
+  return `applied ${A.length}`;
+}
+// 盤中：照祕法的持股跌破季線價
+async function mentorIntraday(env) {
+  const D = db(env); const now = tpe(); const users = await loadMentors(D); if (!users.length) return 'no mentors';
+  const Q = await quotes(['t00', ...new Set(users.flatMap(u => u.pos.map(p => p.code)))]); if (!Q.t00 || Q.t00.ymd !== now.ymd) return 'closed'; let n = 0;
+  for (const u of users) { const items = [];
+    for (const p of u.pos) { const q = Q[p.code]; if (!q || !q.price || !p.m60_thr || ['A', 'B', 'P'].includes(p.rule)) continue;
+      if (q.price < +p.m60_thr) items.push([`m60-${p.id}`, `⚠️ ${esc(p.name || q.name)} ${p.code} 現價 ${fmt(q.price)}，已低於季線賣點 ${fmt(p.m60_thr)}。<b>收盤如果沒站回去，明天開盤要賣</b>（今天收盤後導師會再確認）。`]); }
+    if (!items.length) continue; const fresh = await D.insert('alerts_sent', items.map(([key, msg]) => ({ user_id: u.user_id, key, d: now.date, msg }))); const keys = new Set(fresh.map(r => r.key));
+    const msgs = items.filter(([k]) => keys.has(k)).map(([, m]) => m); if (msgs.length) { await sendLong(env, u.tg_chat_id, `<b>🧭 導師盤中提醒 ${now.hm}</b>\n\n${msgs.join('\n\n')}`); n++; } }
+  return `mentor intraday ${n}`;
+}
+async function onCallback(env, cq) {
+  const D = db(env); const m = String(cq.data || '').match(/^m:(\d+):([yn])$/); if (!m) return;
+  const rows = await D.get(`mentor_actions?select=*&id=eq.${m[1]}`); const a = rows[0]; const me = await D.get(`settings?select=user_id&tg_chat_id=eq.${cq.message.chat.id}`);
+  if (!a || !me.length || me[0].user_id !== a.user_id) { await tg(env, 'answerCallbackQuery', { callback_query_id: cq.id, text: '找不到這筆建議' }); return; }
+  if (a.status === 'expired') { await tg(env, 'answerCallbackQuery', { callback_query_id: cq.id, text: '這筆建議已經過期，請看最新一份' }); return; }
+  await D.patch(`mentor_actions?id=eq.${a.id}`, { status: m[2] === 'y' ? 'done' : 'skip' });
+  await tg(env, 'editMessageReplyMarkup', { chat_id: cq.message.chat.id, message_id: cq.message.message_id, reply_markup: { inline_keyboard: [] } });
+  const now = tpe(); let note = m[2] === 'y' ? '已記下。' : '好，這筆不做。';
+  if (m[2] === 'y') { const r = await mentorApply(env, a.id).catch(e => e.message); note += r.startsWith('applied') ? '已用今天開盤價登記到持股。' : '開盤後會用開盤價自動登記到持股。'; }
+  await tg(env, 'answerCallbackQuery', { callback_query_id: cq.id, text: note }); await send(env, cq.message.chat.id, `${m[2] === 'y' ? '✅' : '❌'} ${a.kind === 'buy' ? '買' : '賣'} ${esc(a.name)} ${a.code}：${note}`); void now;
 }
 
 // ---------- 09:10 開盤摘要 ----------
@@ -293,7 +371,8 @@ async function daily(env, onlyUser) {
 async function webhook(env, request) {
   const secret = await hash(env.TELEGRAM_BOT_TOKEN);
   if (request.headers.get('X-Telegram-Bot-Api-Secret-Token') !== secret) return new Response('forbidden', { status: 403 });
-  const u = await request.json(); const m = u.message; if (!m || !m.text) return new Response('ok');
+  const u = await request.json(); if (u.callback_query) { await onCallback(env, u.callback_query).catch(e => console.error('callback', e)); return new Response('ok'); }
+  const m = u.message; if (!m || !m.text) return new Response('ok');
   const chat = String(m.chat.id); const D = db(env);
   const mt = m.text.trim().match(/^\/start\s+([A-Za-z0-9]{6,32})$/);
   if (mt) {
@@ -304,6 +383,7 @@ async function webhook(env, request) {
   else if (/^\/go/.test(m.text)) { await D.patch(`settings?tg_chat_id=eq.${chat}`, { notify: true }); await send(env, chat, '已恢復通知。'); }
   else if (/^\/now/.test(m.text)) { const rows = await D.get(`settings?select=user_id&tg_chat_id=eq.${chat}`); if (rows.length) await closeJudge(env, rows[0].user_id); else await send(env, chat, '還沒綁定。'); }
   else if (/^\/paper/.test(m.text) && env.PAPER_ON) { /* 舊的自動模擬帳號：已停用 */ const rows = await D.get(`settings?select=user_id&tg_chat_id=eq.${chat}`); const r = rows.length ? await paperRun(env, { src: rows[0].user_id }) : 'not linked'; if (/closed|no accounts|already/.test(r)) await send(env, chat, r.includes('closed') ? '現在不是盤中（09:05～13:30），模擬帳號只在盤中執行。' : r.includes('already') ? '模擬帳號今天已經執行過了。' : '還沒有模擬帳號（paper_accounts 沒有你的資料）。'); }
+  else if (/^\/mentor/.test(m.text)) { const rows = await D.get(`settings?select=user_id&tg_chat_id=eq.${chat}`); if (rows.length) await mentorPlan(env, rows[0].user_id); else await send(env, chat, '還沒綁定。'); }
   else if (/^\/report/.test(m.text)) { const rows = await D.get(`settings?select=user_id&tg_chat_id=eq.${chat}`); if (rows.length) await daily(env, rows[0].user_id); else await send(env, chat, '還沒綁定。請到股脈網站產生綁定代碼。'); }
   else await send(env, chat, '請到股脈網站「今日操作」→「Telegram 提醒」產生綁定代碼，再傳 /start 代碼 給我。');
   return new Response('ok');
@@ -317,7 +397,7 @@ export default {
     if (url.pathname === '/setup') {
       if (!env.TELEGRAM_BOT_TOKEN || !env.SUPABASE_SERVICE_KEY) return new Response('還沒設定 TELEGRAM_BOT_TOKEN 或 SUPABASE_SERVICE_KEY', { status: 500 });
       const me = await tg(env, 'getMe', {});
-      const r = await tg(env, 'setWebhook', { url: `${url.origin}/tg`, secret_token: await hash(env.TELEGRAM_BOT_TOKEN), allowed_updates: ['message'] });
+      const r = await tg(env, 'setWebhook', { url: `${url.origin}/tg`, secret_token: await hash(env.TELEGRAM_BOT_TOKEN), allowed_updates: ['message', 'callback_query'] });
       return new Response(JSON.stringify({ bot: me.result && me.result.username, webhook: r }), { headers: { 'Content-Type': 'application/json; charset=utf-8' } });
     }
     if (url.pathname === '/bot') { const me = await tg(env, 'getMe', {}); return new Response(JSON.stringify({ bot: me.result && me.result.username }), { headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' } }); }
@@ -325,7 +405,8 @@ export default {
   },
   async scheduled(event, env, ctx) {
     const now = tpe();
-    const job = event.cron.startsWith('40 9 ') ? Promise.allSettled([daily(env), vtDaily(env)]).then(r => r.map(x => x.status === 'fulfilled' ? x.value : 'ERR ' + (x.reason && x.reason.message)).join(' | ')) : event.cron.startsWith('10 1 ') ? openBrief(env) : event.cron.startsWith('0 5 ') ? Promise.allSettled([closeJudge(env)]).then(r => r.map(x => x.status === 'fulfilled' ? x.value : 'ERR ' + (x.reason && x.reason.message)).join(' | ')) : intraday(env);
+    const all = arr => Promise.allSettled(arr).then(r => r.map(x => x.status === 'fulfilled' ? x.value : 'ERR ' + (x.reason && x.reason.message)).join(' | '));
+    const job = event.cron.startsWith('50 0 ') ? all([mentorMorning(env)]) : event.cron.startsWith('45 13 ') ? all([mentorPlan(env)]) : event.cron.startsWith('40 9 ') ? Promise.allSettled([daily(env), vtDaily(env), mentorPlan(env)]).then(r => r.map(x => x.status === 'fulfilled' ? x.value : 'ERR ' + (x.reason && x.reason.message)).join(' | ')) : event.cron.startsWith('10 1 ') ? openBrief(env) : event.cron.startsWith('0 5 ') ? Promise.allSettled([closeJudge(env)]).then(r => r.map(x => x.status === 'fulfilled' ? x.value : 'ERR ' + (x.reason && x.reason.message)).join(' | ')) : all([intraday(env), mentorApply(env), mentorIntraday(env)]);
     ctx.waitUntil(job.then(r => console.log(event.cron, r)).catch(e => console.error(event.cron, e)));
     void now;
   },

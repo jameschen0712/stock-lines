@@ -515,6 +515,7 @@
   async function start() {
     $('#pDate').value = taipeiNow().date;
     if (window.StratOps) StratOps.init(sb);
+    if (window.MentorUI && sb) MentorUI.init(sb);
     try {
       const [plan, dates, stocks, cap] = await Promise.all([api.plan(), api.dates(), api.stocks().catch(() => []), api.capital()]);
       PLAN = plan; DATES = dates; CAP = cap; stocks.forEach(s => NAMES[s.code] = s.name);

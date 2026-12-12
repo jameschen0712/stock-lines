@@ -2,9 +2,9 @@ name = "stock-lines-alerts"
 main = "src/index.js"
 compatibility_date = "2026-11-01"
 
-# 盤中（台北 09:00–13:59，週一到週五）每 2 分鐘檢查；17:40 傳盤後報告（時間是 UTC）
+# 盤中（台北 09:00–13:59，週一到週五）每 2 分鐘檢查；17:40 傳盤後報告；08:50 導師開盤前提醒；21:45 導師補送（時間是 UTC）
 [triggers]
-crons = ["*/2 1-5 * * MON-FRI", "10 1 * * MON-FRI", "0 5 * * MON-FRI", "40 9 * * MON-FRI"]
+crons = ["*/2 1-5 * * MON-FRI", "10 1 * * MON-FRI", "0 5 * * MON-FRI", "40 9 * * MON-FRI", "50 0 * * MON-FRI", "45 13 * * MON-FRI"]
 
 [vars]
 SUPABASE_URL = "https://diifvlgkysbikxqkvnxc.supabase.co"

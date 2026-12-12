@@ -282,3 +282,27 @@ alter table public.vt_replays add column if not exists mode text default 'gm'; -
 create or replace view public.daily_plan_public as select d, data - 'state' - 'watch' as data from public.daily_plan;
 grant select on public.daily_plan_public to authenticated;
 revoke select on public.daily_plan from anon, authenticated;
+
+-- ===== 導師模式（股脈祕法，2026-12-13 加入）=====
+alter table public.settings  add column if not exists mentor boolean not null default false;  -- 開啟導師模式
+alter table public.settings  add column if not exists cash   numeric;                         -- 目前現金（導師照這個算股數）
+alter table public.positions add column if not exists m60_thr numeric;                        -- 季線賣點價（每天收盤後更新）
+create table if not exists public.mentor_actions (
+  id bigint generated always as identity primary key,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  plan_d date not null, kind text not null, code text not null, name text, shares integer not null,
+  pos_id bigint, why text, status text not null default 'pending', applied boolean not null default false, price numeric,
+  created_at timestamptz default now()
+);
+alter table public.mentor_actions enable row level security;
+drop policy if exists "own mentor actions" on public.mentor_actions;
+create policy "own mentor actions" on public.mentor_actions for select to authenticated using (user_id = auth.uid());
+drop policy if exists "own mentor actions update" on public.mentor_actions;
+create policy "own mentor actions update" on public.mentor_actions for update to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());
+grant select, update on public.mentor_actions to authenticated;
+create table if not exists public.mentor_equity (user_id uuid not null references auth.users(id) on delete cascade, d date not null, equity numeric not null, primary key (user_id, d));
+alter table public.mentor_equity enable row level security;
+drop policy if exists "own mentor equity" on public.mentor_equity;
+create policy "own mentor equity" on public.mentor_equity for select to authenticated using (user_id = auth.uid());
+grant select on public.mentor_equity to authenticated;
+grant all on public.mentor_actions, public.mentor_equity to service_role;

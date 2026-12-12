@@ -44,6 +44,7 @@
     document.querySelectorAll('[name=pbm]').forEach(r => r.onchange = () => setMode(r.value));
     setMode(location.hash.startsWith('#:') || location.hash === '#pf' ? 'pf' : code0 ? 'one' : (localStorage.getItem('pbMode') || 'one'));
     $('#pbSpeed').oninput = () => { $('#pbSpeedV').textContent = (+$('#pbSpeed').value).toFixed(1) + ' 秒／天'; if (PLAY) { stop(); play(); } };
+    document.querySelectorAll('[data-spd]').forEach(b => b.onclick = () => { $('#pbSpeed').value = b.dataset.spd; $('#pbSpeed').oninput(); });
     $('#pbPlay').onclick = () => PLAY ? stop() : play();
     $('#pbPrev').onclick = () => { stop(); go(K - 1, false); };
     $('#pbNext').onclick = () => { stop(); go(K + 1, true); };

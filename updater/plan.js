@@ -35,7 +35,7 @@ function adjust(rows) {
   return out;
 }
 
-function buildPlan(stocks, rowsByCode, index) {
+function buildPlan(stocks, rowsByCode, index, chips = {}) {
   const days = index.map(r => r.d); const N = days.length; const d = days[N - 1];
   const IX = index.map(r => +r.c); const TX60 = sma(IX, 60), TX20 = sma(IX, 20);
   const market = { d, close: IX[N - 1], ma60: TX60[N - 1], below60: IX[N - 1] < TX60[N - 1],
@@ -194,7 +194,7 @@ function buildPlan(stocks, rowsByCode, index) {
     const rank = key => { const a = SU.slice().sort((p, q) => q[key].r120 - p[key].r120); a.forEach((x, i) => x[key].rk = i / a.length); };
     rank('t'); rank('y');
     const mk = IX[N - 1] > TX60[N - 1], mkY = IX[N - 2] > TX60[N - 2];
-    const item = x => ({ code: x.u.code, name: x.u.name, close: x.u.R[x.u.n - 1].raw.c, chg: +(x.u.R[x.u.n - 1].raw.c / x.u.R[x.u.n - 2].raw.c - 1).toFixed(4), r120: +x.t.r120.toFixed(4), rk: +x.t.rk.toFixed(4), val20: Math.round(x.u.val20) });
+    const item = x => ({ code: x.u.code, name: x.u.name, close: x.u.R[x.u.n - 1].raw.c, chg: +(x.u.R[x.u.n - 1].raw.c / x.u.R[x.u.n - 2].raw.c - 1).toFixed(4), r120: +x.t.r120.toFixed(4), rk: +x.t.rk.toFixed(4), val20: Math.round(x.u.val20), ch: chips[x.u.code] || null });
     for (const x of SU) {
       if (mk && x.t.rk < 0.05 && x.t.bull) strat.mom.push({ ...item(x), new: !(mkY && x.y.rk < 0.05 && x.y.bull) });
       if (x.t.pull) strat.pull.push({ ...item(x), new: !x.y.pull });

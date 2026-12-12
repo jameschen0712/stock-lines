@@ -101,7 +101,9 @@
   }
 
   // 策略選擇：三種回測過的策略，各自的規則、成績和今天的名單
-  let SK = LS.get('strat', 'mom');
+  let SK = LS.get('strat', 'mom'); let CHF = LS.get('stratChips', { who: [], p: 1 });
+  const CHN = [['all', '三大法人'], ['fi', '外資'], ['it', '投信'], ['dl', '自營商']];
+  const chv = (x, w, p) => { if (!x.ch) return null; const o = p === 5 ? 3 : 0; return w === 'all' ? x.ch[o] + x.ch[o + 1] + x.ch[o + 2] : x.ch[o + ['fi', 'it', 'dl'].indexOf(w)]; };
   function renderStrat() {
     const box = $('#sbody'); if (!box || !window.STRATS) return; const P0 = PLANS[0]; const S = STRATS[SK] || STRATS.mom;
     $('#stabs').innerHTML = Object.entries(STRATS).map(([k, x]) => `<label class="tchip ${k === SK ? 'on' : ''}" style="--c:${x.color}"><input type="radio" name="sk" data-sk="${k}" ${k === SK ? 'checked' : ''}>${esc(x.name)}<b>風險${esc(x.risk)}</b></label>`).join('');
@@ -111,11 +113,13 @@
       const sw = (P0 && P0.swing || []).length, bu = (P0 && P0.buys || []).length;
       today = `<p>${P0 ? esc(P0.d) : ''} 收盤：波段買點 <b>${sw}</b> 檔、短線買點 <b>${bu}</b> 檔。名單在下面的「今日買點」（篩選選「波段」或「短線」）。</p>`;
     } else {
-      const st = P0 && P0.strat; const L = (st && st[SK]) || [];
+      const st = P0 && P0.strat; const L0 = (st && st[SK]) || []; const hasCh = L0.some(x => x.ch);
+      const L = L0.filter(x => CHF.who.every(w => (chv(x, w, CHF.p) || 0) > 0));
+      const chBar = hasCh ? `<div class="fl" style="margin:6px 0"><span class="muted small">籌碼篩選：</span>${CHN.map(([w, n]) => `<label class="tchip ${CHF.who.includes(w) ? 'on' : ''}" style="--c:#a78bfa"><input type="checkbox" data-chw="${w}" ${CHF.who.includes(w) ? 'checked' : ''}>${n}買超</label>`).join('')}<select id="chp" class="sel"><option value="1" ${CHF.p === 1 ? 'selected' : ''}>今天</option><option value="5" ${CHF.p === 5 ? 'selected' : ''}>近 5 日合計</option></select></div>` : (L0.length ? '<p class="muted small">籌碼篩選從下一次收盤更新後開始可以用。</p>' : '');
       const mk = st && st.mkt;
       const note = !st ? '<p class="muted">策略名單從下一次收盤更新後開始有資料。</p>' :
         SK === 'mom' && mk && !mk.above60 ? `<p class="warnbox">大盤 ${fmt(mk.close, 0)} 在 60 日線 ${fmt(mk.ma60, 0)} 下，這個策略<b>今天不買</b>。${mk.exit ? '而且已經跌破 60 日線 3%，<b>手上這個策略的持股全部明天開盤賣掉</b>。' : ''}</p>` : '';
-      today = note + (L.length ? `<p class="muted small">${esc(P0.d)} 收盤符合條件 ${L.length} 檔，排越前面越強（照順序補滿 10 檔）。<span class="tag" style="background:${S.color};color:#000">新</span> = 今天才符合。</p><div class="scroll"><table class="tbl mct"><tr><th>#</th><th>股票</th><th>收盤</th><th>漲跌</th><th>半年漲幅</th><th>強度排名</th><th></th></tr>${L.slice(0, 30).map((x, i) => `<tr><td>${i + 1}</td><td><a href="chart.html#${esc(x.code)}">${esc(x.name)} ${esc(x.code)}</a> ${x.new ? `<span class="tag" style="background:${S.color};color:#000">新</span>` : ''}</td><td>${fmt(x.close)}</td><td class="${x.chg > 0 ? 'upc' : x.chg < 0 ? 'dnc' : ''}">${pct(x.chg)}</td><td>${pct(x.r120)}</td><td>前 ${(x.rk * 100).toFixed(1)}%</td><td><a class="small" href="playback.html#${esc(x.code)}:${SK}">回放</a></td></tr>`).join('')}</table></div>` : (st && !note ? '<p class="muted">今天沒有符合條件的股票。</p>' : ''));
+      today = note + chBar + (L.length ? `<p class="muted small">${esc(P0.d)} 收盤符合條件 ${L.length} 檔，排越前面越強（照順序補滿 10 檔）。<span class="tag" style="background:${S.color};color:#000">新</span> = 今天才符合。</p><div class="scroll"><table class="tbl mct"><tr><th>#</th><th>股票</th><th>收盤</th><th>漲跌</th><th>半年漲幅</th><th>強度排名</th>${hasCh ? `<th>法人買賣超（張，${CHF.p === 5 ? '近5日' : '今天'}）</th>` : ''}<th></th></tr>${L.slice(0, 30).map((x, i) => `<tr><td>${i + 1}</td><td><a href="chart.html#${esc(x.code)}">${esc(x.name)} ${esc(x.code)}</a> ${x.new ? `<span class="tag" style="background:${S.color};color:#000">新</span>` : ''}</td><td>${fmt(x.close)}</td><td class="${x.chg > 0 ? 'upc' : x.chg < 0 ? 'dnc' : ''}">${pct(x.chg)}</td><td>${pct(x.r120)}</td><td>前 ${(x.rk * 100).toFixed(1)}%</td>${hasCh ? `<td class="small">${x.ch ? ['fi', 'it', 'dl'].map((w, j) => { const v = chv(x, w, CHF.p); return `${['外', '投', '自'][j]} <span class="${v > 0 ? 'upc' : v < 0 ? 'dnc' : ''}">${fmt(v, 0)}</span>`; }).join('　') : '—'}</td>` : ''}<td><a class="small" href="playback.html#${esc(x.code)}:${SK}">回放</a></td></tr>`).join('')}</table></div>` : (st && !note ? `<p class="muted">${L0.length && CHF.who.length ? `符合策略的 ${L0.length} 檔裡，沒有同時符合籌碼篩選的。` : '今天沒有符合條件的股票。'}</p>` : ''));
     }
     box.innerHTML = `<div class="stratcard" style="--c:${S.color}"><p><b>${esc(S.idea)}</b></p>
       <div class="stratgrid"><div><h4>什麼時候買</h4><ul>${li(S.buy)}</ul></div><div><h4>什麼時候賣</h4><ul>${li(S.sell)}</ul></div></div>
@@ -124,6 +128,8 @@
       <p><a class="btnlink ghostlink" href="playback.html#:${SK}">用操作回放看這個策略怎麼做</a></p></div>
       <h3 class="small">今天的名單</h3>${today}`;
     document.querySelectorAll('[data-sk]').forEach(c => c.onchange = () => { SK = c.dataset.sk; LS.set('strat', SK); renderStrat(); });
+    document.querySelectorAll('[data-chw]').forEach(c => c.onchange = () => { const w = c.dataset.chw; CHF.who = c.checked ? [...new Set([...CHF.who, w])] : CHF.who.filter(x => x !== w); LS.set('stratChips', CHF); renderStrat(); });
+    const cp = $('#chp'); if (cp) cp.onchange = () => { CHF.p = +cp.value; LS.set('stratChips', CHF); renderStrat(); };
   }
 
   function render() {

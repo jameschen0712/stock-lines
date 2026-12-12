@@ -16,7 +16,11 @@ async function makePlan() {
     for (const r of part) { if (!want.has(r.code) || !days.has(r.d)) continue; (rows[r.code] = rows[r.code] || []).push({ d: r.d, o: +r.o, h: +r.h, l: +r.l, c: +r.c, v: +r.v, ref: r.ref == null ? null : +r.ref, x: r.ref == null }); }
   }
   for (const k in rows) if (rows[k].length) rows[k][0].x = false;
-  return { plan: buildPlan(stocks, rows, index), rows };
+  // 籌碼：最近 5 個交易日的三大法人買賣超（張）
+  const chips = {}; try { const d5 = index.slice(-5).map(r => r.d), last = d5.at(-1);
+    const C = await selectAll(`chips?select=code,d,fi,it,dl&d=gte.${d5[0]}&order=code`);
+    for (const r of C) { const x = chips[r.code] = chips[r.code] || [0, 0, 0, 0, 0, 0]; const v = [+r.fi || 0, +r.it || 0, +r.dl || 0]; for (let k = 0; k < 3; k++) { x[k + 3] += v[k]; if (r.d === last) x[k] = v[k]; } } } catch (e) { console.log('籌碼讀取失敗：', e.message); }
+  return { plan: buildPlan(stocks, rows, index, chips), rows };
 }
 async function run() {
   const { plan, rows } = await makePlan();

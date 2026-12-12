@@ -107,7 +107,9 @@
     const XD = this.data.X; if (XD && MK.cross !== false && !TF_INTRADAY(this.data)) {
       g.font = '10px system-ui, -apple-system, sans-serif'; g.textAlign = 'center';
       for (let i = a; i < b; i++) { const e = XD.ev[i]; if (!e || !e.length || (this.data.ghostFrom != null && i >= this.data.ghostFrom)) continue; const x = X(i);
-        e.forEach(([k, up], j) => { g.fillStyle = up ? '#f87171' : '#4ade80'; const [p, q] = Chart.crossNames[k]; g.fillText(`${p}${up ? '↑' : '↓'}${q}`, x, m1 - 4 - j * 11); }); }
+        // 同一天同方向、同一條短均線的交叉合成一個標籤，例如「月↓季、半年」，避免疊在一起
+        const grp = {}; for (const [k, up] of e) { const [p, q] = Chart.crossNames[k]; const key = (up ? 'u' : 'd') + p; (grp[key] = grp[key] || { up, p, q: [] }).q.push(q); }
+        Object.values(grp).forEach((G2, j) => { g.fillStyle = G2.up ? '#f87171' : '#4ade80'; g.fillText(`${G2.p}${G2.up ? '↑' : '↓'}${G2.q.join('、')}`, x, m1 - 4 - j * 13); }); }
       const si = this.pick != null && this.pick >= a && this.pick < b ? this.pick : b - 1; const S = XD.st[si];
       if (S) { const sc = S.filter(Boolean).length; let x0 = lay.x0 + 6; const y0 = m0 + 12; g.textAlign = 'left'; g.font = 'bold 13px system-ui, sans-serif';
         S.forEach(up => { g.fillStyle = up ? '#ef4444' : '#22c55e'; g.fillText('★', x0, y0); x0 += 14; }); g.font = '11px system-ui, sans-serif'; g.fillStyle = '#cbd5e1'; g.fillText(`多空格局 ${sc}/6`, x0 + 4, y0 - 1); }

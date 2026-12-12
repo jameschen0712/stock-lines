@@ -35,8 +35,12 @@
   function init() {
     const [code0, st0] = decodeURIComponent(location.hash.slice(1) || '').split(':');
     $('#pbStrat').value = STRATS[st0] ? st0 : (localStorage.getItem('pbStrat') || 'safe');
-    $('#pbCode').value = code0 || localStorage.getItem('pbCode') || '2454'; $('#pbFrom').value = monthsAgo(6); $('#pbTo').value = today();
-    document.querySelectorAll('[data-q]').forEach(b => b.onclick = () => { $('#pbFrom').value = monthsAgo(+b.dataset.q); $('#pbTo').value = today(); });
+    $('#pbCode').value = code0 || localStorage.getItem('pbCode') || '2454'; $('#pbFrom').value = localStorage.getItem('pbFrom') || monthsAgo(6); $('#pbTo').value = localStorage.getItem('pbTo') || today();
+    // 改期間：快速鍵或日期一改，已經在播的就直接用新期間重新開始
+    const rerun = () => { localStorage.setItem('pbFrom', $('#pbFrom').value); localStorage.setItem('pbTo', $('#pbTo').value); if (D || PF) (MODE === 'pf' ? startPF() : start()); };
+    document.querySelectorAll('[data-q]').forEach(b => b.onclick = () => { $('#pbFrom').value = monthsAgo(+b.dataset.q); $('#pbTo').value = today(); rerun(); });
+    let rt; const later = () => { clearTimeout(rt); rt = setTimeout(() => { const a = $('#pbFrom').value, b = $('#pbTo').value; if (a >= '2015-01-01' && b > a && b <= '2099-12-31') rerun(); }, 1200); };
+    $('#pbFrom').addEventListener('change', later); $('#pbTo').addEventListener('change', later);
     // 股票：代號或中文名稱都可以搜尋
     let STK = [], SL = [], SI = -1;
     (async () => { for (let f = 0; ; f += 1000) { const { data } = await sb.from('stocks').select('code,name,market').order('code').range(f, f + 999); STK.push(...(data || [])); if (!data || data.length < 1000) break; } })().catch(() => {});
@@ -166,7 +170,7 @@
     const ix0 = D.idx.slice(0, S0 + 1).filter(Number.isFinite).at(-1);
     const hp = rows[S0].rc, hsh = Math.floor(CAP / (hp * 1.001425)), hcash = CAP - hp * hsh - fee(hp * hsh); const HB = { cash: hcash, pos: { i: S0, sh: hsh, px: hp } }, HL = [];
     const C = rows.map(r => r.c), ma = n => C.map((_, i) => i < n - 1 ? NaN : C.slice(i - n + 1, i + 1).reduce((a, b) => a + b, 0) / n);
-    const M60 = ma(60), M10 = ma(10), IXV = D.idx, IX60 = IXV.map((_, i) => { if (i < 59) return NaN; let t = 0; for (let j = i - 59; j <= i; j++) { if (!Number.isFinite(IXV[j])) return NaN; t += IXV[j]; } return t / 60; });
+    const M60 = ma(60), M10 = ma(10), M20 = ma(20), IXV = D.idx, IX60 = IXV.map((_, i) => { if (i < 59) return NaN; let t = 0; for (let j = i - 59; j <= i; j++) { if (!Number.isFinite(IXV[j])) return NaN; t += IXV[j]; } return t / 60; });
     const ev = (i, o) => { (EV[i] = EV[i] || []).push(o); };
     const sell = (i, px, why, html) => { const amt = px * pos.sh, net = amt - fee(amt) - tax(amt); cash += net; const pnl = net + (pos.div || 0) - pos.cost, r = pnl / pos.cost;
       TR.push({ i, side: 'sell' }); LOG.push({ i, t: '賣出', px, sh: pos.sh, pnl, r, note: why }); CL.push({ r, pnl, days: i - pos.i });
@@ -180,7 +184,9 @@
         else { const px = r.ro, sh = Math.floor(cash / (px * 1.001425)); if (sh > 0) { const cost = px * sh + fee(px * sh); cash -= cost; pos = { i, px, sh, cost, hi: px, exitOpen: null };
           const stop = px * 0.9;
           TR.push({ i, side: 'buy' }); LOG.push({ i, t: '買進', px, sh, note: `${ST.short}：開盤買，收盤跌破 60 日線就賣` });
-          ev(i, { side: 'buy', title: `買進 ${D.name}（${ST.name}）`, html: SK === 'mom'
+          ev(i, { side: 'buy', title: `買進 ${D.name}（${ST.name}）`, html: SK === 'brk'
+            ? `<p><b>突破新高</b>：昨天（${esc(rows[pend].d)}）收盤，大盤在季線上，這檔收盤創 20 日新高、而且站在季線上，所以<b>今天開盤買</b>，買在 ${fmt(px)}。</p><p>賣點也是看圖就知道：<b>20 日線跌破 60 日線</b>（月線死亡交叉季線）就隔天開盤賣，跟買價無關。</p><p class="muted small">回測（上市＋上櫃、10 檔）年報酬 25.4%，勝率 41%。</p>`
+            : SK === 'mom'
             ? `<p><b>強勢順勢</b>：昨天（${esc(rows[pend].d)}）收盤，大盤在季線上、這檔近半年漲幅排全市場前 5%、三條線是多頭，所以<b>今天開盤買</b>，買在 ${fmt(px)}。</p><p>賣點只看客觀條件、跟買價無關：<b>收盤跌破 60 日線</b>，或<b>大盤跌破季線 3%</b>，隔天開盤賣。沒碰到就一直抱，讓獲利跑。</p><p class="muted small">回測（上市＋上櫃）年報酬 26.8%，勝率 37%：靠少數大賺撐起來，也會有跌很深才賣的時候。</p>`
             : `<p><b>多頭拉回</b>：昨天（${esc(rows[pend].d)}）收盤，長線趨勢向上、三條線多頭，股價拉回到 10 日線下但還守住 60 日線，所以<b>今天開盤買</b>，買在 ${fmt(px)}。</p><p>賣點只看客觀條件、跟買價無關：<b>收盤跌破 60 日線</b>，隔天開盤賣。沒跌破就一直抱。</p><p class="muted small">回測（上市＋上櫃）年報酬 22.7%，勝率 36%：靠少數抱到大波段。</p>` }); } }
       }
@@ -190,7 +196,8 @@
         if (i > pos.i && pos.exitOpen) { sell(i, r.ro, pos.exitOpen[0], pos.exitOpen[1]); done = true; }
         if (!done) { pos.hi = Math.max(pos.hi, r.rc);
           {
-            if (C[i] < M60[i]) pos.exitOpen = ['跌破 60 日線，開盤賣', `昨天（${esc(r.d)}）收盤跌破 60 日線（季線），${SK === 'mom' ? '強勢結束' : '多頭結構被破壞'}，照規則<b>今天開盤賣</b>。這是看股價本身的客觀賣點，跟買價無關。`];
+            if (SK === 'brk') { if (M20[i] < M60[i]) pos.exitOpen = ['月線跌破季線，開盤賣', `昨天（${esc(r.d)}）收盤後 20 日線跌破 60 日線（月線死亡交叉季線），上漲趨勢結束，照規則<b>今天開盤賣</b>。`]; }
+            else if (C[i] < M60[i]) pos.exitOpen = ['跌破 60 日線，開盤賣', `昨天（${esc(r.d)}）收盤跌破 60 日線（季線），${SK === 'mom' ? '強勢結束' : '多頭結構被破壞'}，照規則<b>今天開盤賣</b>。這是看股價本身的客觀賣點，跟買價無關。`];
             else if (SK === 'mom' && Number.isFinite(IX60[i]) && IXV[i] < IX60[i] * 0.97) pos.exitOpen = ['大盤跌破季線 3%，開盤賣', `昨天（${esc(r.d)}）大盤收 ${fmt(IXV[i], 0)}，跌破季線 ${fmt(IX60[i], 0)} 超過 3%，照規則<b>今天開盤全部賣</b>，等大盤回來再說。`];
             if (pos.exitOpen) LOG.push({ i, t: '訊號', note: pos.exitOpen[0].replace('，開盤賣', '') + '，明天開盤賣' });
           } } }
@@ -209,7 +216,7 @@
     else { const c = Math.round(g * pos.sh); addCash(c); pos.div = (pos.div || 0) + c; LOG.push({ i, t: '配息', note: `除息 ${fmt(g)} 元／股，領到 ${fmt(c, 0)} 元現金股利` }); }
   }
   // ---------- 全市場組合回放 ----------
-  const WHY = { ma60: '收盤跌破 60 日線，隔天開盤賣', mk: '大盤跌破季線 3%，隔天開盤全部賣', sl: '從買價跌 10%，停損', slgap: '開盤就跌破停損價，開盤停損', trail: '從買進後最高收盤回落 20%，移動停利', trailgap: '開盤就比最高收盤低 20% 以上，開盤賣', hold40: '波段抱滿 40 個交易日，收盤賣', reset: '減資／分割（參考價重設），用前一天收盤結算', open: '還沒賣' };
+  const WHY = { m2060: '月線跌破季線，隔天開盤賣', ma60: '收盤跌破 60 日線，隔天開盤賣', mk: '大盤跌破季線 3%，隔天開盤全部賣', sl: '從買價跌 10%，停損', slgap: '開盤就跌破停損價，開盤停損', trail: '從買進後最高收盤回落 20%，移動停利', trailgap: '開盤就比最高收盤低 20% 以上，開盤賣', hold40: '波段抱滿 40 個交易日，收盤賣', reset: '減資／分割（參考價重設），用前一天收盤結算', open: '還沒賣' };
   const pfee = a => Math.max(1, Math.round(a * 0.001425));
   const lot = sh => sh >= 1000 ? `${fmt(Math.floor(sh / 1000), 0)} 張${sh % 1000 ? ` ＋ ${sh % 1000} 股零股` : ''}` : `${fmt(sh, 0)} 股（零股）`;
   const CACHE = {};
@@ -249,7 +256,7 @@
         // 分割／配股、配息
         for (const p of pos) { const g = (px[p.code] || {}).ev && px[p.code].ev[i]; if (g && i > p.e) { const pc = px[p.code].c[i - 1]; if (pc > 0 && g < pc) { if (g / pc > 0.15) { p.fs *= pc / (pc - g); } else p.dm *= pc / (pc - g); } } }
         const buy = (sd, when) => { const L = cand[sd] || []; const F = L.filter(c => pass(c, f)), free = F.filter(c => !pos.some(p => p.code === c[0]));
-          if (L.length) candInfo[sd - a] = [L.length, F.length, free.slice(0, 8).map(c => [c[0], SK === 'safe' ? c[10] : c[1]]), FTEXT(f).length];
+          if (L.length) candInfo[sd - a] = [L.length, F.length, free.slice(0, 8).map(c => [c[0], SK === 'safe' ? c[10] : SK === 'brk' ? 'v' + c[4] : c[1]]), FTEXT(f).length];
           const equity = cash + park + pos.reduce((t, p) => t + val(p, i - (when === 'open' ? 1 : 0)), 0), per = equity / slots;
           for (const c of free) { if (pos.length >= slots) break; if (c[11] !== i) continue;
             if (SK === 'safe' && cash < per) { const tk = Math.min(per - cash, park); park -= tk; cash += tk; }
@@ -281,6 +288,7 @@
   function pfHold(k) { return PF.trs.filter(t => t.bi <= k && (t.si === -1 || t.si > k)); }
   function pfPnl(t) { const b = t.inv + pfee(t.inv); return [t.net - b, (t.net - b) / b]; }
   function buyWhy(t) { const i = t.info; if (PF.SK === 'safe') return i[0] === 'P' ? '恐慌反轉日（30 檔以上同時超跌後收長紅），成交值前 10 大' : `強勢股急殺：近 20 天漲跌 ${i[1]}% 仍在前 20%，卻跌到 26 日線下 10% 以上`;
+    if (PF.SK === 'brk') return `創 20 日新高、站在季線上（近 20 日成交值約 ${i[3][4]} 億／天）`;
     return `近半年漲幅 ${i[0] >= 0 ? '+' : ''}${i[0]}%（全市場前 ${Math.max(0.1, i[1])}%）`; }
   function pfEvents(k) {
     const B = PF.trs.filter(t => t.bi === k), Sx = PF.trs.filter(t => t.si === k); if (!B.length && !Sx.length) return null;
@@ -288,9 +296,9 @@
     if (Sx.length) html += `<h4>賣出 ${Sx.length} 檔</h4><ul>${Sx.map(t => { const [p, r] = pfPnl(t); return `<li><b>${esc(t.name)} ${esc(t.code)}</b>：${esc(WHY[t.why] || t.why)}。${lot(t.sh)}，${fmt(t.bp)} → ${fmt(t.sp)}，抱 ${k - t.bi} 天，<span class="${cls(p)}">${p >= 0 ? '賺' : '賠'} ${fmt(Math.abs(p), 0)} 元（${pct(r)}）</span></li>`; }).join('')}</ul>`;
     if (B.length) { const sd = PF.SK === 'safe' ? k : B[0].info[2]; const c = J.cand[sd];
       html += `<h4>買進 ${B.length} 檔</h4>`;
-      if (c) html += `<p class="small">${esc(PF.dates[sd])} 收盤，全市場符合策略 <b>${c[0]}</b> 檔${c[3] ? `，再符合你的篩選條件（${esc(J.filt.join('、'))}）剩 <b>${c[1]}</b> 檔` : ''}；排最前面的：${c[2].map(([code, v]) => `${esc(J.names[code] || code)}${PF.SK === 'safe' ? (v === 'P' ? '（恐慌）' : '') : `（${v >= 0 ? '+' : ''}${v}%）`}`).join('、')}。</p>`;
+      if (c) html += `<p class="small">${esc(PF.dates[sd])} 收盤，全市場符合策略 <b>${c[0]}</b> 檔${c[3] ? `，再符合你的篩選條件（${esc(J.filt.join('、'))}）剩 <b>${c[1]}</b> 檔` : ''}；排最前面的：${c[2].map(([code, v]) => `${esc(J.names[code] || code)}${PF.SK === 'safe' ? (v === 'P' ? '（恐慌）' : '') : typeof v === 'string' ? `（${v.slice(1)} 億）` : `（${v >= 0 ? '+' : ''}${v}%）`}`).join('、')}。</p>`;
       html += `<p class="small">買之前總資產約 ${fmt(eq, 0)} 元，每檔分配 1/${J.slots} ≈ <b>${fmt(eq / J.slots, 0)} 元</b>，有幾個空名額就從最前面依序買${PF.SK === 'safe' ? '（13:00 尾盤買，用收盤價）' : '（開盤買）'}。</p>`;
-      html += `<ul>${B.map(t => `<li><b>${esc(t.name)} ${esc(t.code)}</b>：${esc(buyWhy(t))}。買 ${lot(t.sh)} × ${fmt(t.bp)} = ${fmt(t.sh * t.bp, 0)} 元${PF.SK !== 'safe' ? '，收盤跌破 60 日線就賣' : '，抱 40 個交易日'}</li>`).join('')}</ul>`;
+      html += `<ul>${B.map(t => `<li><b>${esc(t.name)} ${esc(t.code)}</b>：${esc(buyWhy(t))}。買 ${lot(t.sh)} × ${fmt(t.bp)} = ${fmt(t.sh * t.bp, 0)} 元${PF.SK === 'safe' ? '，抱 40 個交易日' : PF.SK === 'brk' ? '，月線跌破季線就賣' : '，收盤跌破 60 日線就賣'}</li>`).join('')}</ul>`;
       if (!PF.sel || !pfHold(k).some(t => t.code === PF.sel)) { PF.sel = B[0].code; renderPF(); } }
     return [{ title: `${PF.dates[k]}：${[Sx.length ? `賣 ${Sx.length} 檔` : '', B.length ? `買 ${B.length} 檔` : ''].filter(Boolean).join('、')}`, html: html + '</div>' }];
   }
@@ -317,7 +325,7 @@
       <div><span class="muted small">已賣出</span><b>${done.length} 筆</b><span class="small">${done.length ? `${win} 筆賺，勝率 ${Math.round(win / done.length * 100)}%` : '—'}</span></div>`;
     $('#pbHoldN').textContent = `${H.length} 檔`;
     $('#pbHold').innerHTML = H.length ? `<div class="scroll"><table class="tbl mct"><tr><th>股票</th><th>股數</th><th>買價</th><th>現價</th><th>損益</th><th>天數</th><th>${PF.SK === 'safe' ? '賣出日' : '賣出條件'}</th></tr>${H.sort((a, b) => a.bi - b.bi).map(t => { const px = t.cl[k - t.bi] ?? t.bp, r = (t.v[k - t.bi] ?? t.inv) / t.inv - 1;
-      return `<tr data-c="${esc(t.code)}" class="${t.code === PF.sel ? 'pbsel' : ''}"><td>${esc(t.name)} ${esc(t.code)}</td><td>${fmt(t.sh, 0)}</td><td>${fmt(t.bp)}</td><td>${fmt(px)}</td><td class="${cls(r)}">${pct(r)}<br><span class="small">${fmt((t.v[k - t.bi] ?? t.inv) - t.inv, 0)}</span></td><td>${k - t.bi}</td><td class="small">${PF.SK === 'safe' ? `第 40 天（還有 ${40 - (k - t.bi)} 天）` : PF.SK === 'mom' ? '跌破 60 日線、大盤跌破季線 3%' : '跌破 60 日線'}</td></tr>`; }).join('')}</table></div>` : `<p class="muted">空手。${PF.SK === 'mom' && J.ix[k] < J.ix60[k] ? '大盤在季線下，這個策略不買。' : '今天沒有新的買點或名額。'}</p>`;
+      return `<tr data-c="${esc(t.code)}" class="${t.code === PF.sel ? 'pbsel' : ''}"><td>${esc(t.name)} ${esc(t.code)}</td><td>${fmt(t.sh, 0)}</td><td>${fmt(t.bp)}</td><td>${fmt(px)}</td><td class="${cls(r)}">${pct(r)}<br><span class="small">${fmt((t.v[k - t.bi] ?? t.inv) - t.inv, 0)}</span></td><td>${k - t.bi}</td><td class="small">${PF.SK === 'safe' ? `第 40 天（還有 ${40 - (k - t.bi)} 天）` : PF.SK === 'mom' ? '跌破 60 日線、大盤跌破季線 3%' : PF.SK === 'brk' ? '月線跌破季線' : '跌破 60 日線'}</td></tr>`; }).join('')}</table></div>` : `<p class="muted">空手。${PF.SK === 'mom' && J.ix[k] < J.ix60[k] ? '大盤在季線下，這個策略不買。' : '今天沒有新的買點或名額。'}</p>`;
     document.querySelectorAll('#pbHold tr[data-c]').forEach(tr => tr.onclick = () => { PF.sel = tr.dataset.c; renderPF(); });
     if (PF.sel) pfChart(PF.sel, k); else { $('#pbInfo').textContent = '還沒有持股。'; }
     // 資產曲線
@@ -381,7 +389,7 @@
     $('#pbSum').innerHTML = `<div><span class="muted small">照股脈規則</span><b class="${cls(E.eq - CAP)}">${fmt(E.eq, 0)}</b><span class="small ${cls(E.eq - CAP)}">${pct(E.eq / CAP - 1, 2)}</span></div>
       <div><span class="muted small">一直抱著</span><b class="${cls(E.hold - CAP)}">${fmt(E.hold, 0)}</b><span class="small ${cls(E.hold - CAP)}">${pct(E.hold / CAP - 1, 2)}</span></div>
       <div><span class="muted small">大盤</span><b class="${cls((E.ix || CAP) - CAP)}">${E.ix ? pct(E.ix / CAP - 1, 2) : '—'}</b><span class="muted small">同期</span></div>
-      <div><span class="muted small">目前</span><b>${p ? (p.kind === 'swing' ? '持有（波段）' : p.kind === 'short' ? '持有（短線）' : '持有') : '空手'}</b><span class="small">${p ? `成本 ${fmt(p.px)}，${pct(r.rc / p.px - 1)}${p.kind === 'swing' ? `，第 ${k - p.i}／40 天` : p.kind === 'short' ? `，停利 ${fmt(p.tp)}，第 ${k - p.i}／20 天` : `，跌破 60 日線就賣，第 ${k - p.i} 天`}` : `已完成 ${done.length} 筆，${wins} 筆賺`}</span></div>`;
+      <div><span class="muted small">目前</span><b>${p ? (p.kind === 'swing' ? '持有（波段）' : p.kind === 'short' ? '持有（短線）' : '持有') : '空手'}</b><span class="small">${p ? `成本 ${fmt(p.px)}，${pct(r.rc / p.px - 1)}${p.kind === 'swing' ? `，第 ${k - p.i}／40 天` : p.kind === 'short' ? `，停利 ${fmt(p.tp)}，第 ${k - p.i}／20 天` : `，${p.kind === 'brk' ? '月線跌破季線' : '跌破 60 日線'}就賣，第 ${k - p.i} 天`}` : `已完成 ${done.length} 筆，${wins} 筆賺`}</span></div>`;
     drawEq(k);
     const L2 = D.LOG.filter(l => l.i <= k).slice().reverse();
     $('#pbLog').innerHTML = L2.length ? `<div class="scroll"><table class="tbl mct"><tr><th>日期</th><th>動作</th><th>價格</th><th>股數</th><th>損益</th><th>原因</th></tr>${L2.map(l => `<tr class="${l.t === '買進' ? 'rowbuy' : l.t === '賣出' ? 'rowsell' : 'muted'}"><td>${esc(rows[l.i].d)}</td><td>${esc(l.t)}</td><td>${l.px ? fmt(l.px) : ''}</td><td>${l.sh ? fmt(l.sh, 0) : ''}</td><td class="${cls(l.pnl)}">${l.pnl != null ? `${fmt(l.pnl, 0)}（${pct(l.r)}）` : ''}</td><td class="small">${esc(l.note)}</td></tr>`).join('')}</table></div>` : '<p class="muted">還沒有操作。</p>';

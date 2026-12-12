@@ -33,7 +33,7 @@
     <div class="pbmode fl"><label class="tchip on" style="--c:#facc15"><input type="radio" name="pbm" value="one" checked>單一股票</label><label class="tchip" style="--c:#facc15"><input type="radio" name="pbm" value="pf">全市場（自動選股、分配資金）</label></div>
     <p class="muted small" id="pbModeNote">看一檔股票照策略怎麼買賣。</p>
     <div class="pbform">
-      <label id="pbCodeL">股票<input id="pbCode" placeholder="代號，例如 2454" autocomplete="off" spellcheck="false"></label>
+      <label id="pbCodeL" style="position:relative">股票<input id="pbCode" placeholder="代號或名稱，例如 2454、聯發科" autocomplete="off" spellcheck="false"><ul id="pbSugg" class="hidden"></ul></label>
       <label>開始<input id="pbFrom" type="date"></label>
       <label>結束<input id="pbTo" type="date"></label>
       <label>策略<select id="pbStrat" class="sel"><option value="safe">撿便宜（保守）</option><option value="mom">強勢順勢（積極）</option><option value="pull">多頭拉回（中間）</option></select></label>

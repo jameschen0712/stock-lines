@@ -37,6 +37,20 @@
     $('#pbStrat').value = STRATS[st0] ? st0 : (localStorage.getItem('pbStrat') || 'safe');
     $('#pbCode').value = code0 || localStorage.getItem('pbCode') || '2454'; $('#pbFrom').value = monthsAgo(6); $('#pbTo').value = today();
     document.querySelectorAll('[data-q]').forEach(b => b.onclick = () => { $('#pbFrom').value = monthsAgo(+b.dataset.q); $('#pbTo').value = today(); });
+    // 股票：代號或中文名稱都可以搜尋
+    let STK = [], SL = [], SI = -1;
+    (async () => { for (let f = 0; ; f += 1000) { const { data } = await sb.from('stocks').select('code,name,market').order('code').range(f, f + 999); STK.push(...(data || [])); if (!data || data.length < 1000) break; } })().catch(() => {});
+    const sug = () => { const q = $('#pbCode').value.trim(), ul = $('#pbSugg'); if (!q || /^\d{4,6}$/.test(q) && STK.some(s => s.code === q)) { ul.classList.add('hidden'); return; }
+      const ql = q.toLowerCase(); SL = STK.filter(s => s.code.toLowerCase().startsWith(ql) || (s.name || '').includes(q)).slice(0, 10); SI = SL.length ? 0 : -1;
+      ul.innerHTML = SL.map((s, i) => `<li data-i="${i}" class="${i === SI ? 'on' : ''}"><span class="code">${esc(s.code)}</span><span>${esc(s.name)}</span><span class="mk">${s.market === 'TWSE' ? '上市' : s.market === 'IDX' ? '指數' : '上櫃'}</span></li>`).join('') || '<li class="muted">找不到這檔股票</li>'; ul.classList.remove('hidden'); };
+    const pick = s => { if (!s) return; $('#pbCode').value = s.code; $('#pbSugg').classList.add('hidden'); };
+    $('#pbCode').addEventListener('input', sug);
+    $('#pbCode').addEventListener('keydown', e => { const ul = $('#pbSugg'); if (ul.classList.contains('hidden')) { if (e.key === 'Enter') { e.preventDefault(); start(); } return; }
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (!SL.length) return; SI = (SI + (e.key === 'ArrowDown' ? 1 : -1) + SL.length) % SL.length; [...ul.children].forEach((li, i) => li.classList.toggle('on', i === SI)); }
+      if (e.key === 'Enter') { e.preventDefault(); pick(SL[SI]); } if (e.key === 'Escape') ul.classList.add('hidden'); });
+    $('#pbSugg').addEventListener('mousedown', e => { const li = e.target.closest('li[data-i]'); if (li) { e.preventDefault(); pick(SL[+li.dataset.i]); } });
+    $('#pbCode').addEventListener('blur', () => setTimeout(() => $('#pbSugg').classList.add('hidden'), 150));
+    window.__pbResolve = () => { const q = $('#pbCode').value.trim(); if (/^[0-9A-Za-z]{4,6}$/.test(q)) return q.toUpperCase(); const m = STK.find(s => s.name === q) || STK.find(s => (s.name || '').includes(q)); return m ? m.code : q; };
     $('#pbGo').onclick = () => MODE === 'pf' ? startPF() : start();
     const setMode = m => { MODE = m; document.querySelectorAll('[name=pbm]').forEach(r => { r.checked = r.value === m; r.parentElement.classList.toggle('on', r.value === m); });
       $('#pbCodeL').classList.toggle('hidden', m === 'pf');
@@ -76,8 +90,9 @@
     return on;
   }
   async function start() {
+    if (window.__pbResolve) $('#pbCode').value = window.__pbResolve();
     const code = $('#pbCode').value.trim().toUpperCase(), from = $('#pbFrom').value, to = $('#pbTo').value, SK = $('#pbStrat').value;
-    if (!/^[0-9A-Z]{4,6}$/.test(code)) { alert('請輸入股票代號，例如 2454'); return; }
+    if (!/^[0-9A-Z]{4,6}$/.test(code)) { alert('找不到這檔股票，請輸入代號或名稱，例如 2454、聯發科'); return; }
     if (!from || !to || from >= to) { alert('請選開始和結束日期（開始要早於結束）'); return; }
     stop(); $('#pbGo').disabled = true; $('#pbGo').textContent = '讀取中…';
     try {

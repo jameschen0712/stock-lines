@@ -54,3 +54,5 @@ a.brand{text-decoration:none;cursor:pointer}
 /* 手機長按或拖曳圖表時，不要選取文字、不要跳出「拷貝／搜尋」選單 */
 #chartWrap,#cv,#info,#title,.mini,.mini canvas,.legend{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
 #cv,.mini canvas{touch-action:pan-y}
+
+#pbSugg{position:absolute;z-index:6;left:0;min-width:240px;top:100%;margin:4px 0 0;padding:4px;list-style:none;background:var(--panel);border:1px solid var(--line);border-radius:10px;max-height:320px;overflow:auto;color:var(--text)}#pbSugg li{padding:8px 10px;border-radius:8px;cursor:pointer;display:flex;gap:10px;font-size:14px}#pbSugg li.on,#pbSugg li:hover{background:#1e2b3b}#pbSugg .code{color:var(--accent);min-width:56px}#pbSugg .mk{margin-left:auto;color:var(--muted);font-size:12px}

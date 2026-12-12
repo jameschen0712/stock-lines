@@ -171,6 +171,14 @@ function buildPlan(stocks, rowsByCode, index) {
     state[u.code] = [u.name, R[k].raw.c, r(sum(n - 25, k)), r(sum(n - 19, k)), r(sum(n - 59, k)), r(sum(n - 71, k)), r(X[n - 72]), r(hh),
       Math.round(V.slice(n - 20).reduce((a, b) => a + b, 0) / 20), Math.round(G[k]), Math.round(Qd[k]), r(P3[k]), bull ? 1 : 0, all3 ? 1 : 0, touched, r(C[n - 20]), Math.round(u.val20), R[k].raw.h];
   }
-  return { d, generated: new Date().toISOString(), market, rules: RULES, r20cut: +r20cut.toFixed(4), panicN: PANIC_N, buys, watch, strong, swing, signals, sells, state };
+  // 六個均線交叉（月20／季60／半年120／年240 兩兩相比）：今天發生交叉的股票，加上多空格局分數（6 組裡短均線在上的組數）
+  const XL = [20, 60, 120, 240], XP = [[0, 1], [0, 2], [0, 3], [1, 2], [1, 3], [2, 3]];
+  const crosses = [];
+  for (const u of U) { if (u.n < 242) continue; const ma = (len, k) => { let t = 0; for (let j = k - len + 1; j <= k; j++) t += u.C[j]; return t / len; };
+    const A = XL.map(L => ma(L, u.n - 1)), B = XL.map(L => ma(L, u.n - 2)); const g = [], dn = []; let score = 0;
+    XP.forEach(([a, b], k) => { if (A[a] > A[b]) score++; if (A[a] > A[b] && B[a] <= B[b]) g.push(k); if (A[a] < A[b] && B[a] >= B[b]) dn.push(k); });
+    if (g.length || dn.length) { const last = u.R[u.n - 1].raw, prev = u.R[u.n - 2].raw; crosses.push({ code: u.code, name: u.name, close: last.c, chg: +(last.c / prev.c - 1).toFixed(4), val20: Math.round(u.val20), g, d: dn, score }); } }
+  crosses.sort((a, b) => b.val20 - a.val20);
+  return { d, generated: new Date().toISOString(), market, rules: RULES, r20cut: +r20cut.toFixed(4), panicN: PANIC_N, buys, watch, strong, swing, signals, sells, state, crosses };
 }
 module.exports = { buildPlan, RULES, adjust };

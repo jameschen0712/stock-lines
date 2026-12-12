@@ -17,7 +17,15 @@
     this._bind(); new ResizeObserver(() => this.draw()).observe(canvas);
   }
 
+  // 六個均線交叉（月20／季60／半年120／年240 兩兩相比）：每天的多空格局分數和當天發生的交叉
+  const XL = [20, 60, 120, 240], XN = ['月', '季', '半年', '年'], XP = [[0, 1], [0, 2], [0, 3], [1, 2], [1, 3], [2, 3]];
+  Chart.crossNames = XP.map(([a, b]) => [XN[a], XN[b]]);
+  Chart.crosses = function (rows) { const n = rows.length, C = rows.map(r => r.c); const MA = XL.map(L => { const o = new Array(n).fill(NaN); let t = 0; for (let i = 0; i < n; i++) { t += C[i]; if (i >= L) t -= C[i - L]; if (i >= L - 1) o[i] = t / L; } return o; });
+    const st = [], ev = []; for (let i = 0; i < n; i++) { const ok = MA.every(m => Number.isFinite(m[i])); st.push(ok ? XP.map(([a, b]) => MA[a][i] > MA[b][i]) : null); const e = [];
+      if (ok && i > 0 && MA.every(m => Number.isFinite(m[i - 1]))) XP.forEach(([a, b], k) => { const up = MA[a][i] > MA[b][i], was = MA[a][i - 1] > MA[b][i - 1]; if (up !== was) e.push([k, up]); }); ev.push(e); }
+    return { st, ev }; };
   Chart.prototype.set = function (data) { // data: {rows, L, idx}
+    if (!data.X && data.rows && !data.noCross) data.X = Chart.crosses(data.rows);
     this.data = data; this.end = data.rows.length; this.n = Math.min(this.cv.clientWidth < 640 ? 60 : 120, data.rows.length); this.pick = data.rows.length - 1; this.draw(); this._emit();
   };
 
@@ -93,6 +101,16 @@
         if (!this.data.blind) g.fillText(px(rows[i].l), x, y + w * 1.4 + 15); }
       else { const y = Y(rows[i].h) - 5; g.beginPath(); g.moveTo(x, y); g.lineTo(x - w, y - w * 1.4); g.lineTo(x + w, y - w * 1.4); g.closePath(); g.fill(); g.fillRect(x - 1, y - w * 1.4 - 4, 2, 4);
         if (!this.data.blind) g.fillText(px(rows[i].h), x, y - w * 1.4 - 7); }
+      g.textAlign = 'left';
+    }
+    // 均線交叉：價格圖底部標「月↑季」（紅＝黃金交叉）「月↓季」（綠＝死亡交叉）；左上角六顆星＝多空格局（紅＝短均線在上）
+    const XD = this.data.X; if (XD && MK.cross !== false && !TF_INTRADAY(this.data)) {
+      g.font = '10px system-ui, -apple-system, sans-serif'; g.textAlign = 'center';
+      for (let i = a; i < b; i++) { const e = XD.ev[i]; if (!e || !e.length || (this.data.ghostFrom != null && i >= this.data.ghostFrom)) continue; const x = X(i);
+        e.forEach(([k, up], j) => { g.fillStyle = up ? '#f87171' : '#4ade80'; const [p, q] = Chart.crossNames[k]; g.fillText(`${p}${up ? '↑' : '↓'}${q}`, x, m1 - 4 - j * 11); }); }
+      const si = this.pick != null && this.pick >= a && this.pick < b ? this.pick : b - 1; const S = XD.st[si];
+      if (S) { const sc = S.filter(Boolean).length; let x0 = lay.x0 + 6; const y0 = m0 + 12; g.textAlign = 'left'; g.font = 'bold 13px system-ui, sans-serif';
+        S.forEach(up => { g.fillStyle = up ? '#ef4444' : '#22c55e'; g.fillText('★', x0, y0); x0 += 14; }); g.font = '11px system-ui, sans-serif'; g.fillStyle = '#cbd5e1'; g.fillText(`多空格局 ${sc}/6`, x0 + 4, y0 - 1); }
       g.textAlign = 'left';
     }
     // 短線回測買點（A／B／P，隔天開盤買、漲 3～5% 停利）：空心小三角形
@@ -207,9 +225,10 @@
   };
 
   // 圖上要標什麼：轉折（股神式箭頭＋價格）、買賣點（我們回測的波段／短線買點、賣點）；記在這台裝置
-  Chart.marks = () => { try { return { turn: true, own: false, ...JSON.parse(localStorage.getItem('chartMarks') || '{}') }; } catch (e) { return { turn: true, own: false }; } };
+  const TF_INTRADAY = d => d.rows && d.rows.length && String(d.rows[0].d).length > 10;
+  Chart.marks = () => { try { return { turn: true, own: false, cross: true, ...JSON.parse(localStorage.getItem('chartMarks') || '{}') }; } catch (e) { return { turn: true, own: false, cross: true }; } };
   Chart.markBar = function (onChange) { const box = document.createElement('span'); box.className = 'markbar';
-    const draw = () => { const M = Chart.marks(); box.innerHTML = `<button class="ghost small ${M.turn ? 'on' : ''}" data-mk="turn">轉折</button><button class="ghost small ${M.own ? 'on' : ''}" data-mk="own">買賣點</button>`; };
+    const draw = () => { const M = Chart.marks(); box.innerHTML = `<button class="ghost small ${M.turn ? 'on' : ''}" data-mk="turn">轉折</button><button class="ghost small ${M.cross ? 'on' : ''}" data-mk="cross">均線交叉</button><button class="ghost small ${M.own ? 'on' : ''}" data-mk="own">買賣點</button>`; };
     draw(); box.onclick = e => { const t = e.target.closest('[data-mk]'); if (!t) return; const M = Chart.marks(); M[t.dataset.mk] = !M[t.dataset.mk]; try { localStorage.setItem('chartMarks', JSON.stringify(M)); } catch (e2) {} draw(); onChange && onChange(); };
     return box; };
   G.Chart = Chart; G.ChartColors = C;

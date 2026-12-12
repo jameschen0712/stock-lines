@@ -84,8 +84,24 @@
     document.querySelectorAll('[data-st]').forEach(c => c.onchange = () => { SF = [...document.querySelectorAll('[data-st]:checked')].map(x => x.dataset.st); LS.set('sellFilter', SF); renderSells(); });
   }
 
+  // 今天的均線交叉（收盤後算）：可篩黃金／死亡、哪一組
+  let XF = LS.get('crossFilter', { kind: 'g', pair: -1 });
+  const XNM = [['月', '季'], ['月', '半年'], ['月', '年'], ['季', '半年'], ['季', '年'], ['半年', '年']];
+  function renderCrosses() {
+    const P0 = PLANS[0]; const box = $('#xlist'); if (!box) return; const L = (P0 && P0.crosses) || [];
+    $('#xsub').innerHTML = P0 ? `${esc(P0.d)} 收盤後算出來的（上市股票、每天成交值 5,000 萬以上）。` : '';
+    const has = x => (XF.kind === 'g' ? x.g : x.d).some(k => XF.pair < 0 || k === XF.pair);
+    const F = L.filter(has); $('#xcnt').textContent = F.length ? F.length + ' 檔' : '';
+    $('#xfilter').innerHTML = `<label class="tchip ${XF.kind === 'g' ? 'on' : ''}" style="--c:#dc2626"><input type="radio" name="xk" data-xk="g" ${XF.kind === 'g' ? 'checked' : ''}>黃金交叉<b>${L.filter(x => x.g.length).length}</b></label><label class="tchip ${XF.kind === 'd' ? 'on' : ''}" style="--c:#16a34a"><input type="radio" name="xk" data-xk="d" ${XF.kind === 'd' ? 'checked' : ''}>死亡交叉<b>${L.filter(x => x.d.length).length}</b></label>
+      <select id="xpair" class="sel"><option value="-1">全部 6 種</option>${XNM.map(([a, b], k) => `<option value="${k}" ${XF.pair === k ? 'selected' : ''}>${a}${XF.kind === 'g' ? '突破' : '跌破'}${b}</option>`).join('')}</select>`;
+    box.innerHTML = F.length ? `<div class="scroll"><table class="tbl mct"><tr><th>股票</th><th>交叉</th><th>多空格局</th><th>收盤</th><th>漲跌</th><th>20日均成交值</th></tr>${F.map(x => `<tr><td><a href="chart.html#${esc(x.code)}">${esc(x.name)} ${esc(x.code)}</a></td><td>${x.g.map(k => `<span class="tag" style="background:#dc2626;color:#fff">${XNM[k][0]}突破${XNM[k][1]}</span>`).join(' ')} ${x.d.map(k => `<span class="tag" style="background:#16a34a;color:#fff">${XNM[k][0]}跌破${XNM[k][1]}</span>`).join(' ')}</td><td>${'<span style="color:#ef4444">★</span>'.repeat(x.score)}${'<span style="color:#22c55e">★</span>'.repeat(6 - x.score)} ${x.score}/6</td><td>${fmt(x.close)}</td><td class="${cls(x.chg)}">${pct(x.chg)}</td><td>${(x.val20 / 1e8).toFixed(1)} 億</td></tr>`).join('')}</table></div>`
+      : `<p class="muted">${P0 && !P0.crosses ? '均線交叉從下一次收盤更新後開始有資料。' : '今天沒有符合的股票。'}</p>`;
+    document.querySelectorAll('[data-xk]').forEach(c => c.onchange = () => { XF = { kind: c.dataset.xk, pair: -1 }; LS.set('crossFilter', XF); renderCrosses(); });
+    const sp = $('#xpair'); if (sp) sp.onchange = () => { XF.pair = +sp.value; LS.set('crossFilter', XF); renderCrosses(); };
+  }
+
   function render() {
-    renderSells();
+    renderSells(); renderCrosses();
     const { list, todayPlan, liveInfo, P0, open, t } = items(); PLAN = PLANS.find(p => p.d < t.date) || null;
     $('#status').innerHTML = `<span><b>${t.date.slice(5).replace('-', '/')} ${t.hm}</b> <span class="tag ph-${open ? 'open' : 'closed'}">${open ? '盤中' : '非盤中'}</span></span><span class="muted small">收盤資料 ${P0 ? P0.d : '—'}｜行情 ${QAT || '—'}</span><button id="rf" class="ghost small">更新</button>`;
     $('#rf').onclick = () => load(true);
@@ -131,7 +147,7 @@
 
   async function load(force) {
     try {
-      if (!PLANS.length || force) { const { data, error } = await sb.from('daily_plan').select('d,generated:data->generated,market:data->market,rules:data->rules,r20cut:data->r20cut,panicN:data->panicN,buys:data->buys,watch:data->watch,strong:data->strong,swing:data->swing,signals:data->signals,sells:data->sells').order('d', { ascending: false }).limit(10); if (error) throw error; PLANS = data || []; }
+      if (!PLANS.length || force) { const { data, error } = await sb.from('daily_plan').select('d,generated:data->generated,market:data->market,rules:data->rules,r20cut:data->r20cut,panicN:data->panicN,buys:data->buys,watch:data->watch,strong:data->strong,swing:data->swing,signals:data->signals,sells:data->sells,crosses:data->crosses').order('d', { ascending: false }).limit(10); if (error) throw error; PLANS = data || []; }
       const t = now(); const P = PLANS.find(p => p.d < t.date);
       const trading = t.dow > 0 && t.dow < 6 && t.hm >= '09:00' && !PLANS.find(p => p.d === t.date);
       LIVE = trading ? await authFetch(sb, '/api/live').then(r => r.json()).catch(() => null) : null; // 盤中買點由伺服器算

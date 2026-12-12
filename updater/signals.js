@@ -1,7 +1,7 @@
 // 收盤更新後產生明天的操作計畫，寫入 Supabase daily_plan。
 // 用法：node updater/signals.js（需要 SUPABASE_URL、SUPABASE_SERVICE_KEY）
 const db = require('./db'); const { buildPlan } = require('./plan');
-const DAYS = 200;
+const DAYS = 260; // 年線（240 日）交叉要用到
 async function selectAll(path) { const out = []; for (let off = 0; ; off += 1000) { const r = await db.select(`${path}&offset=${off}&limit=1000`); out.push(...r); if (r.length < 1000) break; } return out; }
 async function makePlan() {
   const index = (await db.select(`index_daily?select=d,c&order=d.desc&limit=${DAYS}`)).reverse().map(r => ({ d: r.d, c: +r.c }));

@@ -64,6 +64,7 @@
     $('#pbNext').onclick = () => { stop(); go(K + 1, true); };
     $('#pbFirst').onclick = () => { stop(); go(S0, false); };
     $('#pbBar').oninput = () => { stop(); go(S0 + +$('#pbBar').value, false); };
+    $('#pbBar').onchange = () => { if (S0 + +$('#pbBar').value >= S1) settle(); };
     document.addEventListener('keydown', e => { if ((!D && !PF) || e.target.tagName === 'INPUT') return; if (e.key === 'ArrowRight') { stop(); go(K + 1, true); } if (e.key === 'ArrowLeft') { stop(); go(K - 1, false); } if (e.key === ' ') { e.preventDefault(); PLAY ? stop() : play(); } });
     if (MODE === 'pf' && st0) startPF(); else if (code0) start();
   }

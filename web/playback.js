@@ -55,7 +55,7 @@
     $('#pbSugg').addEventListener('mousedown', e => { const li = e.target.closest('li[data-i]'); if (li) { e.preventDefault(); pick(SL[+li.dataset.i]); } });
     $('#pbCode').addEventListener('blur', () => setTimeout(() => $('#pbSugg').classList.add('hidden'), 150));
     window.__pbResolve = () => { const q = $('#pbCode').value.trim(); if (/^[0-9A-Za-z]{4,6}$/.test(q)) return q.toUpperCase(); const m = STK.find(s => s.name === q) || STK.find(s => (s.name || '').includes(q)); return m ? m.code : q; };
-    $('#pbStrat').addEventListener('change', () => { $('#fSlots').value = $('#pbStrat').value === 'gm' ? '5' : '10'; });
+    $('#pbStrat').addEventListener('change', () => { $('#fSlots').value = '10'; });
     $('#pbGo').onclick = () => MODE === 'pf' ? startPF() : start();
     const setMode = m => { MODE = m; document.querySelectorAll('[name=pbm]').forEach(r => { r.checked = r.value === m; r.parentElement.classList.toggle('on', r.value === m); });
       $('#pbCodeL').classList.toggle('hidden', m === 'pf');
@@ -63,8 +63,7 @@
       $('#pbModeNote').textContent = m === 'pf' ? '系統每天收盤從全市場整理出符合策略的股票，自己決定買哪幾檔、每檔放多少錢（總資產的 1/10，可買零股），最多同時 10 檔。' : '看一檔股票照策略怎麼買賣。'; localStorage.setItem('pbMode', m); };
     document.querySelectorAll('[name=pbm]').forEach(r => r.onchange = () => setMode(r.value));
     try { const f = JSON.parse(localStorage.getItem('pbFilt') || 'null'); if (f) { $('#fMk').value = f.mk || ''; $('#fChp').value = f.chp || 1; $('#fVal').value = f.val || 0; $('#fPrice').value = f.price || ''; $('#fMa6').checked = !!f.ma6; $('#fVol').checked = !!f.vol; $('#fHot').checked = !!f.hot; $('#fSlots').value = f.slots || 10; (f.who || []).forEach(w => { const x = document.querySelector(`[data-fch="${w}"]`); if (x) x.checked = true; }); } } catch (e) {}
-    if ($('#pbStrat').value === 'gm' && !localStorage.getItem('pbFilt')) $('#fSlots').value = '5';
-    $('#fReset').onclick = () => { document.querySelectorAll('#pbFilt input[type=checkbox]').forEach(x => x.checked = false); $('#fMk').value = ''; $('#fVal').value = '0'; $('#fPrice').value = ''; $('#fChp').value = '1'; $('#fSlots').value = $('#pbStrat').value === 'gm' ? '5' : '10'; };
+    $('#fReset').onclick = () => { document.querySelectorAll('#pbFilt input[type=checkbox]').forEach(x => x.checked = false); $('#fMk').value = ''; $('#fVal').value = '0'; $('#fPrice').value = ''; $('#fChp').value = '1'; $('#fSlots').value = '10'; };
     setMode(location.hash.startsWith('#:') || location.hash === '#pf' ? 'pf' : code0 ? 'one' : (localStorage.getItem('pbMode') || 'one'));
     $('#pbSpeed').oninput = () => { $('#pbSpeedV').textContent = (+$('#pbSpeed').value).toFixed(1) + ' 秒／天'; if (PLAY) { stop(); play(); } };
     document.querySelectorAll('[data-spd]').forEach(b => b.onclick = () => { $('#pbSpeed').value = b.dataset.spd; $('#pbSpeed').oninput(); });

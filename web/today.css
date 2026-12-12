@@ -242,3 +242,5 @@ tr.rowbuy td:nth-child(2){color:#f87171;font-weight:700}tr.rowsell td:nth-child(
 .stratgrid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.stratgrid h4{margin:6px 0 4px;color:var(--c)}.stratgrid ul{margin:0;padding-left:1.2em}.stratgrid li{margin:2px 0}
 @media (max-width:700px){.stratgrid{grid-template-columns:1fr}}
 .warnbox{border:1px solid #f59e0b;background:rgba(245,158,11,.1);border-radius:8px;padding:8px 10px}
+.pbmode{margin:6px 0}tr.pbsel td{background:rgba(250,204,21,.12)}#pbHold tr[data-c]{cursor:pointer}
+.pbev h4{margin:10px 0 4px}.pbev ul{margin:0;padding-left:1.2em}

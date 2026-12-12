@@ -37,20 +37,24 @@
     $('#pbStrat').value = STRATS[st0] ? st0 : (localStorage.getItem('pbStrat') || 'safe');
     $('#pbCode').value = code0 || localStorage.getItem('pbCode') || '2454'; $('#pbFrom').value = monthsAgo(6); $('#pbTo').value = today();
     document.querySelectorAll('[data-q]').forEach(b => b.onclick = () => { $('#pbFrom').value = monthsAgo(+b.dataset.q); $('#pbTo').value = today(); });
-    $('#pbGo').onclick = start;
+    $('#pbGo').onclick = () => MODE === 'pf' ? startPF() : start();
+    const setMode = m => { MODE = m; document.querySelectorAll('[name=pbm]').forEach(r => { r.checked = r.value === m; r.parentElement.classList.toggle('on', r.value === m); });
+      $('#pbCodeL').classList.toggle('hidden', m === 'pf');
+      $('#pbModeNote').textContent = m === 'pf' ? '系統每天收盤從全市場整理出符合策略的股票，自己決定買哪幾檔、每檔放多少錢（總資產的 1/10，可買零股），最多同時 10 檔。' : '看一檔股票照策略怎麼買賣。'; localStorage.setItem('pbMode', m); };
+    document.querySelectorAll('[name=pbm]').forEach(r => r.onchange = () => setMode(r.value));
+    setMode(location.hash.startsWith('#:') || location.hash === '#pf' ? 'pf' : (localStorage.getItem('pbMode') || 'one'));
     $('#pbSpeed').oninput = () => { $('#pbSpeedV').textContent = (+$('#pbSpeed').value).toFixed(1) + ' 秒／天'; if (PLAY) { stop(); play(); } };
     $('#pbPlay').onclick = () => PLAY ? stop() : play();
     $('#pbPrev').onclick = () => { stop(); go(K - 1, false); };
     $('#pbNext').onclick = () => { stop(); go(K + 1, true); };
     $('#pbFirst').onclick = () => { stop(); go(S0, false); };
     $('#pbBar').oninput = () => { stop(); go(S0 + +$('#pbBar').value, false); };
-    document.addEventListener('keydown', e => { if (!D || e.target.tagName === 'INPUT') return; if (e.key === 'ArrowRight') { stop(); go(K + 1, true); } if (e.key === 'ArrowLeft') { stop(); go(K - 1, false); } if (e.key === ' ') { e.preventDefault(); PLAY ? stop() : play(); } });
-    if (code0) start();
-    else if (st0) $('#pbCode').focus();
+    document.addEventListener('keydown', e => { if ((!D && !PF) || e.target.tagName === 'INPUT') return; if (e.key === 'ArrowRight') { stop(); go(K + 1, true); } if (e.key === 'ArrowLeft') { stop(); go(K - 1, false); } if (e.key === ' ') { e.preventDefault(); PLAY ? stop() : play(); } });
+    if (MODE === 'pf' && st0) startPF(); else if (code0) start();
   }
 
   // ---------- 載入資料、算好整段的操作 ----------
-  let D = null, S0 = 0, S1 = 0, K = 0, PLAY = null, CH = null, EQC = null, BUSY = false;
+  let D = null, S0 = 0, S1 = 0, K = 0, PLAY = null, CH = null, EQC = null, BUSY = false, MODE = 'one', PF = null;
   let SIGS = null;
   async function signals(code) {
     if (!SIGS) SIGS = await fetch('data/signals.json').then(r => r.json()).catch(() => ({ s: {}, w: {}, built: '' }));
@@ -83,6 +87,7 @@
       if (s0 < 0 || s1 < s0 + 5) throw new Error('這段期間沒有足夠的交易日');
       s0 = Math.max(s0, 60);
       D = { code, name: (st.data && st.data.name) || code, rows, L: J.L, idx: J.idx.map(v => v ?? undefined), sells: J.sells || {}, sig, SK };
+      PF = null; $('#pbHoldW').classList.add('hidden'); $('#pbLegHold').classList.remove('hidden');
       S0 = s0; S1 = s1; SK === 'safe' ? simulate() : simulateTrend();
       $('#pbMain').classList.remove('hidden'); $('#pbName').textContent = `${D.name} ${code}｜${STRATS[SK].name}`;
       $('#pbBar').max = S1 - S0; $('#pbBar').value = 0;
@@ -180,13 +185,95 @@
     D.EQ = EQ; D.LOG = LOG; D.EV = EV; D.trades = TR; D.CL = CL;
   }
 
+  // ---------- 全市場組合回放 ----------
+  const WHY = { ma60: '收盤跌破 60 日線，隔天開盤賣', mk: '大盤跌破季線 3%，隔天開盤全部賣', sl: '從買價跌 10%，停損', slgap: '開盤就跌破停損價，開盤停損', trail: '從買進後最高收盤回落 20%，移動停利', trailgap: '開盤就比最高收盤低 20% 以上，開盤賣', hold40: '波段抱滿 40 個交易日，收盤賣', reset: '減資／分割（參考價重設），用前一天收盤結算', open: '還沒賣' };
+  const pfee = a => Math.max(1, Math.round(a * 0.001425));
+  const lot = sh => sh >= 1000 ? `${fmt(Math.floor(sh / 1000), 0)} 張${sh % 1000 ? ` ＋ ${sh % 1000} 股零股` : ''}` : `${fmt(sh, 0)} 股（零股）`;
+  const CACHE = {};
+  async function startPF() {
+    const SK = $('#pbStrat').value, from = $('#pbFrom').value, to = $('#pbTo').value; if (!from || !to || from >= to) { alert('請選開始和結束日期（開始要早於結束）'); return; }
+    stop(); $('#pbGo').disabled = true; $('#pbGo').textContent = '讀取中…';
+    try {
+      localStorage.setItem('pbStrat', SK); history.replaceState(null, '', '#:' + SK);
+      const IDX = await fetch('data/pf/index.json').then(r => r.json()); const L = IDX.starts[SK]; const ym = from.slice(0, 7);
+      let pick = L.filter(x => x <= ym).at(-1) || L[0];
+      const J = await fetch(`data/pf/${SK}/${pick}.json`).then(r => r.json());
+      const dates = J.dates.split(',').map(x => '20' + x.slice(0, 2) + '-' + x.slice(2, 4) + '-' + x.slice(4));
+      let s1 = dates.length - 1; while (s1 > 0 && dates[s1] > to) s1--;
+      const trs = J.tr.map(t => ({ code: t[0], name: J.names[t[0]] || t[0], bi: t[1], bp: t[2], sh: t[3], info: t[4], si: t[5], sp: t[6], why: t[7], div: t[8] || 0, cl: t[9] || [] }));
+      PF = { SK, J, dates, trs, sel: null }; D = null; S0 = 0; S1 = s1;
+      $('#pbMain').classList.remove('hidden'); $('#pbName').textContent = `全市場｜${STRATS[SK].name}｜資金 100 萬`;
+      $('#pbHoldW').classList.remove('hidden'); $('#pbLegHold').classList.add('hidden');
+      $('#pbBar').max = S1; $('#pbBar').value = 0; if (!CH) CH = new Chart($('#pbCv'), () => {});
+      K = 0; renderPF(); $('#pbMain').scrollIntoView({ behavior: 'smooth' });
+      await ask('開始全市場回放', `<p>從 <b>${esc(dates[0])}</b> 開始，100 萬照「${esc(STRATS[SK].name)}」操作${pick.slice(0, 7) !== from.slice(0, 7) ? `（組合回放每季初才有起點，所以從 ${esc(pick)} 開始）` : ''}。</p><ul><li>每天收盤，系統從全市場整理出符合條件的股票，照強度排序。</li><li>有空的名額就買排最前面、還沒持有的；每檔分配<b>當下總資產的 1/10</b>，可以買零股。</li><li>最多同時 10 檔，買賣的當下會停下來說明。</li>${SK === 'safe' ? '<li>沒用到的錢先放 0050，要買股票時再贖回。</li>' : ''}</ul><p class="muted small">回測資料到 ${esc(J.end)}，成本含手續費 0.1425%、證交稅 0.3%；零股實際成交可能比較差。</p>`, '開始');
+    } catch (e) { alert('讀取失敗：' + (e.message || e)); }
+    $('#pbGo').disabled = false; $('#pbGo').textContent = '開始回放';
+  }
+  function pfHold(k) { return PF.trs.filter(t => t.bi <= k && (t.si === -1 || t.si > k)); }
+  function pfPnl(t) { const b = t.bp * t.sh + pfee(t.bp * t.sh); const a = t.sp * t.sh; const net = a - pfee(a) - Math.round(a * 0.003) + t.div; return [net - b, (net - b) / b]; }
+  function buyWhy(t) { const i = t.info; if (PF.SK === 'safe') return i[0] === 'P' ? `恐慌反轉日（${i[1]} 檔同時超跌後收長紅），成交值前 10 大` : `強勢股急殺：比 26 日線低 ${-i[1]}%，近 20 天漲跌 ${i[2]}% 仍在前 20%`;
+    return `近半年漲幅 ${i[0] >= 0 ? '+' : ''}${i[0]}%（全市場前 ${i[1]}%）`; }
+  function pfEvents(k) {
+    const B = PF.trs.filter(t => t.bi === k), Sx = PF.trs.filter(t => t.si === k); if (!B.length && !Sx.length) return null;
+    const J = PF.J, eq = J.eq[k - 1] ?? J.cap; let html = '<div class="pbev">';
+    if (Sx.length) html += `<h4>賣出 ${Sx.length} 檔</h4><ul>${Sx.map(t => { const [p, r] = pfPnl(t); return `<li><b>${esc(t.name)} ${esc(t.code)}</b>：${esc(WHY[t.why] || t.why)}。${lot(t.sh)}，${fmt(t.bp)} → ${fmt(t.sp)}，抱 ${k - t.bi} 天，<span class="${cls(p)}">${p >= 0 ? '賺' : '賠'} ${fmt(Math.abs(p), 0)} 元（${pct(r)}）</span></li>`; }).join('')}</ul>`;
+    if (B.length) { const sd = PF.SK === 'safe' ? k : B[0].info[2]; const c = J.cand[sd];
+      html += `<h4>買進 ${B.length} 檔</h4>`;
+      if (c) html += `<p class="small">${esc(PF.dates[sd])} 收盤，全市場符合條件 <b>${c[0]}</b> 檔，扣掉已經持有的剩 ${c[1]} 檔；排最前面的：${c[2].map(([code, v]) => `${esc(J.names[code] || code)}${PF.SK === 'safe' ? (v === 'P' ? '（恐慌）' : '') : `（${v >= 0 ? '+' : ''}${v}%）`}`).join('、')}。</p>`;
+      html += `<p class="small">買之前總資產約 ${fmt(eq, 0)} 元，每檔分配 1/10 ≈ <b>${fmt(eq / 10, 0)} 元</b>，有幾個空名額就從最前面依序買${PF.SK === 'safe' ? '（13:00 尾盤買，用收盤價）' : '（開盤買）'}。</p>`;
+      html += `<ul>${B.map(t => `<li><b>${esc(t.name)} ${esc(t.code)}</b>：${esc(buyWhy(t))}。買 ${lot(t.sh)} × ${fmt(t.bp)} = ${fmt(t.sh * t.bp, 0)} 元${PF.SK !== 'safe' ? `，停損 ${fmt(t.bp * 0.9)}` : '，抱 40 個交易日'}</li>`).join('')}</ul>`;
+      if (!PF.sel || !pfHold(k).some(t => t.code === PF.sel)) { PF.sel = B[0].code; renderPF(); } }
+    return [{ title: `${PF.dates[k]}：${[Sx.length ? `賣 ${Sx.length} 檔` : '', B.length ? `買 ${B.length} 檔` : ''].filter(Boolean).join('、')}`, html: html + '</div>' }];
+  }
+  async function pfChart(code, k) {
+    if (!CACHE[code]) CACHE[code] = LinesAPI(sb, code, { tf: 'd' }).catch(() => null);
+    const J = await CACHE[code]; if (!J || !PF || PF.sel !== code || K !== k) return;
+    const d = PF.dates[k]; let e = -1; for (let i = J.rows.length - 1; i >= 0; i--) if (J.rows[i].d <= d) { e = i; break; } if (e < 0) return;
+    const pos = {}; J.rows.forEach((r, i) => pos[r.d] = i); const trades = [];
+    for (const t of PF.trs) if (t.code === code) { const b = pos[PF.dates[t.bi]]; if (b != null && t.bi <= k) trades.push({ i: b, side: 'buy' }); if (t.si >= 0 && t.si <= k) { const x = pos[PF.dates[t.si]]; if (x != null) trades.push({ i: x, side: 'sell' }); } }
+    const sl = a => a.slice(0, e + 1);
+    CH.data = { rows: sl(J.rows), L: Object.fromEntries(Object.entries(J.L).map(([kk, v]) => [kk, sl(v)])), idx: sl(J.idx.map(v => v ?? undefined)), noCross: true, trades, rules: {}, swing: {}, sells: null };
+    CH.end = e + 1; CH.n = Math.min(160, e + 1); CH.pick = e; CH.draw();
+    const r = J.rows[e], p = J.rows[e - 1]; const ST = ['多頭強', '多頭整理', '空頭反彈', '空頭'];
+    $('#pbInfo').textContent = `${PF.J.names[code] || code} ${code}　${r.d}　開 ${fmt(r.ro)} 高 ${fmt(r.rh)} 低 ${fmt(r.rl)} 收 ${fmt(r.rc)}${p ? `（${pct(r.rc / p.rc - 1, 2)}）` : ''}　${ST[J.L.state[e]] || ''}`;
+  }
+  function renderPF() {
+    const k = K, J = PF.J, d = PF.dates[k]; $('#pbBar').value = k; $('#pbDate').textContent = `${d}（第 ${k + 1} ／ ${S1 + 1} 個交易日）`;
+    const H = pfHold(k); if (!PF.sel || !H.some(t => t.code === PF.sel)) PF.sel = H.length ? H.slice().sort((a, b) => b.bi - a.bi)[0].code : (PF.trs.filter(t => t.bi <= k).at(-1) || {}).code || null;
+    const eq = J.eq[k], ixr = J.ix[k] / J.ix[0] - 1, done = PF.trs.filter(t => t.si >= 0 && t.si <= k), win = done.filter(t => pfPnl(t)[0] > 0).length;
+    const stock = H.reduce((a, t) => a + t.sh * (t.cl[k - t.bi] ?? t.bp), 0);
+    $('#pbSum').innerHTML = `<div><span class="muted small">總資產</span><b class="${cls(eq - J.cap)}">${fmt(eq, 0)}</b><span class="small ${cls(eq - J.cap)}">${pct(eq / J.cap - 1, 2)}</span></div>
+      <div><span class="muted small">大盤</span><b class="${cls(ixr)}">${pct(ixr, 2)}</b><span class="muted small">同期（${fmt(J.ix[k], 0)}${J.ix[k] < J.ix60[k] ? '，季線下' : ''}）</span></div>
+      <div><span class="muted small">持股 ${H.length}／10 檔</span><b>${fmt(stock, 0)}</b><span class="small">${PF.SK === 'safe' ? `0050 ${fmt(J.park[k], 0)}、現金 ${fmt(J.cash[k], 0)}` : `現金 ${fmt(J.cash[k], 0)}`}</span></div>
+      <div><span class="muted small">已賣出</span><b>${done.length} 筆</b><span class="small">${done.length ? `${win} 筆賺，勝率 ${Math.round(win / done.length * 100)}%` : '—'}</span></div>`;
+    $('#pbHoldN').textContent = `${H.length} 檔`;
+    $('#pbHold').innerHTML = H.length ? `<div class="scroll"><table class="tbl mct"><tr><th>股票</th><th>股數</th><th>買價</th><th>現價</th><th>損益</th><th>天數</th><th>${PF.SK === 'safe' ? '賣出日' : '停損價'}</th></tr>${H.sort((a, b) => a.bi - b.bi).map(t => { const px = t.cl[k - t.bi] ?? t.bp, r = px / t.bp - 1;
+      return `<tr data-c="${esc(t.code)}" class="${t.code === PF.sel ? 'pbsel' : ''}"><td>${esc(t.name)} ${esc(t.code)}</td><td>${fmt(t.sh, 0)}</td><td>${fmt(t.bp)}</td><td>${fmt(px)}</td><td class="${cls(r)}">${pct(r)}<br><span class="small">${fmt((px - t.bp) * t.sh, 0)}</span></td><td>${k - t.bi}</td><td class="small">${PF.SK === 'safe' ? `第 40 天（還有 ${40 - (k - t.bi)} 天）` : `${fmt(t.bp * 0.9)}${PF.SK === 'pull' ? `<br>移動 ${fmt(Math.max(t.bp, ...t.cl.slice(0, k - t.bi + 1)) * 0.8)}` : ''}`}</td></tr>`; }).join('')}</table></div>` : `<p class="muted">空手。${PF.SK === 'mom' && J.ix[k] < J.ix60[k] ? '大盤在季線下，這個策略不買。' : '今天沒有新的買點或名額。'}</p>`;
+    document.querySelectorAll('#pbHold tr[data-c]').forEach(tr => tr.onclick = () => { PF.sel = tr.dataset.c; renderPF(); });
+    if (PF.sel) pfChart(PF.sel, k); else { $('#pbInfo').textContent = '還沒有持股。'; }
+    // 資產曲線
+    const cv = $('#pbEq'), g = cv.getContext('2d'), dpr = window.devicePixelRatio || 1, W = cv.clientWidth, Hh = cv.clientHeight;
+    if (W) { if (cv.width !== W * dpr) { cv.width = W * dpr; cv.height = Hh * dpr; } g.setTransform(dpr, 0, 0, dpr, 0, 0); g.fillStyle = '#0e1520'; g.fillRect(0, 0, W, Hh);
+      const n = S1 + 1, A = J.eq.slice(0, n), I = J.ix.slice(0, n).map(v => J.cap * v / J.ix[0]); let lo = Math.min(...A, ...I), hi = Math.max(...A, ...I); const pad = (hi - lo) * 0.08 || 1; lo -= pad; hi += pad;
+      const X = j => 40 + j / Math.max(1, n - 1) * (W - 50), Y = v => Hh - 18 - (v - lo) / (hi - lo) * (Hh - 28);
+      g.strokeStyle = '#1c2633'; g.beginPath(); g.moveTo(40, Y(J.cap)); g.lineTo(W - 10, Y(J.cap)); g.stroke(); g.fillStyle = '#7b8796'; g.font = '11px system-ui'; g.fillText('100萬', 2, Y(J.cap) + 4);
+      for (const [arr, col, w] of [[I, '#38bdf8', 1.2], [A, '#facc15', 2]]) { g.strokeStyle = col; g.lineWidth = w; g.beginPath(); for (let j = 0; j <= k; j++) j ? g.lineTo(X(j), Y(arr[j])) : g.moveTo(X(j), Y(arr[j])); g.stroke(); }
+      g.fillStyle = '#7b8796'; g.fillText(PF.dates[0], 40, Hh - 4); g.textAlign = 'right'; g.fillText(PF.dates[S1], W - 10, Hh - 4); g.textAlign = 'left'; }
+    // 紀錄
+    const L = []; for (const t of PF.trs) { if (t.bi <= k) L.push([t.bi, 0, t]); if (t.si >= 0 && t.si <= k) L.push([t.si, 1, t]); }
+    L.sort((a, b) => b[0] - a[0] || b[1] - a[1]);
+    $('#pbLog').innerHTML = L.length ? `<div class="scroll"><table class="tbl mct"><tr><th>日期</th><th>動作</th><th>股票</th><th>股數</th><th>價格</th><th>損益</th><th>原因</th></tr>${L.slice(0, 200).map(([i, s, t]) => { const [p, r] = s ? pfPnl(t) : [null, null];
+      return `<tr class="${s ? 'rowsell' : 'rowbuy'}"><td>${esc(PF.dates[i])}</td><td>${s ? '賣出' : '買進'}</td><td>${esc(t.name)} ${esc(t.code)}</td><td>${fmt(t.sh, 0)}</td><td>${fmt(s ? t.sp : t.bp)}</td><td class="${cls(p)}">${s ? `${fmt(p, 0)}（${pct(r)}）` : ''}</td><td class="small">${esc(s ? WHY[t.why] || t.why : buyWhy(t))}</td></tr>`; }).join('')}</table></div>` : '<p class="muted">還沒有操作。</p>';
+  }
+
   // ---------- 播放 ----------
-  function play() { if (!D) return; if (K >= S1) go(S0, false); PLAY = true; $('#pbPlay').textContent = '⏸ 暫停'; tick(); }
+  function play() { if (!D && !PF) return; if (K >= S1) go(S0, false); PLAY = true; $('#pbPlay').textContent = '⏸ 暫停'; tick(); }
   function stop() { PLAY = null; clearTimeout(play.t); $('#pbPlay').textContent = '▶ 播放'; }
   async function tick() { if (!PLAY || BUSY) return; if (K >= S1) { stop(); return; } await go(K + 1, true); if (PLAY) play.t = setTimeout(tick, +$('#pbSpeed').value * 1000); }
   async function go(k, forward) {
-    if (!D) return; k = Math.max(S0, Math.min(S1, k)); K = k; render();
-    const E = D.EV[k]; if (forward && E && $('#pbStop').checked) {
+    if (!D && !PF) return; k = Math.max(S0, Math.min(S1, k)); K = k; PF ? renderPF() : render();
+    const E = forward && $('#pbStop').checked ? (PF ? pfEvents(k) : D.EV[k]) : null; if (E) {
       const was = !!PLAY; BUSY = true; clearTimeout(play.t);
       let cont = true; for (const e of E) { const ok = await ask(e.title, e.html, was ? '繼續播放' : '知道了'); if (!ok) cont = false; }
       BUSY = false; if (!cont) stop(); else if (was && PLAY) play.t = setTimeout(tick, +$('#pbSpeed').value * 1000);
@@ -219,6 +306,6 @@
     for (const [key, col, w] of [['ix', '#38bdf8', 1.2], ['hold', '#94a3b8', 1.2], ['eq', '#facc15', 2]]) { g.strokeStyle = col; g.lineWidth = w; g.beginPath(); let on = false; for (let j = 0; j < m; j++) { const v = E[j][key]; if (!Number.isFinite(v)) continue; on ? g.lineTo(X(j), Y(v)) : g.moveTo(X(j), Y(v)); on = true; } g.stroke(); }
     g.fillStyle = '#7b8796'; g.fillText(D.rows[S0].d, 40, H - 4); g.textAlign = 'right'; g.fillText(D.rows[S1].d, W - 10, H - 4); g.textAlign = 'left';
   }
-  window.addEventListener('resize', () => { if (D) render(); });
+  window.addEventListener('resize', () => { if (PF) renderPF(); else if (D) render(); });
   boot();
 })();

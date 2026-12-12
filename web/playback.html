@@ -30,8 +30,10 @@
   <section class="block" id="pbSetup">
     <h2>操作回放</h2>
     <p class="muted">選一檔股票和一段期間，K 線一天一根地長出來，系統照「股脈的買賣規則」自動操作給你看；買賣的當下會停下來說明原因，你按「繼續」才往下播。</p>
+    <div class="pbmode fl"><label class="tchip on" style="--c:#facc15"><input type="radio" name="pbm" value="one" checked>單一股票</label><label class="tchip" style="--c:#facc15"><input type="radio" name="pbm" value="pf">全市場（自動選股、分配資金）</label></div>
+    <p class="muted small" id="pbModeNote">看一檔股票照策略怎麼買賣。</p>
     <div class="pbform">
-      <label>股票<input id="pbCode" placeholder="代號，例如 2454" autocomplete="off" spellcheck="false"></label>
+      <label id="pbCodeL">股票<input id="pbCode" placeholder="代號，例如 2454" autocomplete="off" spellcheck="false"></label>
       <label>開始<input id="pbFrom" type="date"></label>
       <label>結束<input id="pbTo" type="date"></label>
       <label>策略<select id="pbStrat" class="sel"><option value="safe">撿便宜（保守）</option><option value="mom">強勢順勢（積極）</option><option value="pull">多頭拉回（中間）</option></select></label>
@@ -66,9 +68,10 @@
     <div class="krow rpchart"><canvas id="pbCv"></canvas></div>
     <p class="muted small" id="pbInfo"></p>
     <div class="vtsum" id="pbSum"></div>
+    <div id="pbHoldW" class="hidden"><h3>目前持股 <span class="muted small" id="pbHoldN"></span></h3><p class="muted small">點一檔，上面的 K 線就換成那一檔。</p><div id="pbHold"></div></div>
     <h3>資產走勢</h3>
     <div class="rpchart"><canvas id="pbEq" style="height:180px"></canvas></div>
-    <p class="small"><span style="color:#facc15">━ 照股脈規則</span>　<span style="color:#94a3b8">━ 一直抱著</span>　<span style="color:#38bdf8">━ 大盤</span></p>
+    <p class="small"><span style="color:#facc15">━ 照股脈規則</span>　<span style="color:#94a3b8" id="pbLegHold">━ 一直抱著</span>　<span style="color:#38bdf8">━ 大盤</span></p>
     <h3>交易紀錄</h3>
     <div id="pbLog"></div>
   </section>

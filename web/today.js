@@ -64,7 +64,7 @@
         for (const [d, L] of Object.entries(M.b)) if (!byDay[d] && L && L.length) byDay[d] = L.map(([code, rule]) => ({ code, rule })); }
       const days = Object.keys(byDay).sort().slice(-15); if (!days.length) return [];
       const codes = [...new Set(days.flatMap(d => byDay[d].map(b => b.code)))];
-      const px = {}; for (let i = 0; i < codes.length; i += 150) { const { data: P } = await sb.from('prices').select('code,d,o,h,c').in('code', codes.slice(i, i + 150)).gte('d', days[0]).order('d').limit(5000); for (const r of P || []) (px[r.code] = px[r.code] || []).push({ d: r.d, o: +r.o, h: +r.h, c: +r.c }); }
+      const px = {}; const span = Math.max(1, Math.ceil((Date.now() - Date.parse(days[0])) / 864e5)); const per = Math.max(5, Math.floor(900 / span)); const jobs = []; for (let i = 0; i < codes.length; i += per) jobs.push(sb.from('prices').select('code,d,o,h,c').in('code', codes.slice(i, i + per)).gte('d', days[0]).order('d').limit(1000)); for (const { data: P } of await Promise.all(jobs)) { for (const r of P || []) (px[r.code] = px[r.code] || []).push({ d: r.d, o: +r.o, h: +r.h, c: +r.c }); }
       return days.reverse().map(d => ({ d, buys: byDay[d].map(b => { const P = px[b.code] || []; const k = P.findIndex(x => x.d === d); const nx = k >= 0 ? P.slice(k + 1) : [];
         return { ...b, close: b.close ?? (k >= 0 ? P[k].c : null), entry: nx[0] ? nx[0].o : null, entryD: nx[0] ? nx[0].d : null, after: nx }; }) }));
     },
@@ -289,8 +289,13 @@
     const rows = []; const held = new Set(POS.filter(p => !p.sell_date).map(p => p.code));
     for (const day of RECENT) for (const b of (day.buys || [])) rows.push({ d: day.d, ...b });
     if (!rows.length) { el.innerHTML = '<p class="muted">最近 15 個交易日沒有短線買進訊號。</p>'; return; }
+    // 先統計全部，再只列最近 40 筆
+    const st = { tp: 0, exp: 0, hold: 0, wait: 0, sum: 0, n: 0 };
+    for (const r of rows) { const rule = RULE(r.rule); const A = r.after || []; if (!r.entry) { st.wait++; continue; } const k = rule.tp ? A.findIndex(x => x.h >= r.entry * (1 + rule.tp)) : -1; const md = rule.maxDays || 20;
+      let ret; if (k >= 0) { st.tp++; ret = rule.tp; } else if (A.length >= md) { st.exp++; ret = A[md - 1].c / r.entry - 1; } else { st.hold++; ret = A.at(-1).c / r.entry - 1; } st.sum += ret; st.n++; }
+    const sumHtml = `<p>最近 15 個交易日共 <b>${rows.length}</b> 筆短線訊號：已停利 <b class="upc">${st.tp}</b> 筆、到期 ${st.exp} 筆、持有中 ${st.hold} 筆${st.wait ? `、等隔天開盤 ${st.wait} 筆` : ''}；照規則平均 <b class="${cls(st.sum)}">${st.n ? pct(st.sum / st.n) : '—'}</b>（持有中的用現價算）。</p>`;
     const more = rows.length > 40 ? rows.length - 40 : 0; rows.length = Math.min(rows.length, 40);
-    el.innerHTML = `<div class="scroll"><table class="tbl mct"><tr><th>訊號日</th><th>股票</th><th>規則</th><th>買進價（隔天開盤）</th><th>現價</th><th>買進後漲跌</th><th>照規則的結果</th><th></th></tr>${rows.map(r => {
+    el.innerHTML = sumHtml + `<div class="scroll"><table class="tbl mct"><tr><th>訊號日</th><th>股票</th><th>規則</th><th>買進價（隔天開盤）</th><th>現價</th><th>買進後漲跌</th><th>照規則的結果</th><th></th></tr>${rows.map(r => {
       const q = Q[r.code] || {}; const rule = RULE(r.rule); const tp = rule.tp, maxD = rule.maxDays || 20;
       const base = r.entry || r.close; const ch = q.price && base ? q.price / base - 1 : NaN;
       let res = '';

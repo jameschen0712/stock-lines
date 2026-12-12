@@ -138,26 +138,14 @@
       g.fillText('波', x, y + sz * 1.15); g.textAlign = 'left'; g.textBaseline = 'alphabetic';
     }
 
-    // ---- 趨勢（面積） ----
-    this._sub(g, lay, 'trend', '趨勢', L.trend, a, b, X, (vals, Yz, z) => {
-      for (const sgn of [1, -1]) {
-        g.fillStyle = sgn > 0 ? C.trendUp : C.trendDn; g.beginPath(); g.moveTo(X(a), z);
-        for (let i = a; i < b; i++) { const v = vals[i]; g.lineTo(X(i), Yz(Number.isFinite(v) && Math.sign(v) === sgn ? v : 0)); }
-        g.lineTo(X(b - 1), z); g.closePath(); g.fill();
-      }
-      g.strokeStyle = C.trendLine; g.lineWidth = 1; g.beginPath(); let s2 = false;
-      for (let i = a; i < b; i++) { const v = vals[i]; if (!Number.isFinite(v)) continue; s2 ? g.lineTo(X(i), Yz(v)) : g.moveTo(X(i), Yz(v)); s2 = true; } g.stroke();
-    });
-    // ---- 資金（細柱） ----
-    this._sub(g, lay, 'flow', '資金', L.flow, a, b, X, (vals, Yz, z) => {
-      const w = Math.max(1, Math.min(6, bw * 0.4));
-      for (let i = a; i < b; i++) { const v = vals[i]; if (!Number.isFinite(v)) continue; g.fillStyle = v >= 0 ? C.flowUp : C.flowDn; const y = Yz(v); g.fillRect(X(i) - w / 2, Math.min(y, z), w, Math.max(1, Math.abs(y - z))); }
-    });
-    // ---- 動能（曲線） ----
-    this._sub(g, lay, 'mom', '動能', L.mom, a, b, X, (vals, Yz) => {
-      g.strokeStyle = C.mom; g.lineWidth = 1.6; g.beginPath(); let s2 = false;
-      for (let i = a; i < b; i++) { const v = vals[i]; if (!Number.isFinite(v)) continue; s2 ? g.lineTo(X(i), Yz(v)) : g.moveTo(X(i), Yz(v)); s2 = true; } g.stroke();
-    });
+    // ---- 三條線：柱狀條（和股神一樣，趨勢黃、資金青、動能桃紅；零軸以上亮、以下稍暗）＋細線 ----
+    const bars = (vals, Yz, z, col) => { const w = Math.max(1, Math.min(7, bw * 0.62));
+      for (let i = a; i < b; i++) { const v = vals[i]; if (!Number.isFinite(v)) continue; g.globalAlpha = v >= 0 ? 0.95 : 0.6; g.fillStyle = col; const y = Yz(v); g.fillRect(X(i) - w / 2, Math.min(y, z), w, Math.max(1, Math.abs(y - z))); }
+      g.globalAlpha = 1; };
+    const thin = (vals, Yz, col) => { g.strokeStyle = col; g.lineWidth = 1; g.globalAlpha = 0.7; g.beginPath(); let s2 = false; for (let i = a; i < b; i++) { const v = vals[i]; if (!Number.isFinite(v)) continue; s2 ? g.lineTo(X(i), Yz(v)) : g.moveTo(X(i), Yz(v)); s2 = true; } g.stroke(); g.globalAlpha = 1; };
+    this._sub(g, lay, 'trend', '趨勢', L.trend, a, b, X, (vals, Yz, z) => { bars(vals, Yz, z, '#facc15'); thin(vals, Yz, '#fde68a'); });
+    this._sub(g, lay, 'flow', '資金', L.flow, a, b, X, (vals, Yz, z) => { bars(vals, Yz, z, '#22d3ee'); });
+    this._sub(g, lay, 'mom', '動能', L.mom, a, b, X, (vals, Yz, z) => { bars(vals, Yz, z, '#e040fb'); thin(vals, Yz, '#f5d0fe'); });
 
     // ---- 日期軸 ----
     g.fillStyle = C.axis; g.textAlign = 'center';

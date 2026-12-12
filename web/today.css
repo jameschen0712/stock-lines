@@ -224,3 +224,4 @@ a.mcard.mlink{display:block;color:inherit;text-decoration:none;cursor:pointer}a.
 @media (max-width:700px){.rtabs button{flex:1 1 30%!important}}
 .rpchart canvas.bc{height:560px}@media (max-width:700px){.rpchart canvas.bc{height:500px}}
 .ctbl td,.ctbl th{text-align:right;white-space:nowrap}.ctbl td:first-child,.ctbl th:first-child{text-align:left}
+.markbar{display:inline-flex;gap:4px;margin-left:8px}.markbar button.on{background:#1e293b;border-color:#64748b;color:#fff}

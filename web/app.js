@@ -78,7 +78,7 @@
   const TFS = [['1m', '1分'], ['5m', '5分'], ['15m', '15分'], ['30m', '30分'], ['60m', '60分'], ['d', '日'], ['w', '週']];
   let TF = (() => { try { return localStorage.getItem('tf') || 'd'; } catch (e) { return 'd'; } })();
   function tfBar() { const b = $('#tfbar'); if (!b) return; b.innerHTML = TFS.map(([k, t]) => `<button class="ghost small ${TF === k ? 'on' : ''}" data-tf="${k}">${t}</button>`).join('') + `<span class="muted small">${TF === 'd' ? '日 K' : TF === 'w' ? '週 K（每根是一週）' : '分 K（' + { '1m': '只有今天', '5m': '約最近 8 個交易日', '15m': '約最近 1 個月', '30m': '約最近 2 個月', '60m': '約最近 3 個多月' }[TF] + '）'}；三條線用同樣算法套在這個週期上，買賣點標記只看日 K</span>`;
-    b.querySelectorAll('[data-tf]').forEach(x => x.onclick = () => { TF = x.dataset.tf; try { localStorage.setItem('tf', TF); } catch (e) {} if (cur) open(cur.s); }); }
+    b.querySelectorAll('[data-tf]').forEach(x => x.onclick = () => { TF = x.dataset.tf; try { localStorage.setItem('tf', TF); } catch (e) {} if (cur) open(cur.s); }); b.appendChild(Chart.markBar(() => chart.draw())); }
   // 日 K（已還原）合成週 K
   async function openTF(s) {
     $('#sugg').classList.add('hidden'); $('#q').value = ''; $('#q').blur(); $('#loading').classList.remove('hidden'); tfBar();

@@ -80,23 +80,27 @@
     }
     // 模擬區：虛線分隔＋標示
     const GF = this.data.ghostFrom; if (GF != null && GF >= a && GF < b) { const xg = X(GF) - bw / 2; g.strokeStyle = '#38bdf8'; g.setLineDash([4, 4]); g.beginPath(); g.moveTo(xg, m0); g.lineTo(xg, lay.axisY); g.stroke(); g.setLineDash([]); g.fillStyle = '#38bdf8'; g.font = 'bold 12px system-ui'; g.fillText('模擬（歷史相似走勢）▶', xg + 6, m0 + 14); g.font = '11px system-ui, -apple-system, "Noto Sans TC", sans-serif'; }
-    // 一般買賣點（三條線短線翻多／翻空）：小而淡——回測顯示它們本身沒有比隨機好
-    for (let i = a; i < b; i++) {
-      const s = L.sig[i]; if (!s) continue; const x = X(i), rad = Math.max(2, Math.min(3.2, bw * 0.22));
-      g.beginPath(); g.globalAlpha = 0.6;
-      if (s === 'buy') { g.fillStyle = C.up; g.arc(x, Y(rows[i].l) + 7, rad, 0, 7); g.fill(); }
-      else { g.strokeStyle = C.dn; g.lineWidth = 1.3; g.arc(x, Y(rows[i].h) - 7, rad, 0, 7); g.stroke(); }
-      g.globalAlpha = 1;
+    // 多空轉折（三條線短線翻多／翻空）：和股神系統一樣，綠色向下箭頭標當天最高價、紅色向上箭頭標當天最低價
+    const MK = Chart.marks(), TURN = MK.turn, OWN = MK.own, off = TURN ? 20 : 0;
+    const px = v => v >= 1000 ? (Math.round(v * 10) / 10).toLocaleString('en-US', { maximumFractionDigits: 1 }).replace(/,/g, '') : String(Math.round(v * 100) / 100);
+    if (TURN) for (let i = a; i < b; i++) {
+      const s = L.sig[i]; if (!s || (this.data.ghostFrom != null && i >= this.data.ghostFrom)) continue; const x = X(i), w = Math.max(4, Math.min(6, bw * 0.45));
+      g.font = 'bold 11px system-ui, -apple-system, sans-serif'; g.textAlign = 'center';
+      if (s === 'buy') { const y = Y(rows[i].l) + 5; g.fillStyle = C.up; g.beginPath(); g.moveTo(x, y); g.lineTo(x - w, y + w * 1.4); g.lineTo(x + w, y + w * 1.4); g.closePath(); g.fill(); g.fillRect(x - 1, y + w * 1.4, 2, 4);
+        if (!this.data.blind) g.fillText(px(rows[i].rl ?? rows[i].l), x, y + w * 1.4 + 15); }
+      else { const y = Y(rows[i].h) - 5; g.fillStyle = C.dn; g.beginPath(); g.moveTo(x, y); g.lineTo(x - w, y - w * 1.4); g.lineTo(x + w, y - w * 1.4); g.closePath(); g.fill(); g.fillRect(x - 1, y - w * 1.4 - 4, 2, 4);
+        if (!this.data.blind) g.fillText(px(rows[i].rh ?? rows[i].h), x, y - w * 1.4 - 7); }
+      g.textAlign = 'left';
     }
     // 短線回測買點（A／B／P，隔天開盤買、漲 3～5% 停利）：空心小三角形
-    const RS = this.data.rules || {}, SW = this.data.swing || {};
+    const RS = OWN ? (this.data.rules || {}) : {}, SW = OWN ? (this.data.swing || {}) : {};
     for (let i = a; i < b; i++) {
-      const sg = RS[rows[i].d]; if (!sg || SW[rows[i].d]) continue; const x = X(i), sz = Math.max(4, Math.min(6, bw * 0.4)), y = Y(rows[i].l) + 12 + (L.sig[i] === 'buy' ? 6 : 0);
+      const sg = RS[rows[i].d]; if (!sg || SW[rows[i].d]) continue; const x = X(i), sz = Math.max(4, Math.min(6, bw * 0.4)), y = Y(rows[i].l) + 12 + (L.sig[i] === 'buy' ? 6 + off : 0);
       g.beginPath(); g.moveTo(x, y); g.lineTo(x - sz, y + sz * 1.6); g.lineTo(x + sz, y + sz * 1.6); g.closePath(); g.strokeStyle = '#fb923c'; g.lineWidth = 1.5; g.stroke();
     }
     // 賣點（回測有效的風險警示）：綠色倒三角＋「賣」，在 K 線上方
-    const SL = this.data.sells; if (SL) for (let i = a; i < b; i++) {
-      const t = SL[rows[i].d]; if (!t) continue; const x = X(i), sz = Math.max(7, Math.min(11, bw * 0.7)), y = Y(rows[i].h) - 10 - (L.sig[i] === 'sell' ? 6 : 0);
+    const SL = OWN ? this.data.sells : null; if (SL) for (let i = a; i < b; i++) {
+      const t = SL[rows[i].d]; if (!t) continue; const x = X(i), sz = Math.max(7, Math.min(11, bw * 0.7)), y = Y(rows[i].h) - 10 - (L.sig[i] === 'sell' ? 6 + off : 0);
       g.beginPath(); g.moveTo(x, y); g.lineTo(x - sz, y - sz * 1.6); g.lineTo(x + sz, y - sz * 1.6); g.closePath();
       g.fillStyle = '#16a34a'; g.strokeStyle = '#fff'; g.lineWidth = 1.2; g.fill(); g.stroke();
       g.fillStyle = '#fff'; g.font = `bold ${Math.round(sz * 0.85)}px system-ui`; g.textAlign = 'center'; g.textBaseline = 'middle';
@@ -104,7 +108,7 @@
     }
     // 上班族波段買點（13:00 尾盤買、抱 40 個交易日）：大紅實心三角形＋「波」
     for (let i = a; i < b; i++) {
-      const sg = SW[rows[i].d]; if (!sg) continue; const x = X(i), sz = Math.max(8, Math.min(12, bw * 0.75)), y = Y(rows[i].l) + 12 + (L.sig[i] === 'buy' ? 6 : 0);
+      const sg = SW[rows[i].d]; if (!sg) continue; const x = X(i), sz = Math.max(8, Math.min(12, bw * 0.75)), y = Y(rows[i].l) + 12 + (L.sig[i] === 'buy' ? 6 + off : 0);
       g.beginPath(); g.moveTo(x, y); g.lineTo(x - sz, y + sz * 1.7); g.lineTo(x + sz, y + sz * 1.7); g.closePath();
       g.fillStyle = '#ff1f1f'; g.strokeStyle = '#fff'; g.lineWidth = 1.4; g.fill(); g.stroke();
       g.fillStyle = '#fff'; g.font = `bold ${Math.round(sz * 0.9)}px system-ui`; g.textAlign = 'center'; g.textBaseline = 'middle';
@@ -199,5 +203,11 @@
     window.addEventListener('keydown', e => { if (e.target.tagName === 'INPUT') return; if (e.key === 'ArrowLeft') this.step(-1); if (e.key === 'ArrowRight') this.step(1); if (e.key === '+' || e.key === '=') this.zoom(1 / 1.2); if (e.key === '-') this.zoom(1.2); });
   };
 
+  // 圖上要標什麼：轉折（股神式箭頭＋價格）、買賣點（我們回測的波段／短線買點、賣點）；記在這台裝置
+  Chart.marks = () => { try { return { turn: true, own: true, ...JSON.parse(localStorage.getItem('chartMarks') || '{}') }; } catch (e) { return { turn: true, own: true }; } };
+  Chart.markBar = function (onChange) { const box = document.createElement('span'); box.className = 'markbar';
+    const draw = () => { const M = Chart.marks(); box.innerHTML = `<button class="ghost small ${M.turn ? 'on' : ''}" data-mk="turn">轉折</button><button class="ghost small ${M.own ? 'on' : ''}" data-mk="own">買賣點</button>`; };
+    draw(); box.onclick = e => { const t = e.target.closest('[data-mk]'); if (!t) return; const M = Chart.marks(); M[t.dataset.mk] = !M[t.dataset.mk]; try { localStorage.setItem('chartMarks', JSON.stringify(M)); } catch (e2) {} draw(); onChange && onChange(); };
+    return box; };
   G.Chart = Chart; G.ChartColors = C;
 })(window);

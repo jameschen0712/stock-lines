@@ -78,7 +78,7 @@
   }
 
   // ---------- 載入資料、算好整段的操作 ----------
-  let D = null, S0 = 0, S1 = 0, K = 0, PLAY = null, CH = null, EQC = null, BUSY = false, MODE = 'one', PF = null;
+  let RUNID = 0; let D = null, S0 = 0, S1 = 0, K = 0, PLAY = null, CH = null, EQC = null, BUSY = false, MODE = 'one', PF = null;
   let SIGS = null;
   async function signals(code) {
     if (!SIGS) SIGS = await fetch('data/signals.json').then(r => r.json()).catch(() => ({ s: {}, w: {}, built: '' }));
@@ -106,8 +106,8 @@
     stop(); $('#pbGo').disabled = true; $('#pbGo').textContent = '讀取中…';
     try {
       localStorage.setItem('pbCode', code); localStorage.setItem('pbStrat', SK); history.replaceState(null, '', '#' + code + (SK !== 'safe' ? ':' + SK : ''));
-      const [J, sig, st] = await Promise.all([LinesAPI(sb, code, { tf: 'd' }), SK === 'safe' ? signals(code) : trendSignals(code, SK), sb.from('stocks').select('name').eq('code', code).maybeSingle()]);
-      if (!J.rows || J.rows.length < 100) throw new Error('這檔資料不足');
+      const my = ++RUNID; const [J, sig, st] = await Promise.all([LinesAPI(sb, code, { tf: 'd' }), SK === 'safe' ? signals(code) : trendSignals(code, SK), sb.from('stocks').select('name').eq('code', code).maybeSingle()]);
+      if (my !== RUNID) return; if (!J.rows || J.rows.length < 100) throw new Error('這檔資料不足');
       const rows = J.rows; let s0 = rows.findIndex(r => r.d >= from); let s1 = -1; for (let i = rows.length - 1; i >= 0; i--) if (rows[i].d <= to) { s1 = i; break; }
       if (s0 < 0 || s1 < s0 + 5) throw new Error('這段期間沒有足夠的交易日');
       s0 = Math.max(s0, 60);
@@ -239,12 +239,12 @@
   async function candYear(SK, y) { const k = SK + y; if (!CANDC[k]) CANDC[k] = fetch(`data/cand/${SK}/${y}.json`).then(r => r.ok ? r.json() : null).catch(() => null); return CANDC[k]; }
   async function startPF() {
     const SK = $('#pbStrat').value, from = $('#pbFrom').value, to = $('#pbTo').value; if (!from || !to || from >= to) { alert('請選開始和結束日期（開始要早於結束）'); return; }
-    stop(); $('#pbGo').disabled = true; $('#pbGo').textContent = '讀取中…';
+    stop(); const my = ++RUNID; $('#pbGo').disabled = true; $('#pbGo').textContent = '讀取中…';
     try {
       const f = FL(); localStorage.setItem('pbStrat', SK); localStorage.setItem('pbFilt', JSON.stringify(f)); history.replaceState(null, '', '#:' + SK);
       const IDX = await fetch('data/cand/index.json').then(r => r.json());
       const ys = IDX.years.filter(y => y >= from.slice(0, 4) && y <= to.slice(0, 4)); if (!ys.length) throw new Error(`資料從 ${IDX.years[0]} 年開始`);
-      const Y = (await Promise.all(ys.map(y => candYear(SK, y)))).filter(Boolean);
+      const Y = (await Promise.all(ys.map(y => candYear(SK, y)))).filter(Boolean); if (my !== RUNID) return;
       // 全域日期索引
       const G = {}, cand = {}, names = {}, px = {}, gd = [], gix = [], gix60 = [];
       for (const J of Y) { const ds = J.dates.split(',').map(x => '20' + x.slice(0, 2) + '-' + x.slice(2, 4) + '-' + x.slice(4)); ds.forEach((d, i) => { gd[J.a + i] = d; gix[J.a + i] = J.ix[i]; gix60[J.a + i] = J.ix60[i]; cand[J.a + i] = J.cand[i]; });

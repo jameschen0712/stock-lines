@@ -1,5 +1,6 @@
 // 帶登入憑證呼叫網站自己的 /api：憑證失效（例如在別的裝置改了密碼）就先換新一次，還是不行就登出回登入畫面
 window.authFetch = async function (sb, url) {
+  if (sb && !window.__sb) window.__sb = sb; // 給共用元件（病歷卡的小 K 線）用
   const call = s => fetch(url, { headers: { Authorization: 'Bearer ' + (s ? s.access_token : '') } });
   let { data } = await sb.auth.getSession(); let r = await call(data.session);
   if (r.status === 401) {

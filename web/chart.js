@@ -6,7 +6,7 @@
     up: '#ef4444', dn: '#22c55e', idx: '#8a9bc4',
     trendUp: 'rgba(248,113,113,.55)', trendDn: 'rgba(52,211,153,.55)', trendLine: '#e5e7eb',
     flowUp: '#f4b740', flowDn: '#5b9cf2', mom: '#c084fc',
-    state: ['#ef4444', '#f59e0b', '#38bdf8', '#22c55e'], cross: 'rgba(255,255,255,.35)'
+    state: ['#ef4444', '#22d3ee', '#e040fb', '#22c55e'], cross: 'rgba(255,255,255,.35)'
   };
   const fmt = (v, d = 2) => Number.isFinite(v) ? v.toLocaleString('zh-TW', { minimumFractionDigits: d, maximumFractionDigits: d }) : '—';
 
@@ -67,7 +67,7 @@
     // 26 日均線（細線）
     g.strokeStyle = 'rgba(255,255,255,.28)'; g.lineWidth = 1; g.beginPath(); let st = false;
     for (let i = a; i < b; i++) { const v = L.m26[i]; if (!Number.isFinite(v)) continue; st ? g.lineTo(X(i), Y(v)) : g.moveTo(X(i), Y(v)); st = true; } g.stroke();
-    // K 線：顏色＝多空狀態（多頭強紅、多頭整理橘、空頭反彈藍、空頭綠）；資料不足時灰色
+    // K 線：顏色＝多空狀態（多頭強紅、多頭整理青、空頭反彈桃紅、空頭綠（和股神系統一樣））；資料不足時灰色
     const cw = Math.max(1, Math.min(14, bw * 0.66));
     for (let i = a; i < b; i++) {
       const r = rows[i], s0 = L.state[i], col = s0 == null ? '#64748b' : C.state[s0], x = X(i);
@@ -207,7 +207,7 @@
   };
 
   // 圖上要標什麼：轉折（股神式箭頭＋價格）、買賣點（我們回測的波段／短線買點、賣點）；記在這台裝置
-  Chart.marks = () => { try { return { turn: true, own: true, ...JSON.parse(localStorage.getItem('chartMarks') || '{}') }; } catch (e) { return { turn: true, own: true }; } };
+  Chart.marks = () => { try { return { turn: true, own: false, ...JSON.parse(localStorage.getItem('chartMarks') || '{}') }; } catch (e) { return { turn: true, own: false }; } };
   Chart.markBar = function (onChange) { const box = document.createElement('span'); box.className = 'markbar';
     const draw = () => { const M = Chart.marks(); box.innerHTML = `<button class="ghost small ${M.turn ? 'on' : ''}" data-mk="turn">轉折</button><button class="ghost small ${M.own ? 'on' : ''}" data-mk="own">買賣點</button>`; };
     draw(); box.onclick = e => { const t = e.target.closest('[data-mk]'); if (!t) return; const M = Chart.marks(); M[t.dataset.mk] = !M[t.dataset.mk]; try { localStorage.setItem('chartMarks', JSON.stringify(M)); } catch (e2) {} draw(); onChange && onChange(); };

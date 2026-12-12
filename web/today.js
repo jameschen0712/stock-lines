@@ -233,7 +233,7 @@
   }
 
   // ---------- 持股健檢：用三條線描述現況（不是回測過的賣出規則） ----------
-  const STN = [['多頭強', '#ef4444'], ['多頭整理', '#f59e0b'], ['空頭反彈', '#38bdf8'], ['空頭', '#22c55e']];
+  const STN = [['多頭強', '#ef4444'], ['多頭整理', '#22d3ee'], ['空頭反彈', '#e040fb'], ['空頭', '#22c55e']];
   function healthOf(code, now, ph) {
     const J = HIST[code]; if (!J || !J.rows || J.rows.length < 80) return null; // 三條線由伺服器算好（含今天盤中）
     const R = J.rows, L = J.L, n = R.length - 1, rows = R;

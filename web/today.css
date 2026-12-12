@@ -228,3 +228,4 @@ a.mcard.mlink{display:block;color:inherit;text-decoration:none;cursor:pointer}a.
 .tfbar .markbar{display:inline-flex!important;margin-left:6px}
 @media (max-width:700px){.tfbar .markbar{flex:1 1 100%;margin:4px 0 0}.tfbar .markbar button{flex:1}}
 .tfbar .markbar button.on{background:#1e293b;color:#fff;border-color:#64748b}
+.pck{margin:6px 0}.pck summary{cursor:pointer;color:var(--muted)}.pck .mini canvas{width:100%;height:320px;display:block}.pck .mtitle{margin:4px 0}

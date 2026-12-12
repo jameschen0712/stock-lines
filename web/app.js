@@ -131,7 +131,7 @@
 
   // ---------- 當日資訊 ----------
   const fmt = (v, d) => Number.isFinite(v) ? v.toLocaleString('zh-TW', { minimumFractionDigits: d ?? (Math.abs(v) >= 1000 ? 0 : 2), maximumFractionDigits: d ?? (Math.abs(v) >= 1000 ? 0 : 2) }) : '—';
-  const ST = [['多頭強', '#ef4444'], ['多頭整理', '#f59e0b'], ['空頭反彈', '#38bdf8'], ['空頭', '#22c55e']];
+  const ST = [['多頭強', '#ef4444'], ['多頭整理', '#22d3ee'], ['空頭反彈', '#e040fb'], ['空頭', '#22c55e']];
   function showInfo(i) {
     if (!cur) return; const r = cur.rows[i], p = cur.rows[i - 1], L = cur.L;
     const base = r.ref ?? (p ? p.rc : r.rc), ch = r.rc - base;

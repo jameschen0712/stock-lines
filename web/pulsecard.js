@@ -19,6 +19,7 @@
         ${n ? `<p class="nw"><b>盤中：</b>${esc(n.text)}</p>` : ''}
         <div class="meta">${c.hold ? `<span>損益 <b class="${cls(H.pnl)}">${pct(H.pnlPct)}</b>（${fmt(H.pnl, 0)}）</span><span>占 ${p0(H.weight)}</span>` : ''}<span>${esc(c.ind.stateName)}</span>${ch && ch.read[0] ? `<span>${esc(ch.read[0].replace(/（.*?）/, ''))}</span>` : ''}</div>
         <div class="lv">${lv.map(l => `<span class="${l.price < c.price ? 'below' : 'above'}"><i>${esc(l.label)}</i>${fmt(l.price)}</span>`).join('')}</div>
+        ${window.MiniChart ? `<details class="pck" data-code="${esc(c.code)}"><summary>看 K 線（轉折箭頭）</summary><div class="mini"><div class="mtitle muted small">讀取中…</div><canvas></canvas></div></details>` : ''}
         <details${open ? ' open' : ''}><summary>看完整病歷</summary>${detailHtml(c)}</details>
       </article>`;
     };
@@ -40,5 +41,7 @@
     rows.push('<p class="muted small">這些是依資料整理的條件與參考價位，不是回測過的賣出規則，也不是投資建議。</p>');
     return `<div class="det">${rows.join('')}</div>`;
   }
+  // 病歷卡的 K 線：打開時才讀
+  document.addEventListener('toggle', e => { const d = e.target; if (!d.classList || !d.classList.contains('pck') || !d.open || d.dataset.loaded) return; d.dataset.loaded = 1; if (window.MiniChart && window.__sb) MiniChart(window.__sb, d.dataset.code, d.querySelector('.mini'), []); }, true);
   G.PulseUI = { card, detail: detailHtml, LIGHT, p0 };
 })(window);

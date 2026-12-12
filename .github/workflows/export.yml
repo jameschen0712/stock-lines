@@ -1,0 +1,20 @@
+name: 匯出資料庫行情（研究用，手動）
+on:
+  workflow_dispatch:
+    inputs:
+      from: { description: '開始', default: '2026-01-01' }
+      to: { description: '結束', default: '2026-12-31' }
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - run: node updater/history.js dbexport ${{ github.event.inputs.from }} ${{ github.event.inputs.to }} recent.jsonl && gzip recent.jsonl
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+      - uses: actions/upload-artifact@v4
+        with: { name: 'recent', path: 'recent.jsonl.gz', retention-days: 7 }

@@ -63,6 +63,8 @@
       $('#pbModeNote').textContent = m === 'pf' ? '系統每天收盤從全市場整理出符合策略的股票，自己決定買哪幾檔、每檔放多少錢（總資產的 1/10，可買零股），最多同時 10 檔。' : '看一檔股票照策略怎麼買賣。'; localStorage.setItem('pbMode', m); };
     document.querySelectorAll('[name=pbm]').forEach(r => r.onchange = () => setMode(r.value));
     try { const f = JSON.parse(localStorage.getItem('pbFilt') || 'null'); if (f) { $('#fMk').value = f.mk || ''; $('#fChp').value = f.chp || 1; $('#fVal').value = f.val || 0; $('#fPrice').value = f.price || ''; $('#fMa6').checked = !!f.ma6; $('#fVol').checked = !!f.vol; $('#fHot').checked = !!f.hot; $('#fSlots').value = f.slots || 10; (f.who || []).forEach(w => { const x = document.querySelector(`[data-fch="${w}"]`); if (x) x.checked = true; }); } } catch (e) {}
+    $('#fFit').onclick = () => { const P = (STRATS[$('#pbStrat').value] || {}).preset; $('#fReset').onclick(); if (!P) { $('#fFitMsg').textContent = '這個策略沒有特別建議的類型。'; return; }
+      $('#fMk').value = P.mk || ''; $('#fVal').value = String(P.val || 0); $('#fChp').value = String(P.chp || 5); (P.who || []).forEach(w => { const x = document.querySelector(`[data-fch="${w}"]`); if (x) x.checked = true; }); $('#fFitMsg').textContent = '已套用建議條件。'; };
     $('#fReset').onclick = () => { document.querySelectorAll('#pbFilt input[type=checkbox]').forEach(x => x.checked = false); $('#fMk').value = ''; $('#fVal').value = '0'; $('#fPrice').value = ''; $('#fChp').value = '1'; $('#fSlots').value = '10'; };
     setMode(location.hash.startsWith('#:') || location.hash === '#pf' ? 'pf' : code0 ? 'one' : (localStorage.getItem('pbMode') || 'one'));
     $('#pbSpeed').oninput = () => { $('#pbSpeedV').textContent = (+$('#pbSpeed').value).toFixed(1) + ' 秒／天'; if (PLAY) { stop(); play(); } };

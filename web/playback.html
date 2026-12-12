@@ -47,7 +47,7 @@
         <label>股價<select id="fPrice" class="sel"><option value="">不限</option><option value="0-50">50 元以下</option><option value="50-200">50～200 元</option><option value="200-500">200～500 元</option><option value="500-">500 元以上</option></select></label>
         <label>最多同時<select id="fSlots" class="sel"><option value="5">5 檔</option><option value="10" selected>10 檔</option><option value="20">20 檔</option></select></label>
         <div class="fl"><label class="chk"><input type="checkbox" id="fMa6">均線多頭排列（月季半年年 6/6）</label><label class="chk"><input type="checkbox" id="fVol">當天爆量（2 倍以上）</label><label class="chk"><input type="checkbox" id="fHot">沒過熱（近 20 日漲幅 30% 以內）</label></div>
-        <button class="ghost small" id="fReset" type="button">清除條件</button>
+        <button class="small" id="fFit" type="button">套用這個策略建議的股票類型</button> <button class="ghost small" id="fReset" type="button">清除條件</button> <span id="fFitMsg" class="small muted"></span>
       </div>
       <p class="muted small">法人買賣超資料從 2023 年 7 月開始；勾了法人條件，之前的日子不會買。條件越多買點越少，結果不一定比較好。</p>
     </details>

@@ -199,7 +199,7 @@ function buildPlan(stocks, rowsByCode, index, chips = {}) {
     rank('t'); rank('y');
     const rank60 = key => { const a = SU.slice().sort((p, q) => q[key].r60 - p[key].r60); a.forEach((x, i) => x[key].rk60 = i / a.length); }; rank60('t'); rank60('y');
     const mk = IX[N - 1] > TX60[N - 1], mkY = IX[N - 2] > TX60[N - 2];
-    const item = x => ({ code: x.u.code, name: x.u.name, close: x.u.R[x.u.n - 1].raw.c, chg: +(x.u.R[x.u.n - 1].raw.c / x.u.R[x.u.n - 2].raw.c - 1).toFixed(4), r120: +x.t.r120.toFixed(4), rk: +x.t.rk.toFixed(4), val20: Math.round(x.u.val20), ch: chips[x.u.code] || null });
+    const item = x => ({ code: x.u.code, name: x.u.name, close: x.u.R[x.u.n - 1].raw.c, chg: +(x.u.R[x.u.n - 1].raw.c / x.u.R[x.u.n - 2].raw.c - 1).toFixed(4), r120: +x.t.r120.toFixed(4), rk: +x.t.rk.toFixed(4), val20: Math.round(x.u.val20), otc: !x.u.tw, ch: chips[x.u.code] || null });
     for (const x of SU) {
       if (mk && x.t.rk < 0.05 && x.t.bull) strat.mom.push({ ...item(x), new: !(mkY && x.y.rk < 0.05 && x.y.bull) });
       if (mk && x.t.rk60 < 0.05) strat.gm.push({ ...item(x), r60: +x.t.r60.toFixed(4), rk60: +x.t.rk60.toFixed(4), new: !(mkY && x.y.rk60 < 0.05) });

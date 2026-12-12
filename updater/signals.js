@@ -20,7 +20,11 @@ async function makePlan() {
   const chips = {}; try { const d5 = index.slice(-5).map(r => r.d), last = d5.at(-1);
     const C = await selectAll(`chips?select=code,d,fi,it,dl&d=gte.${d5[0]}&order=code`);
     for (const r of C) { const x = chips[r.code] = chips[r.code] || [0, 0, 0, 0, 0, 0]; const v = [+r.fi || 0, +r.it || 0, +r.dl || 0]; for (let k = 0; k < 3; k++) { x[k + 3] += v[k]; if (r.d === last) x[k] = v[k]; } } } catch (e) { console.log('籌碼讀取失敗：', e.message); }
-  return { plan: buildPlan(stocks, rows, index, chips), rows };
+  const plan = buildPlan(stocks, rows, index, chips);
+  // 策略模擬持股：接續前一個交易日的計畫
+  try { const prev = (await db.select(`daily_plan?select=d,data->port&d=lt.${plan.d}&order=d.desc&limit=1`))[0];
+    plan.port = require('./portfolio').step(prev ? { d: prev.d, port: prev.port } : null, plan, rows, index); } catch (e) { console.log('模擬持股計算失敗：', e.message); }
+  return { plan, rows };
 }
 async function run() {
   const { plan, rows } = await makePlan();

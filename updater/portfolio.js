@@ -1,0 +1,84 @@
+// 策略模擬持股（系統自己照規則操作 100 萬）：每天收盤後，從「前一個交易日的計畫」接著算今天發生的買賣，再排好明天的動作。
+// 同一天重跑會得到同樣結果（永遠從 d 之前最後一份計畫接續）。
+//   gm 股脈祕法、mom 強勢順勢、brk 突破新高：前一天收盤的名單 → 今天開盤買；前一天收盤觸發賣點 → 今天開盤賣；最多 10 檔，每檔分總資產 1/10
+//   safe 撿便宜：今天 13:00 的波段買點 → 今天收盤買；抱 40 個交易日收盤賣
+// 閒置資金：gm 在大盤季線上時放 0050（用大盤漲跌近似），safe 一律放 0050。
+const { adjust } = require('./plan');
+const KEYS = ['gm', 'mom', 'brk', 'safe'], SLOTS = 10, CAP = 1e6, FEE = 0.001425, TAX = 0.003;
+const fee = a => Math.max(1, Math.round(a * FEE));
+const r2 = v => Math.round(v * 100) / 100;
+const sma = (a, n, k) => { let t = 0; for (let j = k - n + 1; j <= k; j++) t += a[j]; return t / n; };
+
+function step(prevPlan, plan, rowsByCode, index) {
+  const d = plan.d, days = index.map(r => r.d), n = days.length, IX = index.map(r => +r.c);
+  const ix = IX[n - 1], ixPrev = IX[n - 2], tx60 = sma(IX, 60, n - 1), s59ix = IX.slice(n - 59).reduce((a, b) => a + b, 0);
+  const mkUp = ix > tx60;
+  // 個股資料（原始價、還原價、缺口）只在需要時算
+  const cacheS = {};
+  const S = code => { if (code in cacheS) return cacheS[code]; const raw = rowsByCode[code]; if (!raw || !raw.length) return (cacheS[code] = null);
+    const R = adjust(raw); const k = R.length - 1; const C = R.map(r => r.c); const off = R[k].raw.c - C[k];
+    const today = R[k].d === d ? R[k] : null, prev = today ? R[k - 1] : R[k];
+    const gap = today && k > 0 ? (R[k - 1].raw.c - R[k - 1].c) - (today.raw.c - today.c) : 0;
+    const o = { R, k, C, off, today, prev, gap, name: null }; return (cacheS[code] = o); };
+  const names = {}; for (const L of [plan.buys || [], plan.swing || [], ...Object.values(plan.strat || {}).filter(Array.isArray)]) for (const x of L) if (x.code) names[x.code] = x.name;
+  const prevPort = (prevPlan && prevPlan.port) || {};
+  const out = { d, mkUp, ix: r2(ix), tx60: r2(tx60), ixSellBelow: r2(0.97 * s59ix / (60 - 0.97)), ixBuyAbove: r2(s59ix / 59) };
+  for (const key of KEYS) {
+    const P = prevPort[key] ? JSON.parse(JSON.stringify(prevPort[key])) : null;
+    if (!P || !prevPlan || prevPlan.d >= d) { out[key] = plan_(key, { start: d, cash: CAP, park: 0, hold: [], done: [], eq: [[d, CAP]], ev: [] }); continue; }
+    const st = P; st.ev = []; // 今天發生的事
+    const eqPrev = st.eq.length ? st.eq[st.eq.length - 1][1] : CAP;
+    if (st.park && (key === 'gm' || key === 'safe')) st.park *= ix / ixPrev;
+    // 1. 除權息、分割
+    for (const h of st.hold) { const s = S(h.code); if (!s || !s.today || !(s.gap > 0.011)) continue; const pc = s.prev.raw.c;
+      if (s.gap / pc > 0.15 && s.gap < pc) { const f = pc / (pc - s.gap); h.sh = Math.round(h.sh * f); h.ep = r2(h.ep / f); st.ev.push(['split', h.code, h.sh]); }
+      else { const c = Math.round(s.gap * h.sh); st.cash += c; h.div = (h.div || 0) + c; st.ev.push(['div', h.code, c]); } }
+    if (key !== 'safe') {
+      // 2. 開盤賣（昨天收盤觸發的）
+      for (const h of [...st.hold]) { if (!h.exit) continue; const s = S(h.code); if (!s || !s.today) continue; sell(st, h, s.today.raw.o, h.exit); }
+      // 3. 開盤買（昨天收盤的名單，照順序補滿）
+      const per = eqPrev / SLOTS;
+      for (const c of (P.act && P.act.buy) || []) { if (st.hold.length >= SLOTS) break; if (st.hold.some(h => h.code === c.code)) continue; const s = S(c.code); if (!s || !s.today) continue;
+        const t = s.today.raw, pc = s.prev.raw.c; if (t.o === t.h && t.o === t.l && t.o >= pc * 1.095) { st.ev.push(['skip', c.code, '一字漲停買不到']); continue; }
+        if (st.cash < per && st.park > 0) { const tk = Math.min(per - st.cash, st.park); st.park -= tk; st.cash += tk; }
+        const amt = Math.min(per, st.cash); if (amt < per * 0.3) break; const sh = Math.floor(amt / (t.o * (1 + FEE))); if (sh < 1) break;
+        const inv = sh * t.o; st.cash -= inv + fee(inv); st.hold.push({ code: c.code, name: c.name, d, ep: t.o, sh, inv, div: 0, why: c.why || '' }); st.ev.push(['buy', c.code, sh, t.o]); }
+    } else {
+      // 撿便宜：收盤賣（抱滿 40 個交易日）、收盤買（今天的波段買點）
+      for (const h of [...st.hold]) { const held = days.length - 1 - days.indexOf(h.d); const s = S(h.code); if (!s || !s.today) continue; if (days.indexOf(h.d) >= 0 && held >= 40) sell(st, h, s.today.raw.c, 'hold40'); }
+      const eq0 = st.cash + st.park + st.hold.reduce((a, h) => { const s = S(h.code); return a + h.sh * (s ? s.R[s.k].raw.c : h.ep); }, 0), per = eq0 / SLOTS;
+      for (const x of plan.swing || []) { if (st.hold.length >= SLOTS) break; if (st.hold.some(h => h.code === x.code)) continue; const s = S(x.code); if (!s || !s.today) continue; const t = s.today.raw;
+        if (t.h === t.l && t.c >= s.prev.raw.c * 1.095) continue; if (st.cash < per) { const tk = Math.min(per - st.cash, st.park); st.park -= tk; st.cash += tk; }
+        const amt = Math.min(per, st.cash); if (amt < per * 0.3) break; const sh = Math.floor(amt / (t.c * (1 + FEE))); if (sh < 1) break; const inv = sh * t.c; st.cash -= inv + fee(inv);
+        st.hold.push({ code: x.code, name: x.name, d, ep: t.c, sh, inv, div: 0, why: x.why || '' }); st.ev.push(['buy', x.code, sh, t.c]); }
+      if (st.cash > 0) { st.park += st.cash * (1 - FEE); st.cash = 0; }
+    }
+    if (key === 'gm') { if (mkUp) { st.park += st.cash; st.cash = 0; } else { st.cash += st.park; st.park = 0; } }
+    // 4. 收盤市值
+    const eq = st.cash + st.park + st.hold.reduce((a, h) => { const s = S(h.code); return a + h.sh * (s ? s.R[s.k].raw.c : h.ep); }, 0);
+    st.eq.push([d, Math.round(eq)]); if (st.eq.length > 400) st.eq.splice(0, st.eq.length - 400);
+    out[key] = plan_(key, st);
+  }
+  return out;
+
+  function sell(st, h, px, why) { const amt = px * h.sh, net = amt - fee(amt) - Math.round(amt * TAX); st.cash += net; const pnl = net + (h.div || 0) - h.inv - fee(h.inv);
+    st.done.unshift({ code: h.code, name: h.name, d0: h.d, d1: d, ep: h.ep, xp: r2(px), sh: h.sh, pnl: Math.round(pnl), r: +(pnl / (h.inv + fee(h.inv))).toFixed(4), why }); if (st.done.length > 60) st.done.length = 60;
+    st.hold.splice(st.hold.indexOf(h), 1); st.ev.push(['sell', h.code, h.sh, r2(px), why]); }
+
+  // 收盤後：標出明天開盤要賣的、明天要買的、盤中要盯的價位
+  function plan_(key, st) {
+    for (const h of st.hold) { const s = S(h.code); h.exit = null; h.px = s ? s.R[s.k].raw.c : h.ep; if (!s) continue; const { C, k, off } = s; h.name = h.name || names[h.code] || h.code;
+      if (key === 'safe') { const i0 = days.indexOf(h.d); h.left = i0 >= 0 ? 40 - (n - 1 - i0) : null; continue; }
+      if (key === 'brk') { const m20 = sma(C, 20, k), m60 = sma(C, 60, k); if (m20 < m60) h.exit = 'm2060';
+        const s59 = C.slice(k - 58, k + 1).reduce((a, b) => a + b, 0), s19 = C.slice(k - 18, k + 1).reduce((a, b) => a + b, 0); h.thr = r2((s59 - 3 * s19) / 2 + off); h.thrWhy = '月線跌破季線'; }
+      else { if (C[k] < sma(C, 60, k)) h.exit = 'ma60'; else if (ix < tx60 * 0.97) h.exit = 'mk';
+        const s59 = C.slice(k - 58, k + 1).reduce((a, b) => a + b, 0); h.thr = r2(s59 / 59 + off); h.thrWhy = '跌破季線'; } }
+    const L = key === 'safe' ? [] : ((plan.strat || {})[key] || []);
+    const keep = st.hold.filter(h => !h.exit).length;
+    const buy = L.filter(x => !st.hold.some(h => h.code === x.code)).slice(0, Math.max(0, SLOTS - keep) + 5).map(x => ({ code: x.code, name: x.name, close: x.close,
+      why: key === 'gm' ? `近三個月漲 ${(x.r60 * 100).toFixed(1)}%（前 ${(x.rk60 * 100).toFixed(1)}%）` : key === 'mom' ? `近半年漲 ${(x.r120 * 100).toFixed(1)}%（前 ${(x.rk * 100).toFixed(1)}%）` : '創 20 日新高、站上季線' }));
+    st.act = { sell: st.hold.filter(h => h.exit).map(h => ({ code: h.code, name: h.name, sh: h.sh, why: h.exit })), buy, slots: Math.max(0, SLOTS - keep) };
+    return st;
+  }
+}
+module.exports = { step };

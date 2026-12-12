@@ -207,6 +207,14 @@ function buildPlan(stocks, rowsByCode, index, chips = {}) {
       if (mk && x.t.hi && !x.y.hi) strat.brk.push({ ...item(x), new: true });
     }
     strat.mom.sort((a, b) => a.rk - b.rk); strat.pull.sort((a, b) => a.rk - b.rk); strat.brk.sort((a, b) => b.val20 - a.val20); strat.gm.sort((a, b) => a.rk60 - b.rk60);
+    // 盤中預覽：明天的名單（用即時價當作明天收盤）要的基準價（已換成原始價）
+    { const cut = (key, f) => { const v = SU.map(x => x.t[f]).filter(Number.isFinite).sort((a, b) => b - a); return v[Math.floor(v.length * 0.05)]; };
+      const raw = (u, i) => +(u.C[i] + (u.R[u.n - 1].raw.c - u.C[u.n - 1])).toFixed(2);
+      const top = (f, m) => SU.slice().sort((a, b) => b.t[f] - a.t[f]).slice(0, m);
+      strat.near = { gm: { cut: +cut('gm', 'r60').toFixed(4), list: top('r60', 120).map(x => [x.u.code, x.u.name, raw(x.u, x.u.n - 60)]) },
+        mom: { cut: +cut('mom', 'r120').toFixed(4), list: top('r120', 120).map(x => [x.u.code, x.u.name, raw(x.u, x.u.n - 120), x.t.bull ? 1 : 0]) },
+        brk: { list: SU.filter(x => !x.t.hi).map(x => { const u = x.u, n = u.n; let hh = -Infinity, s59 = 0; for (let j = n - 20; j < n; j++) hh = Math.max(hh, u.C[j]); for (let j = n - 59; j < n; j++) s59 += u.C[j];
+          const off = u.R[n - 1].raw.c - u.C[n - 1]; return [u.code, u.name, +(hh + off).toFixed(2), +(s59 / 59 + off).toFixed(2), u.R[n - 1].raw.c, Math.round(u.val20)]; }).filter(z => z[4] >= z[2] * 0.95).sort((a, b) => b[5] - a[5]).slice(0, 120) } }; }
     strat.mkt = { above60: mk, close: IX[N - 1], ma60: +TX60[N - 1].toFixed(2), exit: IX[N - 1] < TX60[N - 1] * 0.97 };
   }
   return { d, generated: new Date().toISOString(), market, rules: RULES, r20cut: +r20cut.toFixed(4), panicN: PANIC_N, buys, watch, strong, swing, signals, sells, state, crosses, strat };

@@ -80,27 +80,30 @@
     }
     // 模擬區：虛線分隔＋標示
     const GF = this.data.ghostFrom; if (GF != null && GF >= a && GF < b) { const xg = X(GF) - bw / 2; g.strokeStyle = '#38bdf8'; g.setLineDash([4, 4]); g.beginPath(); g.moveTo(xg, m0); g.lineTo(xg, lay.axisY); g.stroke(); g.setLineDash([]); g.fillStyle = '#38bdf8'; g.font = 'bold 12px system-ui'; g.fillText('模擬（歷史相似走勢）▶', xg + 6, m0 + 14); g.font = '11px system-ui, -apple-system, "Noto Sans TC", sans-serif'; }
-    // 多空轉折（三條線短線翻多／翻空）：和股神系統一樣，綠色向下箭頭標當天最高價、紅色向上箭頭標當天最低價
-    const MK = Chart.marks(), TURN = MK.turn, OWN = MK.own, off = TURN ? 20 : 0;
-    const px = v => v >= 1000 ? (Math.round(v * 10) / 10).toLocaleString('en-US', { maximumFractionDigits: 1 }).replace(/,/g, '') : String(Math.round(v * 100) / 100);
+    // 轉折（和股神系統一樣）：K 棒換顏色的那天標箭頭。轉成多頭強／空頭反彈 → 向上箭頭標當天最低價；
+    // 轉成多頭整理／空頭 → 向下箭頭標當天最高價。箭頭顏色＝轉成的 K 棒顏色，價格用還原後的價格（跟圖上刻度一致）
+    const MK = Chart.marks(), TURN = MK.turn, OWN = MK.own;
+    const TR = L.state.map((s, i) => i > 0 && s != null && L.state[i - 1] != null && s !== L.state[i - 1] ? (s === 0 || s === 2 ? 'up' : 'dn') : null);
+    const off = TURN ? 20 : 0;
+    const px = v => { const r = Math.round(v * 100) / 100; return Number.isInteger(r) ? String(r) : r.toFixed(Math.abs(r * 10 - Math.round(r * 10)) < 1e-6 ? 1 : 2); };
     if (TURN) for (let i = a; i < b; i++) {
-      const s = L.sig[i]; if (!s || (this.data.ghostFrom != null && i >= this.data.ghostFrom)) continue; const x = X(i), w = Math.max(4, Math.min(6, bw * 0.45));
-      g.font = 'bold 11px system-ui, -apple-system, sans-serif'; g.textAlign = 'center';
-      if (s === 'buy') { const y = Y(rows[i].l) + 5; g.fillStyle = C.up; g.beginPath(); g.moveTo(x, y); g.lineTo(x - w, y + w * 1.4); g.lineTo(x + w, y + w * 1.4); g.closePath(); g.fill(); g.fillRect(x - 1, y + w * 1.4, 2, 4);
-        if (!this.data.blind) g.fillText(px(rows[i].rl ?? rows[i].l), x, y + w * 1.4 + 15); }
-      else { const y = Y(rows[i].h) - 5; g.fillStyle = C.dn; g.beginPath(); g.moveTo(x, y); g.lineTo(x - w, y - w * 1.4); g.lineTo(x + w, y - w * 1.4); g.closePath(); g.fill(); g.fillRect(x - 1, y - w * 1.4 - 4, 2, 4);
-        if (!this.data.blind) g.fillText(px(rows[i].rh ?? rows[i].h), x, y - w * 1.4 - 7); }
+      const s = TR[i]; if (!s || (this.data.ghostFrom != null && i >= this.data.ghostFrom)) continue; const x = X(i), w = Math.max(4, Math.min(6, bw * 0.45)), col = C.state[L.state[i]];
+      g.font = 'bold 11px system-ui, -apple-system, sans-serif'; g.textAlign = 'center'; g.fillStyle = col;
+      if (s === 'up') { const y = Y(rows[i].l) + 5; g.beginPath(); g.moveTo(x, y); g.lineTo(x - w, y + w * 1.4); g.lineTo(x + w, y + w * 1.4); g.closePath(); g.fill(); g.fillRect(x - 1, y + w * 1.4, 2, 4);
+        if (!this.data.blind) g.fillText(px(rows[i].l), x, y + w * 1.4 + 15); }
+      else { const y = Y(rows[i].h) - 5; g.beginPath(); g.moveTo(x, y); g.lineTo(x - w, y - w * 1.4); g.lineTo(x + w, y - w * 1.4); g.closePath(); g.fill(); g.fillRect(x - 1, y - w * 1.4 - 4, 2, 4);
+        if (!this.data.blind) g.fillText(px(rows[i].h), x, y - w * 1.4 - 7); }
       g.textAlign = 'left';
     }
     // 短線回測買點（A／B／P，隔天開盤買、漲 3～5% 停利）：空心小三角形
     const RS = OWN ? (this.data.rules || {}) : {}, SW = OWN ? (this.data.swing || {}) : {};
     for (let i = a; i < b; i++) {
-      const sg = RS[rows[i].d]; if (!sg || SW[rows[i].d]) continue; const x = X(i), sz = Math.max(4, Math.min(6, bw * 0.4)), y = Y(rows[i].l) + 12 + (L.sig[i] === 'buy' ? 6 + off : 0);
+      const sg = RS[rows[i].d]; if (!sg || SW[rows[i].d]) continue; const x = X(i), sz = Math.max(4, Math.min(6, bw * 0.4)), y = Y(rows[i].l) + 12 + (TR[i] === 'up' ? 6 + off : 0);
       g.beginPath(); g.moveTo(x, y); g.lineTo(x - sz, y + sz * 1.6); g.lineTo(x + sz, y + sz * 1.6); g.closePath(); g.strokeStyle = '#fb923c'; g.lineWidth = 1.5; g.stroke();
     }
     // 賣點（回測有效的風險警示）：綠色倒三角＋「賣」，在 K 線上方
     const SL = OWN ? this.data.sells : null; if (SL) for (let i = a; i < b; i++) {
-      const t = SL[rows[i].d]; if (!t) continue; const x = X(i), sz = Math.max(7, Math.min(11, bw * 0.7)), y = Y(rows[i].h) - 10 - (L.sig[i] === 'sell' ? 6 + off : 0);
+      const t = SL[rows[i].d]; if (!t) continue; const x = X(i), sz = Math.max(7, Math.min(11, bw * 0.7)), y = Y(rows[i].h) - 10 - (TR[i] === 'dn' ? 6 + off : 0);
       g.beginPath(); g.moveTo(x, y); g.lineTo(x - sz, y - sz * 1.6); g.lineTo(x + sz, y - sz * 1.6); g.closePath();
       g.fillStyle = '#16a34a'; g.strokeStyle = '#fff'; g.lineWidth = 1.2; g.fill(); g.stroke();
       g.fillStyle = '#fff'; g.font = `bold ${Math.round(sz * 0.85)}px system-ui`; g.textAlign = 'center'; g.textBaseline = 'middle';
@@ -108,7 +111,7 @@
     }
     // 上班族波段買點（13:00 尾盤買、抱 40 個交易日）：大紅實心三角形＋「波」
     for (let i = a; i < b; i++) {
-      const sg = SW[rows[i].d]; if (!sg) continue; const x = X(i), sz = Math.max(8, Math.min(12, bw * 0.75)), y = Y(rows[i].l) + 12 + (L.sig[i] === 'buy' ? 6 + off : 0);
+      const sg = SW[rows[i].d]; if (!sg) continue; const x = X(i), sz = Math.max(8, Math.min(12, bw * 0.75)), y = Y(rows[i].l) + 12 + (TR[i] === 'up' ? 6 + off : 0);
       g.beginPath(); g.moveTo(x, y); g.lineTo(x - sz, y + sz * 1.7); g.lineTo(x + sz, y + sz * 1.7); g.closePath();
       g.fillStyle = '#ff1f1f'; g.strokeStyle = '#fff'; g.lineWidth = 1.4; g.fill(); g.stroke();
       g.fillStyle = '#fff'; g.font = `bold ${Math.round(sz * 0.9)}px system-ui`; g.textAlign = 'center'; g.textBaseline = 'middle';

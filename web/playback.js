@@ -114,7 +114,7 @@
         if (pos) LOG.push({ i, t: '略過', note: `出現${sw ? '波段' : '短線'}買點，但已經持有一筆，照規則不加碼` });
         else if (sw) { const R = [...new Set(String(sw).split(''))].filter(x => RN[x]); const nm = R.map(x => RN[x]).join('、') || '波段買點';
           buy(i, r.rc, 'swing', R.join('') || 'A', { short: `波段（${nm}）尾盤買，抱 40 個交易日`,
-            html: `<p><b>波段買點：${esc(nm)}</b>。${R.map(x => esc(HOW[x])).join('；')}。</p><p>規則是<b>今天 13:00 尾盤買</b>（這裡用收盤價 ${fmt(r.rc)}），<b>抱 40 個交易日</b>後收盤賣，中間不停損、不停利，不用盯盤。</p><p class="muted small">2015–2026 回測 581 次、85% 賺錢、平均 +23%；最差一筆 −37%，所以每筆只放總資金的一成。</p>` }); }
+            html: `<p><b>波段買點：${esc(nm)}</b>。${R.map(x => esc(HOW[x])).join('；')}。</p><p>規則是<b>今天 13:00 尾盤買</b>（這裡用收盤價 ${fmt(r.rc)}），<b>抱 40 個交易日</b>後收盤賣，中間不停損、不停利，不用盯盤。</p><p class="muted small">2015–2026 回測 581 次、85% 賺錢、平均 +23%；最差一筆 −37%。實際操作建議每筆只放總資金的一成；這裡為了看得清楚，用全部資金做這一檔。</p>` }); }
         else if (i < S1) { pend = { i, rule: sh }; const R = sh[0]; LOG.push({ i, t: '訊號', note: `收盤出現短線買點（${RN[R] || sh}），明天開盤買` }); }
       }
       const eq = cash + (pos ? pos.sh * r.rc : 0); const ix = D.idx[i];

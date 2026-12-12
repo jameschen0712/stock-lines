@@ -105,11 +105,11 @@
     const ev = (i, o) => { (EV[i] = EV[i] || []).push(o); };
     const buy = (i, px, kind, rule, why) => { const sh = Math.floor(cash / (px * 1.001425)); if (sh < 1) return; const cost = px * sh + fee(px * sh); cash -= cost; pos = { kind, rule, i, px, sh, cost, tp: kind === 'short' ? px * (1 + TP[rule[0]]) : null };
       TR.push({ i, side: 'buy' }); LOG.push({ i, t: '買進', px, sh, note: why.short }); ev(i, { side: 'buy', title: `買進 ${D.name}（${kind === 'swing' ? '波段買點' : '短線買點'}）`, html: why.html }); };
-    const sell = (i, px, why, html) => { const amt = px * pos.sh, net = amt - fee(amt) - tax(amt); cash += net; const pnl = net - pos.cost, r = pnl / pos.cost;
+    const sell = (i, px, why, html) => { const amt = px * pos.sh, net = amt - fee(amt) - tax(amt); cash += net; const pnl = net + (pos.div || 0) - pos.cost, r = pnl / pos.cost;
       TR.push({ i, side: 'sell' }); LOG.push({ i, t: '賣出', px, sh: pos.sh, pnl, r, note: why }); CL.push({ r, pnl, days: i - pos.i, kind: pos.kind });
       ev(i, { side: 'sell', title: `賣出 ${D.name}：${pnl >= 0 ? '賺' : '賠'} ${fmt(Math.abs(pnl), 0)} 元（${pct(r)}）`, html: `<p>${html}</p><table class="tbl vtconf"><tr><td>買進</td><td>${esc(rows[pos.i].d)}　${fmt(pos.px)} × ${fmt(pos.sh, 0)} 股</td></tr><tr><td>賣出</td><td>${esc(rows[i].d)}　${fmt(px)}</td></tr><tr><td>持有</td><td>${i - pos.i} 個交易日</td></tr><tr><td>損益</td><td class="${cls(pnl)}">${fmt(pnl, 0)} 元（${pct(r)}，已扣手續費和證交稅）</td></tr></table>` }); pos = null; };
     for (let i = S0; i <= S1; i++) {
-      const r = rows[i], d = r.d;
+      const r = rows[i], d = r.d; corp(rows, i, pos, c => { cash += c; }, LOG);
       // 1. 昨天的短線訊號：今天開盤買
       if (pend && !pos) { const R = pend.rule[0]; buy(i, r.ro, 'short', pend.rule, { short: `短線（${RN[R]}）隔天開盤買，停利 ${fmt(r.ro * (1 + TP[R]))}`,
         html: `<p><b>${esc(RN[R])}</b>：昨天（${esc(rows[pend.i].d)}）收盤出現訊號——${esc(HOW[R])}。</p><p>規則是<b>今天開盤買</b>，買在 ${fmt(r.ro)}；漲到 <b>${fmt(r.ro * (1 + TP[R]))}</b>（+${TP[R] * 100}%）就賣，最多抱 20 個交易日。</p><p class="muted small">${esc(STAT[R])}。</p>` }); }
@@ -134,7 +134,7 @@
         else if (i < S1) { pend = { i, rule: sh }; const R = sh[0]; LOG.push({ i, t: '訊號', note: `收盤出現短線買點（${RN[R] || sh}），明天開盤買` }); }
       }
       const eq = cash + (pos ? pos.sh * r.rc : 0); const ix = D.idx[i];
-      EQ.push({ i, eq, hold: hcash + hsh * r.rc, ix: Number.isFinite(ix) && ix0 ? CAP * ix / ix0 : null, pos: pos ? { ...pos } : null });
+      EQ.push({ i, eq, hold: hcash + hsh * hp * (r.c / rows[S0].c), ix: Number.isFinite(ix) && ix0 ? CAP * ix / ix0 : null, pos: pos ? { ...pos } : null });
     }
     D.EQ = EQ; D.LOG = LOG; D.EV = EV; D.trades = TR; D.CL = CL;
   }
@@ -147,11 +147,11 @@
     const C = rows.map(r => r.c), ma = n => C.map((_, i) => i < n - 1 ? NaN : C.slice(i - n + 1, i + 1).reduce((a, b) => a + b, 0) / n);
     const M60 = ma(60), M10 = ma(10), IXV = D.idx, IX60 = IXV.map((_, i) => { if (i < 59) return NaN; let t = 0; for (let j = i - 59; j <= i; j++) { if (!Number.isFinite(IXV[j])) return NaN; t += IXV[j]; } return t / 60; });
     const ev = (i, o) => { (EV[i] = EV[i] || []).push(o); };
-    const sell = (i, px, why, html) => { const amt = px * pos.sh, net = amt - fee(amt) - tax(amt); cash += net; const pnl = net - pos.cost, r = pnl / pos.cost;
+    const sell = (i, px, why, html) => { const amt = px * pos.sh, net = amt - fee(amt) - tax(amt); cash += net; const pnl = net + (pos.div || 0) - pos.cost, r = pnl / pos.cost;
       TR.push({ i, side: 'sell' }); LOG.push({ i, t: '賣出', px, sh: pos.sh, pnl, r, note: why }); CL.push({ r, pnl, days: i - pos.i });
       ev(i, { side: 'sell', title: `賣出 ${D.name}：${pnl >= 0 ? '賺' : '賠'} ${fmt(Math.abs(pnl), 0)} 元（${pct(r)}）`, html: `<p>${html}</p><table class="tbl vtconf"><tr><td>買進</td><td>${esc(rows[pos.i].d)}　${fmt(pos.px)} × ${fmt(pos.sh, 0)} 股</td></tr><tr><td>賣出</td><td>${esc(rows[i].d)}　${fmt(px)}</td></tr><tr><td>持有</td><td>${i - pos.i} 個交易日（期間最高收盤 ${fmt(pos.hi)}）</td></tr><tr><td>損益</td><td class="${cls(pnl)}">${fmt(pnl, 0)} 元（${pct(r)}，已扣手續費和證交稅）</td></tr></table>` }); pos = null; };
     for (let i = S0; i <= S1; i++) {
-      const r = rows[i];
+      const r = rows[i]; corp(rows, i, pos, c => { cash += c; }, LOG);
       if (pend && !pos) {
         const locked = r.ro === r.rh && r.ro === r.rl && rows[i - 1] && r.ro >= rows[i - 1].rc * 1.095;
         if (locked) LOG.push({ i, t: '略過', note: '開盤一字漲停，買不到' });
@@ -180,11 +180,18 @@
           } } }
       if (!pos && i < S1 && sig.has(r.d)) { pend = i; LOG.push({ i, t: '訊號', note: `收盤符合「${ST.short}」條件，明天開盤買` }); }
       const eq = cash + (pos ? pos.sh * r.rc : 0); const ix = D.idx[i];
-      EQ.push({ i, eq, hold: hcash + hsh * r.rc, ix: Number.isFinite(ix) && ix0 ? CAP * ix / ix0 : null, pos: pos ? { ...pos, kind: SK } : null });
+      EQ.push({ i, eq, hold: hcash + hsh * hp * (r.c / rows[S0].c), ix: Number.isFinite(ix) && ix0 ? CAP * ix / ix0 : null, pos: pos ? { ...pos, kind: SK } : null });
     }
     D.EQ = EQ; D.LOG = LOG; D.EV = EV; D.trades = TR; D.CL = CL;
   }
 
+  // 除權息、分割、減資：還原值在這天往下跳 g 元。g 超過前一天收盤 15% 視為股數變動（分割、配股），否則當現金股利
+  function corp(rows, i, pos, addCash, LOG) {
+    if (!pos || i <= pos.i) return; const g = (rows[i - 1].adj || 0) - (rows[i].adj || 0); if (!(g > 0.01)) return; const pc = rows[i - 1].rc;
+    if (g / pc > 0.15 && g < pc) { const f = pc / (pc - g); const sh0 = pos.sh; pos.sh = Math.round(pos.sh * f); pos.px /= f; if (pos.hi) pos.hi /= f; if (pos.tp) pos.tp /= f;
+      LOG.push({ i, t: '股數調整', note: `除權／分割：股價參考價從 ${fmt(pc)} 調成 ${fmt(pc - g)}，持股 ${fmt(sh0, 0)} 股 → ${fmt(pos.sh, 0)} 股，成本和停損價同比例調整` }); }
+    else { const c = Math.round(g * pos.sh); addCash(c); pos.div = (pos.div || 0) + c; LOG.push({ i, t: '配息', note: `除息 ${fmt(g)} 元／股，領到 ${fmt(c, 0)} 元現金股利` }); }
+  }
   // ---------- 全市場組合回放 ----------
   const WHY = { ma60: '收盤跌破 60 日線，隔天開盤賣', mk: '大盤跌破季線 3%，隔天開盤全部賣', sl: '從買價跌 10%，停損', slgap: '開盤就跌破停損價，開盤停損', trail: '從買進後最高收盤回落 20%，移動停利', trailgap: '開盤就比最高收盤低 20% 以上，開盤賣', hold40: '波段抱滿 40 個交易日，收盤賣', reset: '減資／分割（參考價重設），用前一天收盤結算', open: '還沒賣' };
   const pfee = a => Math.max(1, Math.round(a * 0.001425));

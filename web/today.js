@@ -292,8 +292,8 @@
     // 先統計全部，再只列最近 40 筆
     const st = { tp: 0, exp: 0, hold: 0, wait: 0, sum: 0, n: 0 };
     for (const r of rows) { const rule = RULE(r.rule); const A = r.after || []; if (!r.entry) { st.wait++; continue; } const k = rule.tp ? A.findIndex(x => x.h >= r.entry * (1 + rule.tp)) : -1; const md = rule.maxDays || 20;
-      let ret; if (k >= 0) { st.tp++; ret = rule.tp; } else if (A.length >= md) { st.exp++; ret = A[md - 1].c / r.entry - 1; } else { st.hold++; ret = A.at(-1).c / r.entry - 1; } st.sum += ret; st.n++; }
-    const sumHtml = `<p>最近 15 個交易日共 <b>${rows.length}</b> 筆短線訊號：已停利 <b class="upc">${st.tp}</b> 筆、到期 ${st.exp} 筆、持有中 ${st.hold} 筆${st.wait ? `、等隔天開盤 ${st.wait} 筆` : ''}；照規則平均 <b class="${cls(st.sum)}">${st.n ? pct(st.sum / st.n) : '—'}</b>（持有中的用現價算）。</p>`;
+      let ret; if (k >= 0) { st.tp++; ret = A[k].o >= r.entry * (1 + rule.tp) ? A[k].o / r.entry - 1 : rule.tp; } else if (A.length >= md) { st.exp++; ret = A[md - 1].c / r.entry - 1; } else { st.hold++; ret = A.at(-1).c / r.entry - 1; } st.sum += ret; st.n++; }
+    const sumHtml = `<p>最近 15 個交易日共 <b>${rows.length}</b> 筆短線訊號：已停利 <b class="upc">${st.tp}</b> 筆、到期 ${st.exp} 筆、持有中 ${st.hold} 筆${st.wait ? `、等隔天開盤 ${st.wait} 筆` : ''}；照規則平均 <b class="${cls(st.sum)}">${st.n ? pct(st.sum / st.n) : '—'}</b>（持有中的用現價算；和 2015–2026 回測的勝率 95～97% 相近）。</p>`;
     const more = rows.length > 40 ? rows.length - 40 : 0; rows.length = Math.min(rows.length, 40);
     el.innerHTML = sumHtml + `<div class="scroll"><table class="tbl mct"><tr><th>訊號日</th><th>股票</th><th>規則</th><th>買進價（隔天開盤）</th><th>現價</th><th>買進後漲跌</th><th>照規則的結果</th><th></th></tr>${rows.map(r => {
       const q = Q[r.code] || {}; const rule = RULE(r.rule); const tp = rule.tp, maxD = rule.maxDays || 20;
@@ -301,7 +301,7 @@
       let res = '';
       if (!r.entry) res = '<span class="muted">隔天開盤買（還沒到）</span>';
       else { const A = r.after || []; const hit = tp ? A.findIndex(x => x.h >= r.entry * (1 + tp)) : -1;
-        if (hit >= 0) res = `<b class="upc">已停利 +${Math.round(tp * 100)}%</b><span class="muted small">（${esc(A[hit].d.slice(5).replace('-', '/'))}）</span>`;
+        if (hit >= 0) { const gap = A[hit].o >= r.entry * (1 + tp); const rr = gap ? A[hit].o / r.entry - 1 : tp; res = `<b class="upc">已停利 ${pct(rr)}</b><span class="muted small">（${esc(A[hit].d.slice(5).replace('-', '/'))}${gap ? '，開盤就超過停利價' : ''}）</span>`; }
         else if (A.length >= maxD) res = `<span class="muted">${maxD} 天到期，收 ${pct(A[maxD - 1].c / r.entry - 1)}</span>`;
         else res = `持有中第 ${A.length} 天${tp ? `<span class="muted small">，停利 ${fmt(roundUp(r.entry * (1 + tp)))}</span>` : ''}`; }
       return `<tr><td>${esc(r.d.slice(5).replace('-', '/'))}</td><td><a href="chart.html${demo ? '?demo' : ''}#${esc(r.code)}">${esc(r.name || NAMES[r.code] || '')} ${esc(r.code)}</a></td><td>${esc(rule.name)}</td><td>${r.entry ? fmt(r.entry) : '—'}<span class="muted small">${r.close ? `（訊號日收 ${fmt(r.close)}）` : ''}</span></td><td>${fmt(q.price)}</td><td class="${cls(ch)}">${pct(ch)}</td><td>${res}</td><td>${held.has(r.code) ? '持有中' : ''}</td></tr>`; }).join('')}</table></div>

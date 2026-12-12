@@ -20,6 +20,12 @@ async function dbRows(D, code, from, until) {
   }
   return out;
 }
+// 2025 年以前的行情放在靜態檔 /hist/<代號>.json（資料庫免費方案容量有限）
+const ymd = x => { const s = String(x).padStart(6, '0'); return `20${s.slice(0, 2)}-${s.slice(2, 4)}-${s.slice(4)}`; };
+async function hist(env, request, code) {
+  try { if (!env.ASSETS || !/^[0-9A-Za-z]{2,7}$/.test(code)) return null; const r = await env.ASSETS.fetch(new URL(`/hist/${code === 't00' ? '_t00' : code}.json`, request.url)); if (!r.ok) return null;
+    const j = await r.json(); return j.d.map((d, i) => code === 't00' ? { d: ymd(d), c: j.c[i] } : { d: ymd(d), o: j.o[i], h: j.h[i], l: j.l[i], c: j.c[i], v: j.v[i], ref: j.r[i] }); } catch (e) { return null; }
+}
 async function paged(D, q) { const out = []; for (let f = 0; f < 6000; f += 1000) { const r = await D.get(`${q}&offset=${f}&limit=1000`); out.push(...r); if (r.length < 1000) break; } return out; }
 function weekly(rows) { const out = []; let w = null, key = '';
   for (const r of rows) { const t = new Date(r.d + 'T00:00:00Z'); const mon = new Date(t - ((t.getUTCDay() + 6) % 7) * 864e5).toISOString().slice(0, 10);
@@ -54,7 +60,11 @@ export async function onRequestGet({ request, env }) {
     let rows, idx;
     if (tf === 'd' || tf === 'w') {
       const from = until ? new Date(Date.parse(until) - 900 * 864e5).toISOString().slice(0, 10) : '2015-01-01';
-      const [db, ix] = await Promise.all([dbRows(D, code, from, until), paged(D, `index_daily?select=d,c&d=gte.${from}${until ? `&d=lte.${until}` : ''}&order=d`)]);
+      const [db0, ix0, H, HX] = await Promise.all([dbRows(D, code, from, until), paged(D, `index_daily?select=d,c&d=gte.${from}${until ? `&d=lte.${until}` : ''}&order=d`), hist(env, request, code), hist(env, request, 't00')]);
+      const inR = d => d >= from && (!until || d <= until);
+      const first = db0.length ? db0[0].d : '9999-99-99';
+      const db = (H || []).filter(r => r.d < first && inR(r.d)).map(r => code === 't00' ? { d: r.d, o: r.c, h: r.c, l: r.c, c: r.c, v: 0 } : r).concat(db0);
+      const ixF = ix0.length ? ix0[0].d : '9999-99-99'; const ix = (HX || []).filter(r => r.d < ixF && inR(r.d)).concat(ix0);
       let raw = db.map(r => ({ d: r.d, o: +r.o || +r.c, h: +r.h || +r.c, l: +r.l || +r.c, c: +r.c, v: +r.v || 0, ref: r.ref == null ? null : +r.ref }));
       const IX = Object.fromEntries(ix.map(r => [r.d, +r.c]));
       if (!until) { // 最新的日子（今天盤中、資料庫還沒有的）用 Yahoo 補；資料庫沒有的較早日子也補在前面

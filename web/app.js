@@ -122,7 +122,7 @@
   const RNAME = { A: '強勢股急殺', B: '超跌跳空', P: '恐慌反轉日' }, RTP = { A: 5, B: 3, P: 5 };
   async function ruleSignals(code) {
     if (!SIGS) SIGS = await fetch('data/signals.json').then(r => r.json()).catch(() => ({ s: {}, built: '' }));
-    if (!PLANS && sb) { try { const { data } = await sb.from('daily_plan').select('d,buys:data->buys').gt('d', SIGS.built || '2000-01-01').order('d'); PLANS = data || []; } catch (e) { PLANS = []; } }
+    if (!PLANS && sb) { try { const { data } = await sb.from('daily_plan_public').select('d,buys:data->buys').gt('d', SIGS.built || '2000-01-01').order('d'); PLANS = data || []; } catch (e) { PLANS = []; } }
     const m = {};
     for (const [d, r, ret, days] of (SIGS.s[code] || [])) m[d] = m[d] ? { ...m[d], r: m[d].r + r } : { r, ret, days };
     for (const p of PLANS || []) for (const b of (p.buys || [])) if (b.code === code && !m[p.d]) m[p.d] = { r: b.rule, ret: null, days: null };

@@ -189,7 +189,7 @@
   async function loadBuys0() {
     try {
       const t = S.now;
-      if (!PLANS) { const { data, error } = await withTimeout(sb.from('daily_plan').select('d,signals:data->signals,market:data->market,r20cut:data->r20cut,panicN:data->panicN').order('d', { ascending: false }).limit(2), 20000, '讀取買點'); if (error) throw error; PLANS = data || []; }
+      if (!PLANS) { const { data, error } = await withTimeout(sb.from('daily_plan_public').select('d,signals:data->signals,market:data->market,r20cut:data->r20cut,panicN:data->panicN').order('d', { ascending: false }).limit(2), 20000, '讀取買點'); if (error) throw error; PLANS = data || []; }
       const P = PLANS.find(p => p.d < t.date), todayPlan = PLANS.find(p => p.d === t.date);
       const trading = t.dow > 0 && t.dow < 6 && t.hm >= '09:00' && !todayPlan;
       const LV = trading ? await withTimeout(authFetch(sb, '/api/live').then(r => r.json()), 25000, '盤中買點').catch(() => null) : null; // 盤中買點由伺服器算

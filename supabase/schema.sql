@@ -278,3 +278,7 @@ create index if not exists chips_d on public.chips (d);
 alter table public.chips enable row level security;
 grant select, insert, update, delete on public.chips to service_role;
 alter table public.vt_replays add column if not exists mode text default 'gm'; -- gm 股脈系統、basic 一般看盤
+-- 網頁只能讀「公開版」的每日計畫（拿掉內部狀態 state 和觀察名單 watch），原表只有伺服器能讀
+create or replace view public.daily_plan_public as select d, data - 'state' - 'watch' as data from public.daily_plan;
+grant select on public.daily_plan_public to authenticated;
+revoke select on public.daily_plan from anon, authenticated;

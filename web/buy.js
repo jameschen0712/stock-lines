@@ -147,7 +147,7 @@
 
   async function load(force) {
     try {
-      if (!PLANS.length || force) { const { data, error } = await sb.from('daily_plan').select('d,generated:data->generated,market:data->market,rules:data->rules,r20cut:data->r20cut,panicN:data->panicN,buys:data->buys,watch:data->watch,strong:data->strong,swing:data->swing,signals:data->signals,sells:data->sells,crosses:data->crosses').order('d', { ascending: false }).limit(10); if (error) throw error; PLANS = data || []; }
+      if (!PLANS.length || force) { const { data, error } = await sb.from('daily_plan_public').select('d,generated:data->generated,market:data->market,rules:data->rules,r20cut:data->r20cut,panicN:data->panicN,buys:data->buys,strong:data->strong,swing:data->swing,signals:data->signals,sells:data->sells,crosses:data->crosses').order('d', { ascending: false }).limit(10); if (error) throw error; PLANS = data || []; }
       const t = now(); const P = PLANS.find(p => p.d < t.date);
       const trading = t.dow > 0 && t.dow < 6 && t.hm >= '09:00' && !PLANS.find(p => p.d === t.date);
       LIVE = trading ? await authFetch(sb, '/api/live').then(r => r.json()).catch(() => null) : null; // 盤中買點由伺服器算

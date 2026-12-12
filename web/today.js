@@ -45,7 +45,7 @@
     tgStatus: async () => LS.get('demo_tg', { linked: false }),
     tgCode: async code => LS.set('demo_tg', { linked: false, code }),
   } : {
-    plan: async () => { const { data, error } = await sb.from('daily_plan').select('d,generated:data->generated,market:data->market,rules:data->rules,r20cut:data->r20cut,panicN:data->panicN,buys:data->buys,strong:data->strong,swing:data->swing,signals:data->signals,sells:data->sells').order('d', { ascending: false }).limit(1); if (error) throw error; return data[0] || null; }, // 觀察名單和內部狀態不給網頁（盤中檢查在伺服器）
+    plan: async () => { const { data, error } = await sb.from('daily_plan_public').select('d,generated:data->generated,market:data->market,rules:data->rules,r20cut:data->r20cut,panicN:data->panicN,buys:data->buys,strong:data->strong,swing:data->swing,signals:data->signals,sells:data->sells').order('d', { ascending: false }).limit(1); if (error) throw error; return data[0] || null; }, // 觀察名單和內部狀態不給網頁（盤中檢查在伺服器）
     dates: async () => { const { data, error } = await sb.from('index_daily').select('d').order('d', { ascending: false }).limit(80); if (error) throw error; return data.map(r => r.d).reverse(); },
     stocks: () => cachedStocks(() => all(() => sb.from('stocks').select('code,name,market').order('code'))),
     quotes: async codes => { const r = await authFetch(sb, '/api/quotes?codes=' + codes.join(',')); if (!r.ok) throw new Error('即時行情 ' + r.status); return r.json(); },
@@ -57,7 +57,7 @@
     history: async code => { const { data, error } = await sb.from('prices').select('d,o,h,l,c,v,ref').eq('code', code).order('d', { ascending: false }).limit(260); if (error) throw error; return data.reverse(); },
     // 最近 15 個交易日的買點：每日計畫（上線後）＋歷史練習資料（上線前的日子），再補上隔天開盤價和之後的最高價
     recentPlans: async () => {
-      const { data, error } = await sb.from('daily_plan').select('d,buys:data->buys').order('d', { ascending: false }).limit(15); if (error) throw error;
+      const { data, error } = await sb.from('daily_plan_public').select('d,buys:data->buys').order('d', { ascending: false }).limit(15); if (error) throw error;
       const byDay = {}; for (const p of data || []) byDay[p.d] = (p.buys || []).map(b => ({ code: b.code, name: b.name, rule: b.rule, close: b.close }));
       const now = taipeiNow(); const mon = (o) => { const t = new Date(Date.parse(now.date.slice(0, 7) + '-15') + o * 31 * 864e5); return t.toISOString().slice(0, 7); };
       for (const m of [mon(-1), mon(0)]) { const M = await fetch(`data/replay/${m}.json`).then(r => r.ok ? r.json() : null).catch(() => null); if (!M || !M.b) continue;

@@ -29,7 +29,7 @@
     prices: async code => { const { data, error } = await sb.from('prices').select('d,o,h,l,c,v,ref').eq('code', code).order('d', { ascending: false }).limit(300); if (error) throw error; return data.reverse(); },
     index: async () => { const { data, error } = await sb.from('index_daily').select('d,c').order('d', { ascending: false }).limit(300); if (error) throw error; return data.reverse(); },
     stocks: () => cachedStocks(() => all(() => sb.from('stocks').select('code,name,market').order('code'))),
-    plan: async () => { const { data } = await sb.from('daily_plan').select('d,generated:data->generated,market:data->market,rules:data->rules,r20cut:data->r20cut,panicN:data->panicN,buys:data->buys,strong:data->strong,swing:data->swing,signals:data->signals,sells:data->sells').order('d', { ascending: false }).limit(1); return data && data[0] ? data[0] : null; },
+    plan: async () => { const { data } = await sb.from('daily_plan_public').select('d,generated:data->generated,market:data->market,rules:data->rules,r20cut:data->r20cut,panicN:data->panicN,buys:data->buys,strong:data->strong,swing:data->swing,signals:data->signals,sells:data->sells').order('d', { ascending: false }).limit(1); return data && data[0] ? data[0] : null; },
     quotes: async codes => { const r = await authFetch(sb, '/api/quotes?codes=' + codes.join(',')); return r.ok ? r.json() : { quotes: {} }; },
     pulse: async code => { const r = await authFetch(sb, '/api/pulse?codes=' + encodeURIComponent(code)); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || r.status); return j; },
     positions: async () => { const { data, error } = await sb.from('positions').select('*').is('sell_date', null); if (error) throw error; return data; },

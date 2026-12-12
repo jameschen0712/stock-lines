@@ -92,7 +92,7 @@
   async function quotes() { if (!W.length) return; try { const r = await authFetch(sb, '/api/quotes?codes=' + W.map(w => w.code).join(',')); const j = await r.json(); Q = j.quotes || {}; QAT = j.at ? new Date(j.at).toLocaleTimeString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false }) : ''; } catch (e) { QAT = '讀取失敗'; } }
   async function start() {
     try {
-      const [st, pl] = await Promise.all([cachedStocks(() => all(() => sb.from('stocks').select('code,name,market').order('code'))).catch(() => []), sb.from('daily_plan').select('d,swing:data->swing,buys:data->buys').order('d', { ascending: false }).limit(10)]);
+      const [st, pl] = await Promise.all([cachedStocks(() => all(() => sb.from('stocks').select('code,name,market').order('code'))).catch(() => []), sb.from('daily_plan_public').select('d,swing:data->swing,buys:data->buys').order('d', { ascending: false }).limit(10)]);
       STOCKS = st; PLANS = (pl.data || []); await reload(); await quotes(); render();
       setInterval(async () => { const t = now(); if (!document.hidden && t.dow > 0 && t.dow < 6 && t.hm >= '09:00' && t.hm < '13:31') { await quotes(); render(); } }, 60000);
     } catch (e) { $('#status').innerHTML = `<span class="err">讀取失敗：${esc(e.message || e)}</span>`; }

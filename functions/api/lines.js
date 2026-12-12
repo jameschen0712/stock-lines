@@ -86,6 +86,7 @@ export async function onRequestGet({ request, env }) {
     if (P.get('basic') === '1') { // 一般模式：原始 K 線＋籌碼，不含股脈的任何計算
       const rs = rows.slice(-nMax); let chips = null;
       if (tf === 'd' && code !== 't00') { const C = {}; for (let f = 0; f < 3000; f += 1000) { const r = await D.get(`chips?select=d,fi,it,dl,mb,sb&code=eq.${encodeURIComponent(code)}&d=gte.${rs[0].d}${until ? `&d=lte.${until}` : ''}&order=d&offset=${f}&limit=1000`).catch(() => []); r.forEach(x => C[x.d] = [x.fi, x.it, x.dl, x.mb, x.sb]); if (r.length < 1000) break; }
+        try { const r = await env.ASSETS.fetch(new URL(`/hist/ch/${code}.json`, request.url)); if (r.ok) { const j = await r.json(); j.d.forEach((d, i) => { const dd = ymd(d); if (!C[dd] && j.v[i]) C[dd] = j.v[i]; }); } } catch (e) {}
         chips = rs.map(r => C[r.d] || null); }
       return json({ code, tf, until, basic: 1, rows: rs.map(r => ({ d: r.d, o: r2(r.o), h: r2(r.h), l: r2(r.l), c: r2(r.c), v: Math.round(r.v || 0), ro: r2(r.ro), rh: r2(r.rh), rl: r2(r.rl), rc: r2(r.rc), adj: r2(r.adj || 0) })), idx: idx.slice(-nMax), chips }, 200, until ? 'private, max-age=3600' : 'private, max-age=60');
     }

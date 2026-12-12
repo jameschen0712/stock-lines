@@ -22,4 +22,8 @@ async function saveDay(x) {
   await upsert('prices', x.prices, 'code,d');
   if (x.index && x.index.c > 0) await upsert('index_daily', [x.index], 'd');
 }
-module.exports = { upsert, select, saveDay };
+async function del(path) {
+  const r = await fetch(`${URL_}/rest/v1/${path}`, { method: 'DELETE', headers: { ...H, Prefer: 'return=minimal' } });
+  if (!r.ok) throw new Error(`delete ${path} ${r.status}: ${await r.text()}`);
+}
+module.exports = { upsert, select, saveDay, del };

@@ -10,7 +10,12 @@ export async function onRequestGet({ request, env }) {
   const all = async q => { const out = []; for (let f = 0; f < 5000; f += 1000) { const r = await D.get(`${q}&offset=${f}&limit=1000`); out.push(...r); if (r.length < 1000) break; } return out; };
   try {
     const [pv] = await D.get(`index_daily?select=d&d=lt.${d}&order=d.desc&limit=1`); if (!pv) return json({ error: '沒有前一天的資料' }, 404);
-    const [now, prev, ch] = await Promise.all([all(`prices?select=code,c,v&d=eq.${d}&order=code`), all(`prices?select=code,c&d=eq.${pv.d}&order=code`), all(`chips?select=code,fi,it,dl&d=eq.${d}&order=code`).catch(() => [])]);
+    // 比較舊的日子：資料庫已經清掉，改讀靜態月檔
+    const asset = async p => { try { const r = await env.ASSETS.fetch(new URL(p, request.url)); return r.ok ? r.json() : null; } catch (e) { return null; } };
+    const mpx = async day => { const M = await asset(`/hist/m/${day.slice(0, 7)}.json`); if (!M) return []; const k = M.d.indexOf(+day.slice(8)); if (k < 0) return []; return Object.entries(M.s).filter(([, a]) => a[k]).map(([code, a]) => ({ code, c: a[k][3], v: a[k][4] })); };
+    const mch = async day => { const M = await asset(`/hist/cm/${day.slice(0, 7)}.json`); if (!M) return []; const k = M.d.indexOf(+day.slice(8)); if (k < 0) return []; return Object.entries(M.s).filter(([, a]) => a[k]).map(([code, a]) => ({ code, fi: a[k][0], it: a[k][1], dl: a[k][2] })); };
+    let [now, prev, ch] = await Promise.all([all(`prices?select=code,c,v&d=eq.${d}&order=code`), all(`prices?select=code,c&d=eq.${pv.d}&order=code`), all(`chips?select=code,fi,it,dl&d=eq.${d}&order=code`).catch(() => [])]);
+    if (!now.length) now = await mpx(d); if (!prev.length) prev = await mpx(pv.d); if (!ch.length) ch = await mch(d);
     const P = Object.fromEntries(prev.map(r => [r.code, +r.c])), Cm = Object.fromEntries(ch.map(r => [r.code, r]));
     const rows = now.filter(r => /^\d{4}$/.test(r.code) && +r.c > 0 && P[r.code]).map(r => { const c = +r.c, x = Cm[r.code]; return [r.code, c, +(c / P[r.code] - 1).toFixed(4), Math.round(c * +r.v / 1e6), x ? x.fi : null, x ? x.it : null, x ? x.dl : null]; });
     const top = (f, n = 50) => rows.slice().sort(f).slice(0, n);

@@ -35,7 +35,7 @@
     const from = new Date(Date.parse(D) - 130 * 864e5).toISOString().slice(0, 10);
     for (let k = 0; k < need.length; k += 8) {
       const part = need.slice(k, k + 8);
-      const { data, error } = await sb.from('prices').select('code,d,o,h,l,c,v').in('code', part).gte('d', from).lte('d', D).order('d').limit(2000); if (error) throw error;
+      const data = await HistPx.rows(sb, part, from, D);
       for (const c of part) { const rows = (data || []).filter(r => r.code === c).map(r => ({ d: r.d, o: +r.o, h: +r.h, l: +r.l, c: +r.c, v: +r.v })); const old = PX[c] ? PX[c].rows.filter(r => r.d < from) : []; PX[c] = { rows: [...old, ...rows], to: D }; }
     }
   }
@@ -204,7 +204,7 @@
   async function loadPick() {
     const box = $('#plist'); if (!box || !PSEC) return; const d = D(); const codes = Object.keys(SECT).filter(c => SECT[c] === PSEC && /^\d{4}$/.test(c));
     const key = d + '|' + PSEC;
-    if (!PCACHE[key]) { const rows = {}; for (let i = 0; i < codes.length; i += 150) { const { data } = await sb.from('prices').select('code,d,c,v').in('code', codes.slice(i, i + 150)).gte('d', new Date(Date.parse(d) - 10 * 864e5).toISOString().slice(0, 10)).lte('d', d).order('d').limit(2000); for (const r of data || []) (rows[r.code] || (rows[r.code] = [])).push(r); } PCACHE[key] = rows; }
+    if (!PCACHE[key]) { const rows = {}; { const data = await HistPx.rows(sb, codes, new Date(Date.parse(d) - 10 * 864e5).toISOString().slice(0, 10), d); for (const r of data || []) (rows[r.code] || (rows[r.code] = [])).push(r); } PCACHE[key] = rows; }
     if (D() !== d || !$('#plist')) return;
     const M = dayData(d); const sg = BASIC() ? {} : Object.fromEntries((M.s[d] || []).map(x => [x[0], x[3]])); const sl = BASIC() ? {} : Object.fromEntries(((M.x || {})[d] || []).map(x => [x[0], x[3]]));
     const L = codes.map(c => { const r = PCACHE[key][c] || []; const t = r.at(-1); const p = r.at(-2); const ok = t && t.d === d; return { c, px: t ? +t.c : NaN, chg: ok && p ? t.c / p.c - 1 : NaN, val: ok ? t.c * t.v / 1e6 : 0, ok }; }).filter(x => Number.isFinite(x.px));
@@ -536,7 +536,7 @@
     const days = R.days.slice(0, R.i + 1); const sig = []; for (let k = 0; k < days.length; k++) for (const [c] of dayData(days[k]).w[days[k]] || []) sig.push({ k, c });
     if (!sig.length) return 0;
     const codes = [...new Set(sig.map(x => x.c))]; const P = {};
-    for (let j = 0; j < codes.length; j += 8) { const part = codes.slice(j, j + 8); const { data, error } = await sb.from('prices').select('code,d,c').in('code', part).gte('d', days[0]).lte('d', days.at(-1)).order('d').limit(1000); if (error) throw error; for (const r of data || []) (P[r.code] || (P[r.code] = {}))[r.d] = +r.c; }
+    { const data = await HistPx.rows(sb, codes, days[0], days.at(-1)); for (const r of data || []) (P[r.code] || (P[r.code] = {}))[r.d] = +r.c; }
     let cash = R.cash0; const hold = [];
     const px = (c, k) => { for (let q = k; q >= 0; q--) { const v = P[c] && P[c][days[q]]; if (v) return v; } return null; };
     for (let k = 0; k < days.length; k++) {

@@ -16,7 +16,7 @@
     index: () => all(() => sb.from('index_daily').select('d,o,h,l,c,v').order('d')),
     prices: async code => {
       // 資料庫的長歷史 + Yahoo 最近一年半（補上資料庫還沒更新的日子，含今天盤中）
-      const [db, y] = await Promise.all([all(() => sb.from('prices').select('d,o,h,l,c,v,ref').eq('code', code).order('d')).catch(() => []), recent(code)]);
+      const [db, y] = await Promise.all([(window.HistPx ? HistPx.rows(sb, [code], '2015-01-01', '2099-12-31') : all(() => sb.from('prices').select('d,o,h,l,c,v,ref').eq('code', code).order('d'))).catch(() => []), recent(code)]);
       const last = db.length ? db.at(-1).d : '', first = db.length ? db[0].d : '9999';
       const Y = (y && y.bars ? y.bars : []).map(b => ({ d: b.d, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v * 1000, ref: null }));
       const add = Y.filter(b => b.d > last);

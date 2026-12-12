@@ -1,0 +1,31 @@
+name: 舊行情搬到靜態檔並清資料庫（每月自動）
+# 資料庫（Supabase 免費 500 MB）只留最近約 500 天；更早的股價、籌碼併進 web/hist 靜態檔，
+# 等網站部署好、確認靜態檔已經有這些日子，再從資料庫刪掉。
+on:
+  schedule:
+    - cron: '17 19 2 * *'   # 每月 3 日台北時間 03:17
+  workflow_dispatch:
+    inputs:
+      keep: { description: '資料庫保留幾天', default: '500' }
+permissions:
+  contents: write
+concurrency: { group: daily-update, cancel-in-progress: false }
+jobs:
+  archive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - run: node --max-old-space-size=6000 updater/history.js archive ${{ github.event.inputs.keep || '500' }} web/hist
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+      - run: |
+          git config user.name "github-actions" && git config user.email "actions@users.noreply.github.com"
+          git add web/hist && (git commit -qm "舊行情併入靜態檔（到 $(cat /tmp/arch_to)）" && git pull -q --rebase && git push -q || echo "沒有新的靜態資料")
+      - run: node updater/history.js prune https://stock-lines.pages.dev $(cat /tmp/arch_to)
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}

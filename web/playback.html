@@ -39,6 +39,18 @@
       <label>策略<select id="pbStrat" class="sel"><option value="safe">撿便宜（保守）</option><option value="mom">強勢順勢（積極）</option><option value="pull">多頭拉回（中間）</option></select></label>
       <button id="pbGo">開始回放</button>
     </div>
+    <details id="pbFilt" class="explain hidden" open><summary>加篩選條件（只買同時符合的股票）</summary>
+      <div class="pbfilt">
+        <label>市場<select id="fMk" class="sel"><option value="">上市＋上櫃</option><option value="TWSE">只買上市</option><option value="TPEx">只買上櫃</option></select></label>
+        <div><span class="muted small">法人買超</span><div class="fl"><label class="chk"><input type="checkbox" data-fch="all">三大法人</label><label class="chk"><input type="checkbox" data-fch="fi">外資</label><label class="chk"><input type="checkbox" data-fch="it">投信</label><label class="chk"><input type="checkbox" data-fch="dl">自營商</label><select id="fChp" class="sel"><option value="1">當天</option><option value="5">近 5 日合計</option></select></div></div>
+        <label>成交值<select id="fVal" class="sel"><option value="0">不限（至少 0.5 億）</option><option value="1">1 億以上</option><option value="3">3 億以上</option><option value="10">10 億以上</option></select></label>
+        <label>股價<select id="fPrice" class="sel"><option value="">不限</option><option value="0-50">50 元以下</option><option value="50-200">50～200 元</option><option value="200-500">200～500 元</option><option value="500-">500 元以上</option></select></label>
+        <label>最多同時<select id="fSlots" class="sel"><option value="5">5 檔</option><option value="10" selected>10 檔</option><option value="20">20 檔</option></select></label>
+        <div class="fl"><label class="chk"><input type="checkbox" id="fMa6">均線多頭排列（月季半年年 6/6）</label><label class="chk"><input type="checkbox" id="fVol">當天爆量（2 倍以上）</label><label class="chk"><input type="checkbox" id="fHot">沒過熱（近 20 日漲幅 30% 以內）</label></div>
+        <button class="ghost small" id="fReset" type="button">清除條件</button>
+      </div>
+      <p class="muted small">法人買賣超資料從 2023 年 7 月開始；勾了法人條件，之前的日子不會買。條件越多買點越少，結果不一定比較好。</p>
+    </details>
     <div class="pbquick muted small">快速選：<button class="ghost small" data-q="3">近 3 個月</button><button class="ghost small" data-q="6">近半年</button><button class="ghost small" data-q="12">近一年</button><button class="ghost small" data-q="36">近三年</button></div>
     <details class="explain"><summary>系統照什麼規則操作？</summary>
       <ul>
@@ -46,8 +58,8 @@
         <li><b>波段買點</b>（強勢股急殺、恐慌反轉日）：當天 13:00 尾盤買（用收盤價），抱 40 個交易日收盤賣，中間不停損不停利。2015–2026 回測 581 次、85% 賺錢、平均 +23%。</li>
         <li><b>短線買點</b>（強勢股急殺 A、超跌跳空 B、恐慌反轉日 P）：訊號隔天開盤買，A、P 漲 5%、B 漲 3% 就賣（開盤就超過停利價用開盤價賣），最多抱 20 個交易日。勝率 95%～97%，但偶爾大賠。</li>
         <li><b>賣點風險警示</b>（高檔爆量長黑、過熱後轉弱、過熱）：持有短線單時出現，會提醒但不自動賣。</li>
-        <li><b>強勢順勢（積極）</b>：大盤在季線上、這檔近半年漲幅排全市場前 5%、三條線多頭 → 隔天開盤買；收盤跌破 60 日線隔天開盤賣、跌 10% 停損、大盤跌破季線 3% 隔天開盤賣。</li>
-        <li><b>多頭拉回（中間）</b>：長線趨勢向上、三條線多頭、拉回到 10 日線下但守住季線 → 隔天開盤買；跌 10% 停損、從最高收盤回落 20% 移動停利。</li>
+        <li><b>強勢順勢（積極）</b>：大盤在季線上、這檔近半年漲幅排全市場前 5%、三條線多頭 → 隔天開盤買；收盤跌破 60 日線、或大盤跌破季線 3%，隔天開盤賣（不用買價停損）。</li>
+        <li><b>多頭拉回（中間）</b>：長線趨勢向上、三條線多頭、拉回到 10 日線下但守住季線 → 隔天開盤買；收盤跌破 60 日線就隔天開盤賣（不用買價停損）。</li>
         <li>資金 100 萬，一次只持有這一檔一筆；持有中又出現新訊號就略過。扣手續費 0.1425% 和證交稅 0.3%。</li>
       </ul>
       <p class="muted small">用的是收盤後才確定的訊號和歷史資料，實際操作會有滑價；這不是投資建議。</p>

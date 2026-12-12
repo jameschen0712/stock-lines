@@ -43,7 +43,7 @@ function buildPlan(stocks, rowsByCode, index, chips = {}) {
     ma20: TX20[N - 1], thr20Next: IX.slice(N - 19).reduce((a, b) => a + b, 0) / 19, r5: IX[N - 1] / IX[N - 6] - 1, r20: IX[N - 1] / IX[N - 21] - 1 };
   const U = [];
   for (const st of stocks) {
-    if (st.market !== 'TWSE' || !/^[1-9]\d{3}$/.test(st.code)) continue;
+    if (!['TWSE', 'TPEx'].includes(st.market) || !/^[1-9]\d{3}$/.test(st.code)) continue;
     const raw = rowsByCode[st.code]; if (!raw || raw.length < 151) continue;
     if (raw[raw.length - 1].d !== d) continue; // 今天沒成交
     const R = adjust(raw); const n = R.length;
@@ -52,9 +52,11 @@ function buildPlan(stocks, rowsByCode, index, chips = {}) {
     const val20 = last20.reduce((a, r) => a + r.c * r.v, 0) / 20; if (val20 < MIN_VALUE) continue;
     const C = R.map(r => r.c); const m26 = sma(C, 26);
     const mom = k => C[k] / m26[k] - 1;
-    U.push({ code: st.code, name: st.name, R, C, n, val20, mom0: mom(n - 1), mom1: mom(n - 2),
+    U.push({ tw: st.market === 'TWSE', code: st.code, name: st.name, R, C, n, val20, mom0: mom(n - 1), mom1: mom(n - 2),
       r20: C[n - 1] / C[n - 21] - 1, r20p: C[n - 2] / C[n - 22] - 1 });
   }
+  // 舊的規則（波段、短線、交叉…）只回測過上市股；策略名單（強勢順勢、多頭拉回）用上市＋上櫃
+  const UA = U.slice(); for (let k = U.length - 1; k >= 0; k--) if (!U[k].tw) U.splice(k, 1);
   // 月漲幅排名（前 20%）
   const cut = arr => { const s = arr.filter(Number.isFinite).sort((a, b) => b - a); return s[Math.floor(s.length * 0.2)]; };
   const r20cut = cut(U.map(u => u.r20)), r20cutPrev = cut(U.map(u => u.r20p));
@@ -180,10 +182,10 @@ function buildPlan(stocks, rowsByCode, index, chips = {}) {
     if (g.length || dn.length) { const last = u.R[u.n - 1].raw, prev = u.R[u.n - 2].raw; crosses.push({ code: u.code, name: u.name, close: last.c, chg: +(last.c / prev.c - 1).toFixed(4), val20: Math.round(u.val20), g, d: dn, score }); } }
   crosses.sort((a, b) => b.val20 - a.val20);
   // 策略名單（研究：gsresearch/src/aggr.js，2015–2026 投組回測）
-  //   mom 強勢順勢：大盤在 60 日線上、近半年漲幅排前 5%、三線短線多 → 隔天開盤買；收盤跌破 60 日線、跌 10% 停損、大盤跌破 60 日線 3% 就賣
-  //   pull 多頭拉回：長線趨勢向上、三線短線多、拉回到 10 日線下但還在 60 日線上（20 日線 > 60 日線）→ 隔天開盤買；跌 10% 停損、從最高收盤回落 20% 就賣
+  //   mom 強勢順勢：大盤在 60 日線上、近半年漲幅排前 5%（上市＋上櫃）、三線短線多 → 隔天開盤買；收盤跌破 60 日線、或大盤跌破 60 日線 3% 就賣
+  //   pull 多頭拉回：長線趨勢向上、三線短線多、拉回到 10 日線下但還在 60 日線上（20 日線 > 60 日線）→ 隔天開盤買；收盤跌破 60 日線就賣
   const strat = { mom: [], pull: [] };
-  { const SU = []; for (const u of U) { const C = u.C, n = u.n; if (n < 152) continue;
+  { const SU = []; for (const u of UA) { const C = u.C, n = u.n; if (n < 152) continue;
       let jump = false; for (let k = n - 121; k < n; k++) if (Math.abs(u.R[k].raw.c / u.R[k - 1].raw.c - 1) > 0.105 && !(u.R[k].ref > 0)) { jump = true; break; } if (jump) continue;
       const V = u.R.map(r => r.raw.v), m10 = sma(C, 10), m20 = sma(C, 20), m26 = sma(C, 26), m60 = sma(C, 60), m72 = sma(C, 72);
       const X = C.map((c, i) => c - m72[i]); const P3 = u.R.map(r => (r.h + r.l + r.c) / 3);

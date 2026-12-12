@@ -124,7 +124,7 @@
     box.innerHTML = `<div class="stratcard" style="--c:${S.color}"><p><b>${esc(S.idea)}</b></p>
       <div class="stratgrid"><div><h4>什麼時候買</h4><ul>${li(S.buy)}</ul></div><div><h4>什麼時候賣</h4><ul>${li(S.sell)}</ul></div></div>
       <table class="tbl vtconf">${S.stats.map(([a, b]) => `<tr><td>${esc(a)}</td><td>${esc(b)}</td></tr>`).join('')}</table>
-      <p class="muted small">回測 2015/09–2026/12，同期大盤年報酬 15.2%（指數不含股息）、最大回檔 −32%。${esc(S.warn)}</p>
+      <p class="muted small">回測 2015/09–2026/12，同期大盤年報酬約 15%（指數不含股息）、最大回檔 −32%。${esc(S.warn)}</p>
       <p><a class="btnlink ghostlink" href="playback.html#:${SK}">用操作回放看這個策略怎麼做</a></p></div>
       <h3 class="small">今天的名單</h3>${today}`;
     document.querySelectorAll('[data-sk]').forEach(c => c.onchange = () => { SK = c.dataset.sk; LS.set('strat', SK); renderStrat(); });

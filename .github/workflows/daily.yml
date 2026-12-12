@@ -1,11 +1,18 @@
 name: 每日更新股價
 on:
   schedule:
-    - cron: '40 8 * * 1-5'   # 台北時間 16:40（週一到週五）
-    - cron: '20 11 * * 1-5'  # 台北時間 19:20 再跑一次，補當天晚到的資料
+    # GitHub 的排程常常延遲甚至跳過，所以多排幾個時間；重複跑沒關係（資料會覆蓋成一樣的）
+    - cron: '43 8 * * 1-5'   # 台北時間 16:43（週一到週五）
+    - cron: '17 9 * * 1-5'   # 17:17
+    - cron: '52 9 * * 1-5'   # 17:52
+    - cron: '23 11 * * 1-5'  # 19:23 補當天晚到的資料
+    - cron: '37 13 * * 1-5'  # 21:37 最後保險
   workflow_dispatch: {}
 permissions:
   contents: write
+concurrency:
+  group: daily-update
+  cancel-in-progress: false
 jobs:
   update:
     runs-on: ubuntu-latest

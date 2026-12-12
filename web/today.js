@@ -55,7 +55,19 @@
     delPos: async id => { const { error } = await sb.from('positions').delete().eq('id', id); if (error) throw error; },
     pulse: async () => { const r = await authFetch(sb, '/api/pulse'); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || ('把脈 ' + r.status)); return j; },
     history: async code => { const { data, error } = await sb.from('prices').select('d,o,h,l,c,v,ref').eq('code', code).order('d', { ascending: false }).limit(260); if (error) throw error; return data.reverse(); },
-    recentPlans: async () => { const { data, error } = await sb.from('daily_plan').select('d,buys:data->buys').order('d', { ascending: false }).limit(15); if (error) throw error; return data; },
+    // 最近 15 個交易日的買點：每日計畫（上線後）＋歷史練習資料（上線前的日子），再補上隔天開盤價和之後的最高價
+    recentPlans: async () => {
+      const { data, error } = await sb.from('daily_plan').select('d,buys:data->buys').order('d', { ascending: false }).limit(15); if (error) throw error;
+      const byDay = {}; for (const p of data || []) byDay[p.d] = (p.buys || []).map(b => ({ code: b.code, name: b.name, rule: b.rule, close: b.close }));
+      const now = taipeiNow(); const mon = (o) => { const t = new Date(Date.parse(now.date.slice(0, 7) + '-15') + o * 31 * 864e5); return t.toISOString().slice(0, 7); };
+      for (const m of [mon(-1), mon(0)]) { const M = await fetch(`data/replay/${m}.json`).then(r => r.ok ? r.json() : null).catch(() => null); if (!M || !M.b) continue;
+        for (const [d, L] of Object.entries(M.b)) if (!byDay[d] && L && L.length) byDay[d] = L.map(([code, rule]) => ({ code, rule })); }
+      const days = Object.keys(byDay).sort().slice(-15); if (!days.length) return [];
+      const codes = [...new Set(days.flatMap(d => byDay[d].map(b => b.code)))];
+      const px = {}; for (let i = 0; i < codes.length; i += 150) { const { data: P } = await sb.from('prices').select('code,d,o,h,c').in('code', codes.slice(i, i + 150)).gte('d', days[0]).order('d').limit(5000); for (const r of P || []) (px[r.code] = px[r.code] || []).push({ d: r.d, o: +r.o, h: +r.h, c: +r.c }); }
+      return days.reverse().map(d => ({ d, buys: byDay[d].map(b => { const P = px[b.code] || []; const k = P.findIndex(x => x.d === d); const nx = k >= 0 ? P.slice(k + 1) : [];
+        return { ...b, close: b.close ?? (k >= 0 ? P[k].c : null), entry: nx[0] ? nx[0].o : null, entryD: nx[0] ? nx[0].d : null, after: nx }; }) }));
+    },
     capital: async () => { const { data } = await sb.from('settings').select('capital').limit(1); return data && data[0] ? +data[0].capital : 1000000; },
     tgStatus: async () => { const { data } = await sb.from('settings').select('tg_chat_id,tg_link_code,notify').limit(1); const r = data && data[0]; return { linked: !!(r && r.tg_chat_id), code: r && r.tg_link_code, notify: r ? r.notify : true }; },
     tgCode: async code => { const { data: u } = await sb.auth.getUser(); const { error } = await sb.from('settings').upsert({ user_id: u.user.id, tg_link_code: code }); if (error) throw error; },
@@ -276,13 +288,20 @@
     const el = $('#recent'); if (!el) return;
     const rows = []; const held = new Set(POS.filter(p => !p.sell_date).map(p => p.code));
     for (const day of RECENT) for (const b of (day.buys || [])) rows.push({ d: day.d, ...b });
-    if (!rows.length) { el.innerHTML = '<p class="muted">最近沒有買進訊號。</p>'; return; }
-    el.innerHTML = `<div class="scroll"><table class="tbl"><tr><th>訊號日</th><th>股票</th><th>規則</th><th>訊號日收盤</th><th>現價</th><th>之後漲跌</th><th>停利價</th><th></th></tr>${rows.map(r => {
-      const q = Q[r.code] || {}; const rule = RULE(r.rule); const ch = q.price ? q.price / r.close - 1 : NaN;
-      return `<tr><td>${esc(r.d.slice(5).replace('-', '/'))}</td><td><a href="chart.html${demo ? '?demo' : ''}#${esc(r.code)}">${esc(r.name)} ${esc(r.code)}</a></td><td>${esc(rule.name)}</td><td>${fmt(r.close)}</td><td>${fmt(q.price)}</td><td class="${cls(ch)}">${pct(ch)}</td><td>約 ${fmt(roundUp(r.close * (1 + rule.tp)))}</td><td>${held.has(r.code) ? '持有中' : ''}</td></tr>`; }).join('')}</table></div>
-      <p class="muted small">停利價以訊號日收盤估算，實際以你的買進價計算。</p>`;
+    if (!rows.length) { el.innerHTML = '<p class="muted">最近 15 個交易日沒有短線買進訊號。</p>'; return; }
+    const more = rows.length > 40 ? rows.length - 40 : 0; rows.length = Math.min(rows.length, 40);
+    el.innerHTML = `<div class="scroll"><table class="tbl mct"><tr><th>訊號日</th><th>股票</th><th>規則</th><th>買進價（隔天開盤）</th><th>現價</th><th>買進後漲跌</th><th>照規則的結果</th><th></th></tr>${rows.map(r => {
+      const q = Q[r.code] || {}; const rule = RULE(r.rule); const tp = rule.tp, maxD = rule.maxDays || 20;
+      const base = r.entry || r.close; const ch = q.price && base ? q.price / base - 1 : NaN;
+      let res = '';
+      if (!r.entry) res = '<span class="muted">隔天開盤買（還沒到）</span>';
+      else { const A = r.after || []; const hit = tp ? A.findIndex(x => x.h >= r.entry * (1 + tp)) : -1;
+        if (hit >= 0) res = `<b class="upc">已停利 +${Math.round(tp * 100)}%</b><span class="muted small">（${esc(A[hit].d.slice(5).replace('-', '/'))}）</span>`;
+        else if (A.length >= maxD) res = `<span class="muted">${maxD} 天到期，收 ${pct(A[maxD - 1].c / r.entry - 1)}</span>`;
+        else res = `持有中第 ${A.length} 天${tp ? `<span class="muted small">，停利 ${fmt(roundUp(r.entry * (1 + tp)))}</span>` : ''}`; }
+      return `<tr><td>${esc(r.d.slice(5).replace('-', '/'))}</td><td><a href="chart.html${demo ? '?demo' : ''}#${esc(r.code)}">${esc(r.name || NAMES[r.code] || '')} ${esc(r.code)}</a></td><td>${esc(rule.name)}</td><td>${r.entry ? fmt(r.entry) : '—'}<span class="muted small">${r.close ? `（訊號日收 ${fmt(r.close)}）` : ''}</span></td><td>${fmt(q.price)}</td><td class="${cls(ch)}">${pct(ch)}</td><td>${res}</td><td>${held.has(r.code) ? '持有中' : ''}</td></tr>`; }).join('')}</table></div>
+      ${more ? `<p class="muted small">另外還有 ${more} 筆較早的訊號沒列出。</p>` : ''}<p class="muted small">短線規則是訊號隔天開盤買、漲到停利價就賣、最多抱 20 個交易日；所以漲跌從隔天開盤價算。這裡是照規則的結果，不代表你實際的買賣。</p>`;
   }
-
 
   // ---------- 今日盤勢：加權、櫃買、均線位置、恐慌計數 ----------
   function renderMarket(now, ph, role, live) {

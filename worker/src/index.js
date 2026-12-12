@@ -406,7 +406,7 @@ export default {
   async scheduled(event, env, ctx) {
     const now = tpe();
     const all = arr => Promise.allSettled(arr).then(r => r.map(x => x.status === 'fulfilled' ? x.value : 'ERR ' + (x.reason && x.reason.message)).join(' | '));
-    const job = event.cron.startsWith('50 0 ') ? all([mentorMorning(env)]) : event.cron.startsWith('45 13 ') ? all([mentorPlan(env)]) : event.cron.startsWith('40 9 ') ? Promise.allSettled([daily(env), vtDaily(env), mentorPlan(env)]).then(r => r.map(x => x.status === 'fulfilled' ? x.value : 'ERR ' + (x.reason && x.reason.message)).join(' | ')) : event.cron.startsWith('10 1 ') ? openBrief(env) : event.cron.startsWith('0 5 ') ? Promise.allSettled([closeJudge(env)]).then(r => r.map(x => x.status === 'fulfilled' ? x.value : 'ERR ' + (x.reason && x.reason.message)).join(' | ')) : all([intraday(env), mentorApply(env), mentorIntraday(env)]);
+    const job = event.cron.startsWith('45 0,13 ') ? all([now.hm < '12:00' ? mentorMorning(env) : mentorPlan(env)]) : event.cron.startsWith('40 9 ') ? Promise.allSettled([daily(env), vtDaily(env), mentorPlan(env)]).then(r => r.map(x => x.status === 'fulfilled' ? x.value : 'ERR ' + (x.reason && x.reason.message)).join(' | ')) : event.cron.startsWith('10 1 ') ? openBrief(env) : event.cron.startsWith('0 5 ') ? Promise.allSettled([closeJudge(env)]).then(r => r.map(x => x.status === 'fulfilled' ? x.value : 'ERR ' + (x.reason && x.reason.message)).join(' | ')) : all([intraday(env), mentorApply(env), mentorIntraday(env)]);
     ctx.waitUntil(job.then(r => console.log(event.cron, r)).catch(e => console.error(event.cron, e)));
     void now;
   },

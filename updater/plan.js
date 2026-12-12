@@ -182,7 +182,7 @@ function buildPlan(stocks, rowsByCode, index, chips = {}) {
     if (g.length || dn.length) { const last = u.R[u.n - 1].raw, prev = u.R[u.n - 2].raw; crosses.push({ code: u.code, name: u.name, close: last.c, chg: +(last.c / prev.c - 1).toFixed(4), val20: Math.round(u.val20), g, d: dn, score }); } }
   crosses.sort((a, b) => b.val20 - a.val20);
   // 策略名單（研究：gsresearch/src/aggr.js，2015–2026 投組回測）
-  //   mom 強勢順勢：大盤在 60 日線上、近半年漲幅排前 5%（上市＋上櫃）、三線短線多 → 隔天開盤買；收盤跌破 60 日線、或大盤跌破 60 日線 3% 就賣
+  //   mom 強勢順勢：大盤在 60 日線上、近半年漲幅排前 5%（全市場排名，只買上市）、三線短線多 → 隔天開盤買；收盤跌破 60 日線、或大盤跌破 60 日線 3% 就賣
   //   gm 股脈祕法：大盤在 60 日線上、近 60 日漲幅排全市場最前面（取前 5 名，最多 5 檔）→ 隔天開盤買；收盤跌破 60 日線、或大盤跌破 60 日線 3% 就賣；空檔資金在大盤季線上時放 0050
   //   brk 突破新高：大盤在 60 日線上、收盤創 20 日新高（前一天還沒有）、站在 60 日線上 → 隔天開盤買；20 日線跌破 60 日線就賣
   //   pull 多頭拉回：長線趨勢向上、三線短線多、拉回到 10 日線下但還在 60 日線上（20 日線 > 60 日線）→ 隔天開盤買；收盤跌破 60 日線就賣
@@ -201,7 +201,7 @@ function buildPlan(stocks, rowsByCode, index, chips = {}) {
     const mk = IX[N - 1] > TX60[N - 1], mkY = IX[N - 2] > TX60[N - 2];
     const item = x => ({ code: x.u.code, name: x.u.name, close: x.u.R[x.u.n - 1].raw.c, chg: +(x.u.R[x.u.n - 1].raw.c / x.u.R[x.u.n - 2].raw.c - 1).toFixed(4), r120: +x.t.r120.toFixed(4), rk: +x.t.rk.toFixed(4), val20: Math.round(x.u.val20), otc: !x.u.tw, ch: chips[x.u.code] || null });
     for (const x of SU) {
-      if (mk && x.t.rk < 0.05 && x.t.bull) strat.mom.push({ ...item(x), new: !(mkY && x.y.rk < 0.05 && x.y.bull) });
+      if (mk && x.u.tw && x.t.rk < 0.05 && x.t.bull) strat.mom.push({ ...item(x), new: !(mkY && x.y.rk < 0.05 && x.y.bull) });
       if (mk && x.t.rk60 < 0.05) strat.gm.push({ ...item(x), r60: +x.t.r60.toFixed(4), rk60: +x.t.rk60.toFixed(4), new: !(mkY && x.y.rk60 < 0.05) });
       if (x.t.pull) strat.pull.push({ ...item(x), new: !x.y.pull });
       if (mk && x.t.hi && !x.y.hi) strat.brk.push({ ...item(x), new: true });

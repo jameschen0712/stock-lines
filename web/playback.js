@@ -71,7 +71,7 @@
       const rows = J.rows; let s0 = rows.findIndex(r => r.d >= from); let s1 = -1; for (let i = rows.length - 1; i >= 0; i--) if (rows[i].d <= to) { s1 = i; break; }
       if (s0 < 0 || s1 < s0 + 5) throw new Error('這段期間沒有足夠的交易日');
       s0 = Math.max(s0, 60);
-      D = { code, name: (st.data && st.data.name) || code, rows, L: J.L, idx: J.idx.map(v => v ?? undefined), sells: J.sells || {}, X: Chart.crosses(rows), sig };
+      D = { code, name: (st.data && st.data.name) || code, rows, L: J.L, idx: J.idx.map(v => v ?? undefined), sells: J.sells || {}, sig };
       S0 = s0; S1 = s1; simulate();
       $('#pbMain').classList.remove('hidden'); $('#pbName').textContent = `${D.name} ${code}`;
       $('#pbBar').max = S1 - S0; $('#pbBar').value = 0;
@@ -138,7 +138,7 @@
   function render() {
     const { rows, L } = D, k = K, sl = a => a.slice(0, k + 1);
     const from = Math.max(0, S0 - 60);
-    const data = { rows: sl(rows), L: Object.fromEntries(Object.entries(L).map(([kk, v]) => [kk, sl(v)])), idx: sl(D.idx), X: { st: sl(D.X.st), ev: sl(D.X.ev) }, trades: D.trades.filter(t => t.i <= k), rules: {}, swing: {}, sells: null };
+    const data = { rows: sl(rows), L: Object.fromEntries(Object.entries(L).map(([kk, v]) => [kk, sl(v)])), idx: sl(D.idx), noCross: true, trades: D.trades.filter(t => t.i <= k), rules: {}, swing: {}, sells: null };
     CH.data = data; CH.end = k + 1; CH.n = Math.max(60, Math.min(260, k + 1 - from)); CH.pick = k; CH.draw(); info(k);
     $('#pbBar').value = k - S0; $('#pbDate').textContent = `${rows[k].d}（第 ${k - S0 + 1} ／ ${S1 - S0 + 1} 個交易日）`;
     const E = D.EQ[k - S0], done = D.LOG.filter(l => l.t === '賣出' && l.i <= k);

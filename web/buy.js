@@ -105,7 +105,7 @@
   const CHN = [['all', '三大法人'], ['fi', '外資'], ['it', '投信'], ['dl', '自營商']];
   const chv = (x, w, p) => { if (!x.ch) return null; const o = p === 5 ? 3 : 0; return w === 'all' ? x.ch[o] + x.ch[o + 1] + x.ch[o + 2] : x.ch[o + ['fi', 'it', 'dl'].indexOf(w)]; };
   function renderStrat() {
-    const box = $('#sbody'); if (!box || !window.STRATS) return; const P0 = PLANS[0]; const S = STRATS[SK] || STRATS.mom;
+    const box = $('#sbody'); if (!box || !window.STRATS) return; if (!STRATS[SK]) SK = 'mom'; const P0 = PLANS[0]; const S = STRATS[SK];
     $('#stabs').innerHTML = Object.entries(STRATS).map(([k, x]) => `<label class="tchip ${k === SK ? 'on' : ''}" style="--c:${x.color}"><input type="radio" name="sk" data-sk="${k}" ${k === SK ? 'checked' : ''}>${esc(x.name)}<b>風險${esc(x.risk)}</b></label>`).join('');
     const li = a => a.map(t => `<li>${esc(t)}</li>`).join('');
     let today = '';

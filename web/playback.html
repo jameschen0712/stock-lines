@@ -36,7 +36,7 @@
       <label id="pbCodeL" style="position:relative">股票<input id="pbCode" placeholder="代號或名稱，例如 2454、聯發科" autocomplete="off" spellcheck="false"><ul id="pbSugg" class="hidden"></ul></label>
       <label>開始<input id="pbFrom" type="date"></label>
       <label>結束<input id="pbTo" type="date"></label>
-      <label>策略<select id="pbStrat" class="sel"><option value="safe">撿便宜（保守）</option><option value="mom">強勢順勢（積極）</option><option value="pull">多頭拉回（中間）</option><option value="brk">突破新高（客觀）</option></select></label>
+      <label>策略<select id="pbStrat" class="sel"><option value="safe">撿便宜（保守）</option><option value="mom">強勢順勢（積極）</option><option value="brk">突破新高（客觀）</option></select></label>
       <button id="pbGo">開始回放</button>
     </div>
     <details id="pbFilt" class="explain hidden" open><summary>加篩選條件（只買同時符合的股票）</summary>
@@ -59,7 +59,6 @@
         <li><b>短線買點</b>（強勢股急殺 A、超跌跳空 B、恐慌反轉日 P）：訊號隔天開盤買，A、P 漲 5%、B 漲 3% 就賣（開盤就超過停利價用開盤價賣），最多抱 20 個交易日。勝率 95%～97%，但偶爾大賠。</li>
         <li><b>賣點風險警示</b>（高檔爆量長黑、過熱後轉弱、過熱）：持有短線單時出現，會提醒但不自動賣。</li>
         <li><b>強勢順勢（積極）</b>：大盤在季線上、這檔近半年漲幅排全市場前 5%、三條線多頭 → 隔天開盤買；收盤跌破 60 日線、或大盤跌破季線 3%，隔天開盤賣（不用買價停損）。</li>
-        <li><b>多頭拉回（中間）</b>：長線趨勢向上、三條線多頭、拉回到 10 日線下但守住季線 → 隔天開盤買；收盤跌破 60 日線就隔天開盤賣（不用買價停損）。</li>
         <li><b>突破新高（客觀）</b>：大盤在季線上、收盤創 20 日新高、站在季線上 → 隔天開盤買；月線跌破季線就隔天開盤賣。</li>
         <li>資金 100 萬，一次只持有這一檔一筆；持有中又出現新訊號就略過。扣手續費 0.1425% 和證交稅 0.3%。</li>
       </ul>

@@ -40,7 +40,7 @@
     // 盤中大盤狀態
     let mk = '';
     if (SK !== 'safe') { const x = ix || p.ix; const tag = ix ? `盤中 ${fmt(ix, 0)}` : `昨收 ${fmt(p.ix, 0)}`;
-      mk = `<p class="small">${tag}｜季線約 ${fmt(p.tx60, 0)}。${x < p.ixSellBelow && SK !== 'brk' ? `<b class="dnc">⚠ 低於 ${fmt(p.ixSellBelow, 0)}：今天收盤如果還在這以下，明天開盤全部賣。</b>` : ''}${x < p.ixBuyAbove ? `<b class="dnc">收盤要站上 ${fmt(p.ixBuyAbove, 0)} 才會出現新買點。</b>` : '大盤在季線上，有新買點就買。'}</p>`; }
+      mk = `<p class="small">${tag}｜季線約 ${fmt(p.tx60, 0)}。${x < p.ixSellBelow && SK !== 'brk' && st.hold.length ? `<b class="dnc">⚠ 低於 ${fmt(p.ixSellBelow, 0)}：今天收盤如果還在這以下，明天開盤全部賣。</b>` : ''}${x < p.ixBuyAbove ? `<b class="dnc">收盤要站上 ${fmt(p.ixBuyAbove, 0)} 才會出現新買點。</b>` : '大盤在季線上，有新買點就買。'}</p>`; }
     // 今天開盤要做的事
     const A = st.act || { sell: [], buy: [], slots: 0 };
     const sells = A.sell.map(s => `<li><b>${esc(s.name)} ${esc(s.code)}</b>：${esc(WHY[s.why] || s.why)} → <b class="dnc">開盤賣</b>（系統持有 ${fmt(s.sh, 0)} 股）</li>`).join('');

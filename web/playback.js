@@ -101,7 +101,7 @@
   function simulate() {
     const { rows, sig, sells } = D; let cash = CAP, pos = null, pend = null; const EQ = [], LOG = [], EV = {}, TR = [], CL = [];
     const ix0 = D.idx.slice(0, S0 + 1).filter(Number.isFinite).at(-1);
-    const hp = rows[S0].rc, hsh = Math.floor(CAP / (hp * 1.001425)), hcash = CAP - hp * hsh - fee(hp * hsh);
+    const hp = rows[S0].rc, hsh = Math.floor(CAP / (hp * 1.001425)), hcash = CAP - hp * hsh - fee(hp * hsh); const HB = { cash: hcash, pos: { i: S0, sh: hsh, px: hp } }, HL = [];
     const ev = (i, o) => { (EV[i] = EV[i] || []).push(o); };
     const buy = (i, px, kind, rule, why) => { const sh = Math.floor(cash / (px * 1.001425)); if (sh < 1) return; const cost = px * sh + fee(px * sh); cash -= cost; pos = { kind, rule, i, px, sh, cost, tp: kind === 'short' ? px * (1 + TP[rule[0]]) : null };
       TR.push({ i, side: 'buy' }); LOG.push({ i, t: '買進', px, sh, note: why.short }); ev(i, { side: 'buy', title: `買進 ${D.name}（${kind === 'swing' ? '波段買點' : '短線買點'}）`, html: why.html }); };
@@ -110,6 +110,7 @@
       ev(i, { side: 'sell', title: `賣出 ${D.name}：${pnl >= 0 ? '賺' : '賠'} ${fmt(Math.abs(pnl), 0)} 元（${pct(r)}）`, html: `<p>${html}</p><table class="tbl vtconf"><tr><td>買進</td><td>${esc(rows[pos.i].d)}　${fmt(pos.px)} × ${fmt(pos.sh, 0)} 股</td></tr><tr><td>賣出</td><td>${esc(rows[i].d)}　${fmt(px)}</td></tr><tr><td>持有</td><td>${i - pos.i} 個交易日</td></tr><tr><td>損益</td><td class="${cls(pnl)}">${fmt(pnl, 0)} 元（${pct(r)}，已扣手續費和證交稅）</td></tr></table>` }); pos = null; };
     for (let i = S0; i <= S1; i++) {
       const r = rows[i], d = r.d; corp(rows, i, pos, c => { cash += c; }, LOG);
+      corp(rows, i, HB.pos, c => { HB.cash += c; }, HL);
       // 1. 昨天的短線訊號：今天開盤買
       if (pend && !pos) { const R = pend.rule[0]; buy(i, r.ro, 'short', pend.rule, { short: `短線（${RN[R]}）隔天開盤買，停利 ${fmt(r.ro * (1 + TP[R]))}`,
         html: `<p><b>${esc(RN[R])}</b>：昨天（${esc(rows[pend.i].d)}）收盤出現訊號——${esc(HOW[R])}。</p><p>規則是<b>今天開盤買</b>，買在 ${fmt(r.ro)}；漲到 <b>${fmt(r.ro * (1 + TP[R]))}</b>（+${TP[R] * 100}%）就賣，最多抱 20 個交易日。</p><p class="muted small">${esc(STAT[R])}。</p>` }); }
@@ -134,7 +135,7 @@
         else if (i < S1) { pend = { i, rule: sh }; const R = sh[0]; LOG.push({ i, t: '訊號', note: `收盤出現短線買點（${RN[R] || sh}），明天開盤買` }); }
       }
       const eq = cash + (pos ? pos.sh * r.rc : 0); const ix = D.idx[i];
-      EQ.push({ i, eq, hold: hcash + hsh * hp * (r.c / rows[S0].c), ix: Number.isFinite(ix) && ix0 ? CAP * ix / ix0 : null, pos: pos ? { ...pos } : null });
+      EQ.push({ i, eq, hold: HB.cash + HB.pos.sh * r.rc, ix: Number.isFinite(ix) && ix0 ? CAP * ix / ix0 : null, pos: pos ? { ...pos } : null });
     }
     D.EQ = EQ; D.LOG = LOG; D.EV = EV; D.trades = TR; D.CL = CL;
   }
@@ -143,7 +144,7 @@
   function simulateTrend() {
     const { rows, sig, SK } = D, ST = STRATS[SK]; let cash = CAP, pos = null, pend = null; const EQ = [], LOG = [], EV = {}, TR = [], CL = [];
     const ix0 = D.idx.slice(0, S0 + 1).filter(Number.isFinite).at(-1);
-    const hp = rows[S0].rc, hsh = Math.floor(CAP / (hp * 1.001425)), hcash = CAP - hp * hsh - fee(hp * hsh);
+    const hp = rows[S0].rc, hsh = Math.floor(CAP / (hp * 1.001425)), hcash = CAP - hp * hsh - fee(hp * hsh); const HB = { cash: hcash, pos: { i: S0, sh: hsh, px: hp } }, HL = [];
     const C = rows.map(r => r.c), ma = n => C.map((_, i) => i < n - 1 ? NaN : C.slice(i - n + 1, i + 1).reduce((a, b) => a + b, 0) / n);
     const M60 = ma(60), M10 = ma(10), IXV = D.idx, IX60 = IXV.map((_, i) => { if (i < 59) return NaN; let t = 0; for (let j = i - 59; j <= i; j++) { if (!Number.isFinite(IXV[j])) return NaN; t += IXV[j]; } return t / 60; });
     const ev = (i, o) => { (EV[i] = EV[i] || []).push(o); };
@@ -152,6 +153,7 @@
       ev(i, { side: 'sell', title: `賣出 ${D.name}：${pnl >= 0 ? '賺' : '賠'} ${fmt(Math.abs(pnl), 0)} 元（${pct(r)}）`, html: `<p>${html}</p><table class="tbl vtconf"><tr><td>買進</td><td>${esc(rows[pos.i].d)}　${fmt(pos.px)} × ${fmt(pos.sh, 0)} 股</td></tr><tr><td>賣出</td><td>${esc(rows[i].d)}　${fmt(px)}</td></tr><tr><td>持有</td><td>${i - pos.i} 個交易日（期間最高收盤 ${fmt(pos.hi)}）</td></tr><tr><td>損益</td><td class="${cls(pnl)}">${fmt(pnl, 0)} 元（${pct(r)}，已扣手續費和證交稅）</td></tr></table>` }); pos = null; };
     for (let i = S0; i <= S1; i++) {
       const r = rows[i]; corp(rows, i, pos, c => { cash += c; }, LOG);
+      corp(rows, i, HB.pos, c => { HB.cash += c; }, HL);
       if (pend && !pos) {
         const locked = r.ro === r.rh && r.ro === r.rl && rows[i - 1] && r.ro >= rows[i - 1].rc * 1.095;
         if (locked) LOG.push({ i, t: '略過', note: '開盤一字漲停，買不到' });
@@ -180,7 +182,7 @@
           } } }
       if (!pos && i < S1 && sig.has(r.d)) { pend = i; LOG.push({ i, t: '訊號', note: `收盤符合「${ST.short}」條件，明天開盤買` }); }
       const eq = cash + (pos ? pos.sh * r.rc : 0); const ix = D.idx[i];
-      EQ.push({ i, eq, hold: hcash + hsh * hp * (r.c / rows[S0].c), ix: Number.isFinite(ix) && ix0 ? CAP * ix / ix0 : null, pos: pos ? { ...pos, kind: SK } : null });
+      EQ.push({ i, eq, hold: HB.cash + HB.pos.sh * r.rc, ix: Number.isFinite(ix) && ix0 ? CAP * ix / ix0 : null, pos: pos ? { ...pos, kind: SK } : null });
     }
     D.EQ = EQ; D.LOG = LOG; D.EV = EV; D.trades = TR; D.CL = CL;
   }

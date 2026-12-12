@@ -213,7 +213,7 @@
   function pfHold(k) { return PF.trs.filter(t => t.bi <= k && (t.si === -1 || t.si > k)); }
   function pfPnl(t) { const b = t.bp * t.sh + pfee(t.bp * t.sh); const a = t.sp * t.sh; const net = a - pfee(a) - Math.round(a * 0.003) + t.div; return [net - b, (net - b) / b]; }
   function buyWhy(t) { const i = t.info; if (PF.SK === 'safe') return i[0] === 'P' ? `恐慌反轉日（${i[1]} 檔同時超跌後收長紅），成交值前 10 大` : `強勢股急殺：比 26 日線低 ${-i[1]}%，近 20 天漲跌 ${i[2]}% 仍在前 20%`;
-    return `近半年漲幅 ${i[0] >= 0 ? '+' : ''}${i[0]}%（全市場前 ${i[1]}%）`; }
+    return `近半年漲幅 ${i[0] >= 0 ? '+' : ''}${i[0]}%（全市場前 ${Math.max(0.1, i[1])}%）`; }
   function pfEvents(k) {
     const B = PF.trs.filter(t => t.bi === k), Sx = PF.trs.filter(t => t.si === k); if (!B.length && !Sx.length) return null;
     const J = PF.J, eq = J.eq[k - 1] ?? J.cap; let html = '<div class="pbev">';

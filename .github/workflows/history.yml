@@ -1,0 +1,52 @@
+name: 歷史行情改放靜態檔（手動）
+on:
+  workflow_dispatch: {}
+permissions:
+  contents: write
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        y: ['2015', '2016', '2017', '2018', '2019', '2020', '2021', '2022']
+        h: ['1', '2']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - run: |
+          if [ "${{ matrix.h }}" = "1" ]; then A=${{ matrix.y }}-01-01; B=${{ matrix.y }}-06-30; else A=${{ matrix.y }}-07-01; B=${{ matrix.y }}-12-31; fi
+          node updater/history.js fetch $A $B part-${{ matrix.y }}-${{ matrix.h }}.jsonl
+          # 第二輪：補第一輪失敗的日子（已經有的會略過）
+          sleep 60; node updater/history.js fetch $A $B part-${{ matrix.y }}-${{ matrix.h }}.jsonl
+      - uses: actions/upload-artifact@v4
+        with: { name: 'part-${{ matrix.y }}-${{ matrix.h }}', path: 'part-*.jsonl', retention-days: 7 }
+  dbexport:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - run: node updater/history.js dbexport 2023-01-01 2025-12-31 part-db.jsonl
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+      - uses: actions/upload-artifact@v4
+        with: { name: 'part-db', path: 'part-db.jsonl', retention-days: 7 }
+  build:
+    needs: [fetch, dbexport]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - uses: actions/download-artifact@v4
+        with: { path: parts, merge-multiple: true }
+      - run: ls -la parts && node updater/history.js build web/hist parts/*.jsonl && du -sh web/hist
+      - run: |
+          git config user.name "github-actions" && git config user.email "actions@users.noreply.github.com"
+          git add web/hist && git commit -m "歷史行情靜態檔（2015–2025）" && git pull --rebase && git push

@@ -100,8 +100,34 @@
     const sp = $('#xpair'); if (sp) sp.onchange = () => { XF.pair = +sp.value; LS.set('crossFilter', XF); renderCrosses(); };
   }
 
+  // 策略選擇：三種回測過的策略，各自的規則、成績和今天的名單
+  let SK = LS.get('strat', 'mom');
+  function renderStrat() {
+    const box = $('#sbody'); if (!box || !window.STRATS) return; const P0 = PLANS[0]; const S = STRATS[SK] || STRATS.mom;
+    $('#stabs').innerHTML = Object.entries(STRATS).map(([k, x]) => `<label class="tchip ${k === SK ? 'on' : ''}" style="--c:${x.color}"><input type="radio" name="sk" data-sk="${k}" ${k === SK ? 'checked' : ''}>${esc(x.name)}<b>風險${esc(x.risk)}</b></label>`).join('');
+    const li = a => a.map(t => `<li>${esc(t)}</li>`).join('');
+    let today = '';
+    if (SK === 'safe') {
+      const sw = (P0 && P0.swing || []).length, bu = (P0 && P0.buys || []).length;
+      today = `<p>${P0 ? esc(P0.d) : ''} 收盤：波段買點 <b>${sw}</b> 檔、短線買點 <b>${bu}</b> 檔。名單在下面的「今日買點」（篩選選「波段」或「短線」）。</p>`;
+    } else {
+      const st = P0 && P0.strat; const L = (st && st[SK]) || [];
+      const mk = st && st.mkt;
+      const note = !st ? '<p class="muted">策略名單從下一次收盤更新後開始有資料。</p>' :
+        SK === 'mom' && mk && !mk.above60 ? `<p class="warnbox">大盤 ${fmt(mk.close, 0)} 在 60 日線 ${fmt(mk.ma60, 0)} 下，這個策略<b>今天不買</b>。${mk.exit ? '而且已經跌破 60 日線 3%，<b>手上這個策略的持股全部明天開盤賣掉</b>。' : ''}</p>` : '';
+      today = note + (L.length ? `<p class="muted small">${esc(P0.d)} 收盤符合條件 ${L.length} 檔，排越前面越強（照順序補滿 10 檔）。<span class="tag" style="background:${S.color};color:#000">新</span> = 今天才符合。</p><div class="scroll"><table class="tbl mct"><tr><th>#</th><th>股票</th><th>收盤</th><th>漲跌</th><th>半年漲幅</th><th>強度排名</th><th></th></tr>${L.slice(0, 30).map((x, i) => `<tr><td>${i + 1}</td><td><a href="chart.html#${esc(x.code)}">${esc(x.name)} ${esc(x.code)}</a> ${x.new ? `<span class="tag" style="background:${S.color};color:#000">新</span>` : ''}</td><td>${fmt(x.close)}</td><td class="${x.chg > 0 ? 'upc' : x.chg < 0 ? 'dnc' : ''}">${pct(x.chg)}</td><td>${pct(x.r120)}</td><td>前 ${(x.rk * 100).toFixed(1)}%</td><td><a class="small" href="playback.html#${esc(x.code)}:${SK}">回放</a></td></tr>`).join('')}</table></div>` : (st && !note ? '<p class="muted">今天沒有符合條件的股票。</p>' : ''));
+    }
+    box.innerHTML = `<div class="stratcard" style="--c:${S.color}"><p><b>${esc(S.idea)}</b></p>
+      <div class="stratgrid"><div><h4>什麼時候買</h4><ul>${li(S.buy)}</ul></div><div><h4>什麼時候賣</h4><ul>${li(S.sell)}</ul></div></div>
+      <table class="tbl vtconf">${S.stats.map(([a, b]) => `<tr><td>${esc(a)}</td><td>${esc(b)}</td></tr>`).join('')}</table>
+      <p class="muted small">回測 2015/09–2026/12，同期大盤年報酬 15.2%（指數不含股息）、最大回檔 −32%。${esc(S.warn)}</p>
+      <p><a class="btnlink ghostlink" href="playback.html#:${SK}">用操作回放看這個策略怎麼做</a></p></div>
+      <h3 class="small">今天的名單</h3>${today}`;
+    document.querySelectorAll('[data-sk]').forEach(c => c.onchange = () => { SK = c.dataset.sk; LS.set('strat', SK); renderStrat(); });
+  }
+
   function render() {
-    renderSells(); renderCrosses();
+    renderSells(); renderCrosses(); renderStrat();
     const { list, todayPlan, liveInfo, P0, open, t } = items(); PLAN = PLANS.find(p => p.d < t.date) || null;
     $('#status').innerHTML = `<span><b>${t.date.slice(5).replace('-', '/')} ${t.hm}</b> <span class="tag ph-${open ? 'open' : 'closed'}">${open ? '盤中' : '非盤中'}</span></span><span class="muted small">收盤資料 ${P0 ? P0.d : '—'}｜行情 ${QAT || '—'}</span><button id="rf" class="ghost small">更新</button>`;
     $('#rf').onclick = () => load(true);
@@ -147,7 +173,7 @@
 
   async function load(force) {
     try {
-      if (!PLANS.length || force) { const { data, error } = await sb.from('daily_plan_public').select('d,generated:data->generated,market:data->market,rules:data->rules,r20cut:data->r20cut,panicN:data->panicN,buys:data->buys,strong:data->strong,swing:data->swing,signals:data->signals,sells:data->sells,crosses:data->crosses').order('d', { ascending: false }).limit(10); if (error) throw error; PLANS = data || []; }
+      if (!PLANS.length || force) { const { data, error } = await sb.from('daily_plan_public').select('d,generated:data->generated,market:data->market,rules:data->rules,r20cut:data->r20cut,panicN:data->panicN,buys:data->buys,strong:data->strong,swing:data->swing,signals:data->signals,sells:data->sells,crosses:data->crosses,strat:data->strat').order('d', { ascending: false }).limit(10); if (error) throw error; PLANS = data || []; }
       const t = now(); const P = PLANS.find(p => p.d < t.date);
       const trading = t.dow > 0 && t.dow < 6 && t.hm >= '09:00' && !PLANS.find(p => p.d === t.date);
       LIVE = trading ? await authFetch(sb, '/api/live').then(r => r.json()).catch(() => null) : null; // 盤中買點由伺服器算

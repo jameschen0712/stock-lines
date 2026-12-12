@@ -33,7 +33,8 @@
   const today = () => new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
   const monthsAgo = m => { const t = new Date(Date.now() + 8 * 3600e3); t.setUTCMonth(t.getUTCMonth() - m); return t.toISOString().slice(0, 10); };
   function init() {
-    const code0 = decodeURIComponent(location.hash.slice(1) || '');
+    const [code0, st0] = decodeURIComponent(location.hash.slice(1) || '').split(':');
+    $('#pbStrat').value = STRATS[st0] ? st0 : (localStorage.getItem('pbStrat') || 'safe');
     $('#pbCode').value = code0 || localStorage.getItem('pbCode') || '2454'; $('#pbFrom').value = monthsAgo(6); $('#pbTo').value = today();
     document.querySelectorAll('[data-q]').forEach(b => b.onclick = () => { $('#pbFrom').value = monthsAgo(+b.dataset.q); $('#pbTo').value = today(); });
     $('#pbGo').onclick = start;
@@ -45,6 +46,7 @@
     $('#pbBar').oninput = () => { stop(); go(S0 + +$('#pbBar').value, false); };
     document.addEventListener('keydown', e => { if (!D || e.target.tagName === 'INPUT') return; if (e.key === 'ArrowRight') { stop(); go(K + 1, true); } if (e.key === 'ArrowLeft') { stop(); go(K - 1, false); } if (e.key === ' ') { e.preventDefault(); PLAY ? stop() : play(); } });
     if (code0) start();
+    else if (st0) $('#pbCode').focus();
   }
 
   // ---------- 載入資料、算好整段的操作 ----------
@@ -59,25 +61,34 @@
       for (const p of data || []) { for (const b of p.buys || []) if (b.code === code && !short[p.d]) short[p.d] = b.rule; for (const s of p.swing || []) if (s.code === code && !swing[p.d]) swing[p.d] = (s.rules || []).join ? s.rules.join('') : (s.rules || 'A'); } } catch (e) {}
     return { short, swing };
   }
+  let STJ = null;
+  async function trendSignals(code, key) { // 強勢順勢／多頭拉回：條件成立的收盤日
+    if (!STJ) STJ = await fetch('data/strats.json').then(r => r.json()).catch(() => ({ dates: '', mom: {}, pull: {} }));
+    const D = STJ.dates.split(',').map(x => '20' + x.slice(0, 2) + '-' + x.slice(2, 4) + '-' + x.slice(4)); const on = new Set();
+    const R = (STJ[key] || {})[code] || []; for (let j = 0; j < R.length; j += 2) for (let k = R[j]; k <= R[j] + R[j + 1]; k++) on.add(D[k]);
+    const built = D.at(-1) || '2000-01-01';
+    try { const { data } = await sb.from('daily_plan_public').select('d,strat:data->strat').gt('d', built).order('d'); for (const p of data || []) if (p.strat && (p.strat[key] || []).some(x => x.code === code)) on.add(p.d); } catch (e) {}
+    return on;
+  }
   async function start() {
-    const code = $('#pbCode').value.trim().toUpperCase(), from = $('#pbFrom').value, to = $('#pbTo').value;
+    const code = $('#pbCode').value.trim().toUpperCase(), from = $('#pbFrom').value, to = $('#pbTo').value, SK = $('#pbStrat').value;
     if (!/^[0-9A-Z]{4,6}$/.test(code)) { alert('請輸入股票代號，例如 2454'); return; }
     if (!from || !to || from >= to) { alert('請選開始和結束日期（開始要早於結束）'); return; }
     stop(); $('#pbGo').disabled = true; $('#pbGo').textContent = '讀取中…';
     try {
-      localStorage.setItem('pbCode', code); history.replaceState(null, '', '#' + code);
-      const [J, sig, st] = await Promise.all([LinesAPI(sb, code, { tf: 'd' }), signals(code), sb.from('stocks').select('name').eq('code', code).maybeSingle()]);
+      localStorage.setItem('pbCode', code); localStorage.setItem('pbStrat', SK); history.replaceState(null, '', '#' + code + (SK !== 'safe' ? ':' + SK : ''));
+      const [J, sig, st] = await Promise.all([LinesAPI(sb, code, { tf: 'd' }), SK === 'safe' ? signals(code) : trendSignals(code, SK), sb.from('stocks').select('name').eq('code', code).maybeSingle()]);
       if (!J.rows || J.rows.length < 100) throw new Error('這檔資料不足');
       const rows = J.rows; let s0 = rows.findIndex(r => r.d >= from); let s1 = -1; for (let i = rows.length - 1; i >= 0; i--) if (rows[i].d <= to) { s1 = i; break; }
       if (s0 < 0 || s1 < s0 + 5) throw new Error('這段期間沒有足夠的交易日');
       s0 = Math.max(s0, 60);
-      D = { code, name: (st.data && st.data.name) || code, rows, L: J.L, idx: J.idx.map(v => v ?? undefined), sells: J.sells || {}, sig };
-      S0 = s0; S1 = s1; simulate();
-      $('#pbMain').classList.remove('hidden'); $('#pbName').textContent = `${D.name} ${code}`;
+      D = { code, name: (st.data && st.data.name) || code, rows, L: J.L, idx: J.idx.map(v => v ?? undefined), sells: J.sells || {}, sig, SK };
+      S0 = s0; S1 = s1; SK === 'safe' ? simulate() : simulateTrend();
+      $('#pbMain').classList.remove('hidden'); $('#pbName').textContent = `${D.name} ${code}｜${STRATS[SK].name}`;
       $('#pbBar').max = S1 - S0; $('#pbBar').value = 0;
       if (!CH) CH = new Chart($('#pbCv'), i => info(i));
       K = S0; render(); $('#pbMain').scrollIntoView({ behavior: 'smooth' });
-      if (!D.trades.length) await ask('這段期間沒有買點', '<p>這檔在這段期間沒有出現股脈的波段或短線買點，所以系統不會操作，只會看到 K 線和「一直抱著」的對照。可以換一檔，或把期間拉長（例如近三年）。</p>', '知道了');
+      if (!D.trades.length) await ask('這段期間沒有買點', `<p>這檔在這段期間沒有出現「${esc(STRATS[SK].name)}」的買點，所以系統不會操作，只會看到 K 線和「一直抱著」的對照。可以換一檔、換一種策略，或把期間拉長（例如近三年）。</p>`, '知道了');
     } catch (e) { alert('讀取失敗：' + (e.message || e)); }
     $('#pbGo').disabled = false; $('#pbGo').textContent = '開始回放';
   }
@@ -123,6 +134,52 @@
     D.EQ = EQ; D.LOG = LOG; D.EV = EV; D.trades = TR; D.CL = CL;
   }
 
+  // 強勢順勢（mom）／多頭拉回（pull）：收盤條件成立 → 隔天開盤買；出場照策略規則逐日檢查
+  function simulateTrend() {
+    const { rows, sig, SK } = D, ST = STRATS[SK]; let cash = CAP, pos = null, pend = null; const EQ = [], LOG = [], EV = {}, TR = [], CL = [];
+    const ix0 = D.idx.slice(0, S0 + 1).filter(Number.isFinite).at(-1);
+    const hp = rows[S0].rc, hsh = Math.floor(CAP / (hp * 1.001425)), hcash = CAP - hp * hsh - fee(hp * hsh);
+    const C = rows.map(r => r.c), ma = n => C.map((_, i) => i < n - 1 ? NaN : C.slice(i - n + 1, i + 1).reduce((a, b) => a + b, 0) / n);
+    const M60 = ma(60), M10 = ma(10), IXV = D.idx, IX60 = IXV.map((_, i) => { if (i < 59) return NaN; let t = 0; for (let j = i - 59; j <= i; j++) { if (!Number.isFinite(IXV[j])) return NaN; t += IXV[j]; } return t / 60; });
+    const ev = (i, o) => { (EV[i] = EV[i] || []).push(o); };
+    const sell = (i, px, why, html) => { const amt = px * pos.sh, net = amt - fee(amt) - tax(amt); cash += net; const pnl = net - pos.cost, r = pnl / pos.cost;
+      TR.push({ i, side: 'sell' }); LOG.push({ i, t: '賣出', px, sh: pos.sh, pnl, r, note: why }); CL.push({ r, pnl, days: i - pos.i });
+      ev(i, { side: 'sell', title: `賣出 ${D.name}：${pnl >= 0 ? '賺' : '賠'} ${fmt(Math.abs(pnl), 0)} 元（${pct(r)}）`, html: `<p>${html}</p><table class="tbl vtconf"><tr><td>買進</td><td>${esc(rows[pos.i].d)}　${fmt(pos.px)} × ${fmt(pos.sh, 0)} 股</td></tr><tr><td>賣出</td><td>${esc(rows[i].d)}　${fmt(px)}</td></tr><tr><td>持有</td><td>${i - pos.i} 個交易日（期間最高收盤 ${fmt(pos.hi)}）</td></tr><tr><td>損益</td><td class="${cls(pnl)}">${fmt(pnl, 0)} 元（${pct(r)}，已扣手續費和證交稅）</td></tr></table>` }); pos = null; };
+    for (let i = S0; i <= S1; i++) {
+      const r = rows[i];
+      if (pend && !pos) {
+        const locked = r.ro === r.rh && r.ro === r.rl && rows[i - 1] && r.ro >= rows[i - 1].rc * 1.095;
+        if (locked) LOG.push({ i, t: '略過', note: '開盤一字漲停，買不到' });
+        else { const px = r.ro, sh = Math.floor(cash / (px * 1.001425)); if (sh > 0) { const cost = px * sh + fee(px * sh); cash -= cost; pos = { i, px, sh, cost, hi: px, exitOpen: null };
+          const stop = px * 0.9;
+          TR.push({ i, side: 'buy' }); LOG.push({ i, t: '買進', px, sh, note: `${ST.short}：開盤買，停損 ${fmt(stop)}` });
+          ev(i, { side: 'buy', title: `買進 ${D.name}（${ST.name}）`, html: SK === 'mom'
+            ? `<p><b>強勢順勢</b>：昨天（${esc(rows[pend].d)}）收盤，大盤在季線上、這檔近半年漲幅排全市場前 5%、三條線是多頭，所以<b>今天開盤買</b>，買在 ${fmt(px)}。</p><p>之後三種情況會賣：<b>收盤跌破 60 日線</b>（隔天開盤賣）、<b>跌到 ${fmt(stop)}</b>（−10% 停損）、<b>大盤跌破季線 3%</b>。沒碰到就一直抱，讓獲利跑。</p><p class="muted small">回測年報酬 30.5%，但勝率只有 32%：常常小賠出場，靠少數大賺。</p>`
+            : `<p><b>多頭拉回</b>：昨天（${esc(rows[pend].d)}）收盤，長線趨勢向上、三條線多頭，股價拉回到 10 日線下但還守住 60 日線，所以<b>今天開盤買</b>，買在 ${fmt(px)}。</p><p>之後兩種情況會賣：<b>跌到 ${fmt(stop)}</b>（−10% 停損），或<b>從買進後的最高收盤回落 20%</b>（移動停利）。沒碰到就一直抱。</p><p class="muted small">回測年報酬 25.2%，勝率 28%：靠少數抱到大波段。</p>` }); } }
+      }
+      pend = null;
+      if (pos) {
+        let done = false;
+        if (i > pos.i && pos.exitOpen) { sell(i, r.ro, pos.exitOpen[0], pos.exitOpen[1]); done = true; }
+        if (!done) { const stop = pos.px * 0.9;
+          if (i > pos.i && r.ro <= stop) { sell(i, r.ro, '停損（開盤就跌破）', `開盤 ${fmt(r.ro)} 就跌破停損價 ${fmt(stop)}，<b>開盤直接停損</b>。`); done = true; }
+          else if (r.rl <= stop) { sell(i, stop, '跌 10% 停損', `今天最低 ${fmt(r.rl)}，跌到停損價 <b>${fmt(stop)}</b>（買價 −10%），停損單成交。小賠出場是這個策略的常態。`); done = true; } }
+        if (!done && SK === 'pull' && i > pos.i) { const t = pos.hi * 0.8;
+          if (r.ro <= t) { sell(i, r.ro, '移動停利（開盤跌破）', `開盤 ${fmt(r.ro)} 已經比買進後最高收盤 ${fmt(pos.hi)} 低 20% 以上，<b>開盤賣出</b>。`); done = true; }
+          else if (r.rl <= t) { sell(i, t, '從最高回落 20%，移動停利', `買進後最高收盤 ${fmt(pos.hi)}，今天跌到 <b>${fmt(t)}</b>（回落 20%），移動停利出場。`); done = true; } }
+        if (!done) { pos.hi = Math.max(pos.hi, r.rc);
+          if (SK === 'mom') {
+            if (C[i] < M60[i]) pos.exitOpen = ['跌破 60 日線，開盤賣', `昨天（${esc(r.d)}）收盤跌破 60 日線（季線），強勢結束，照規則<b>今天開盤賣</b>。`];
+            else if (Number.isFinite(IX60[i]) && IXV[i] < IX60[i] * 0.97) pos.exitOpen = ['大盤跌破季線 3%，開盤賣', `昨天（${esc(r.d)}）大盤收 ${fmt(IXV[i], 0)}，跌破季線 ${fmt(IX60[i], 0)} 超過 3%，照規則<b>今天開盤全部賣</b>，等大盤回來再說。`];
+            if (pos.exitOpen) LOG.push({ i, t: '訊號', note: pos.exitOpen[0].replace('，開盤賣', '') + '，明天開盤賣' });
+          } } }
+      if (!pos && i < S1 && sig.has(r.d)) { pend = i; LOG.push({ i, t: '訊號', note: `收盤符合「${ST.short}」條件，明天開盤買` }); }
+      const eq = cash + (pos ? pos.sh * r.rc : 0); const ix = D.idx[i];
+      EQ.push({ i, eq, hold: hcash + hsh * r.rc, ix: Number.isFinite(ix) && ix0 ? CAP * ix / ix0 : null, pos: pos ? { ...pos, kind: SK } : null });
+    }
+    D.EQ = EQ; D.LOG = LOG; D.EV = EV; D.trades = TR; D.CL = CL;
+  }
+
   // ---------- 播放 ----------
   function play() { if (!D) return; if (K >= S1) go(S0, false); PLAY = true; $('#pbPlay').textContent = '⏸ 暫停'; tick(); }
   function stop() { PLAY = null; clearTimeout(play.t); $('#pbPlay').textContent = '▶ 播放'; }
@@ -146,7 +203,7 @@
     $('#pbSum').innerHTML = `<div><span class="muted small">照股脈規則</span><b class="${cls(E.eq - CAP)}">${fmt(E.eq, 0)}</b><span class="small ${cls(E.eq - CAP)}">${pct(E.eq / CAP - 1, 2)}</span></div>
       <div><span class="muted small">一直抱著</span><b class="${cls(E.hold - CAP)}">${fmt(E.hold, 0)}</b><span class="small ${cls(E.hold - CAP)}">${pct(E.hold / CAP - 1, 2)}</span></div>
       <div><span class="muted small">大盤</span><b class="${cls((E.ix || CAP) - CAP)}">${E.ix ? pct(E.ix / CAP - 1, 2) : '—'}</b><span class="muted small">同期</span></div>
-      <div><span class="muted small">目前</span><b>${p ? (p.kind === 'swing' ? '持有（波段）' : '持有（短線）') : '空手'}</b><span class="small">${p ? `成本 ${fmt(p.px)}，${pct(r.rc / p.px - 1)}${p.kind === 'swing' ? `，第 ${k - p.i}／40 天` : `，停利 ${fmt(p.tp)}，第 ${k - p.i}／20 天`}` : `已完成 ${done.length} 筆，${wins} 筆賺`}</span></div>`;
+      <div><span class="muted small">目前</span><b>${p ? (p.kind === 'swing' ? '持有（波段）' : p.kind === 'short' ? '持有（短線）' : '持有') : '空手'}</b><span class="small">${p ? `成本 ${fmt(p.px)}，${pct(r.rc / p.px - 1)}${p.kind === 'swing' ? `，第 ${k - p.i}／40 天` : p.kind === 'short' ? `，停利 ${fmt(p.tp)}，第 ${k - p.i}／20 天` : `，停損 ${fmt(p.px * 0.9)}${p.kind === 'pull' ? `，移動停利 ${fmt(p.hi * 0.8)}` : ''}，第 ${k - p.i} 天`}` : `已完成 ${done.length} 筆，${wins} 筆賺`}</span></div>`;
     drawEq(k);
     const L2 = D.LOG.filter(l => l.i <= k).slice().reverse();
     $('#pbLog').innerHTML = L2.length ? `<div class="scroll"><table class="tbl mct"><tr><th>日期</th><th>動作</th><th>價格</th><th>股數</th><th>損益</th><th>原因</th></tr>${L2.map(l => `<tr class="${l.t === '買進' ? 'rowbuy' : l.t === '賣出' ? 'rowsell' : 'muted'}"><td>${esc(rows[l.i].d)}</td><td>${esc(l.t)}</td><td>${l.px ? fmt(l.px) : ''}</td><td>${l.sh ? fmt(l.sh, 0) : ''}</td><td class="${cls(l.pnl)}">${l.pnl != null ? `${fmt(l.pnl, 0)}（${pct(l.r)}）` : ''}</td><td class="small">${esc(l.note)}</td></tr>`).join('')}</table></div>` : '<p class="muted">還沒有操作。</p>';

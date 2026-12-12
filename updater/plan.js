@@ -179,6 +179,29 @@ function buildPlan(stocks, rowsByCode, index) {
     XP.forEach(([a, b], k) => { if (A[a] > A[b]) score++; if (A[a] > A[b] && B[a] <= B[b]) g.push(k); if (A[a] < A[b] && B[a] >= B[b]) dn.push(k); });
     if (g.length || dn.length) { const last = u.R[u.n - 1].raw, prev = u.R[u.n - 2].raw; crosses.push({ code: u.code, name: u.name, close: last.c, chg: +(last.c / prev.c - 1).toFixed(4), val20: Math.round(u.val20), g, d: dn, score }); } }
   crosses.sort((a, b) => b.val20 - a.val20);
-  return { d, generated: new Date().toISOString(), market, rules: RULES, r20cut: +r20cut.toFixed(4), panicN: PANIC_N, buys, watch, strong, swing, signals, sells, state, crosses };
+  // 策略名單（研究：gsresearch/src/aggr.js，2015–2026 投組回測）
+  //   mom 強勢順勢：大盤在 60 日線上、近半年漲幅排前 5%、三線短線多 → 隔天開盤買；收盤跌破 60 日線、跌 10% 停損、大盤跌破 60 日線 3% 就賣
+  //   pull 多頭拉回：長線趨勢向上、三線短線多、拉回到 10 日線下但還在 60 日線上（20 日線 > 60 日線）→ 隔天開盤買；跌 10% 停損、從最高收盤回落 20% 就賣
+  const strat = { mom: [], pull: [] };
+  { const SU = []; for (const u of U) { const C = u.C, n = u.n; if (n < 152) continue;
+      let jump = false; for (let k = n - 121; k < n; k++) if (Math.abs(u.R[k].raw.c / u.R[k - 1].raw.c - 1) > 0.105 && !(u.R[k].ref > 0)) { jump = true; break; } if (jump) continue;
+      const V = u.R.map(r => r.raw.v), m10 = sma(C, 10), m20 = sma(C, 20), m26 = sma(C, 26), m60 = sma(C, 60), m72 = sma(C, 72);
+      const X = C.map((c, i) => c - m72[i]); const P3 = u.R.map(r => (r.h + r.l + r.c) / 3);
+      const G = ema(P3.map((x, i) => i ? Math.max(x - P3[i - 1], 0) * V[i] : 0), 8), Qd = ema(P3.map((x, i) => i ? Math.max(P3[i - 1] - x, 0) * V[i] : 0), 8);
+      const at = k => { const tr = X[k] - X[k - 72], mo = C[k] / m26[k] - 1, fl = (q => Number.isFinite(q) ? q : 0)(G[k] / (G[k] + Qd[k]) - 0.5);
+        return { r120: C[k] / C[k - 120] - 1, bull: mo > 0 || (tr > 0 && fl > 0), pull: tr > 0 && (mo > 0 || (tr > 0 && fl > 0)) && C[k] < m10[k] && C[k] > m60[k] && m20[k] > m60[k] }; };
+      SU.push({ u, t: at(n - 1), y: at(n - 2) }); }
+    const rank = key => { const a = SU.slice().sort((p, q) => q[key].r120 - p[key].r120); a.forEach((x, i) => x[key].rk = i / a.length); };
+    rank('t'); rank('y');
+    const mk = IX[N - 1] > TX60[N - 1], mkY = IX[N - 2] > TX60[N - 2];
+    const item = x => ({ code: x.u.code, name: x.u.name, close: x.u.R[x.u.n - 1].raw.c, chg: +(x.u.R[x.u.n - 1].raw.c / x.u.R[x.u.n - 2].raw.c - 1).toFixed(4), r120: +x.t.r120.toFixed(4), rk: +x.t.rk.toFixed(4), val20: Math.round(x.u.val20) });
+    for (const x of SU) {
+      if (mk && x.t.rk < 0.05 && x.t.bull) strat.mom.push({ ...item(x), new: !(mkY && x.y.rk < 0.05 && x.y.bull) });
+      if (x.t.pull) strat.pull.push({ ...item(x), new: !x.y.pull });
+    }
+    strat.mom.sort((a, b) => a.rk - b.rk); strat.pull.sort((a, b) => a.rk - b.rk);
+    strat.mkt = { above60: mk, close: IX[N - 1], ma60: +TX60[N - 1].toFixed(2), exit: IX[N - 1] < TX60[N - 1] * 0.97 };
+  }
+  return { d, generated: new Date().toISOString(), market, rules: RULES, r20cut: +r20cut.toFixed(4), panicN: PANIC_N, buys, watch, strong, swing, signals, sells, state, crosses, strat };
 }
 module.exports = { buildPlan, RULES, adjust };

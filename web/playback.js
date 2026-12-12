@@ -263,7 +263,7 @@
     const r = J.rows[e], p = J.rows[e - 1]; const ST = ['多頭強', '多頭整理', '空頭反彈', '空頭'];
     $('#pbInfo').textContent = `${PF.J.names[code] || code} ${code}　${r.d}　開 ${fmt(r.ro)} 高 ${fmt(r.rh)} 低 ${fmt(r.rl)} 收 ${fmt(r.rc)}${p ? `（${pct(r.rc / p.rc - 1, 2)}）` : ''}　${ST[J.L.state[e]] || ''}`;
   }
-  function renderPF() {
+  function renderPF() { if (K < S1) $('#pbSettle').classList.add('hidden');
     const k = K, J = PF.J, d = PF.dates[k]; $('#pbBar').value = k; $('#pbDate').textContent = `${d}（第 ${k + 1} ／ ${S1 + 1} 個交易日）`;
     const H = pfHold(k); if (!PF.sel || !H.some(t => t.code === PF.sel)) PF.sel = H.length ? H.slice().sort((a, b) => b.bi - a.bi)[0].code : (PF.trs.filter(t => t.bi <= k).at(-1) || {}).code || null;
     const eq = J.eq[k], ixr = J.ix[k] / J.ix[0] - 1, done = PF.trs.filter(t => t.si >= 0 && t.si <= k), win = done.filter(t => pfPnl(t)[0] > 0).length;
@@ -303,8 +303,31 @@
       let cont = true; for (const e of E) { const ok = await ask(e.title, e.html, was ? '繼續播放' : '知道了'); if (!ok) cont = false; }
       BUSY = false; if (!cont) stop(); else if (was && PLAY) play.t = setTimeout(tick, +$('#pbSpeed').value * 1000);
     }
+    if (forward && k === S1) { stop(); settle(); }
   }
-  function render() {
+  // ---------- 結算：播到最後一天 ----------
+  function settle() {
+    const row = (a, b, c = '') => `<tr><td>${a}</td><td class="${c}">${b}</td></tr>`; let html = '', title = '';
+    const ddOf = arr => { let pk = -Infinity, m = 0; for (const v of arr) { pk = Math.max(pk, v); m = Math.min(m, v / pk - 1); } return m; };
+    if (PF) { const J = PF.J, k = S1, eq = J.eq[k], H = pfHold(k), done = PF.trs.filter(t => t.si >= 0 && t.si <= k).map(t => ({ t, pr: pfPnl(t) }));
+      const W = done.filter(x => x.pr[0] > 0), Lo = done.filter(x => x.pr[0] <= 0); const avg = a => a.length ? a.reduce((x, y) => x + y.pr[1], 0) / a.length : NaN;
+      const best = done.slice().sort((a, b) => b.pr[1] - a.pr[1])[0], worst = done.slice().sort((a, b) => a.pr[1] - b.pr[1])[0];
+      const unreal = H.reduce((a, t) => { const px = t.cl[k - t.bi] ?? t.bp; return a + (px - t.bp) * t.sh; }, 0), real = done.reduce((a, x) => a + x.pr[0], 0);
+      const yrs = (k + 1) / 245, cagr = Math.pow(eq / J.cap, 1 / yrs) - 1, ixr = J.ix[k] / J.ix[0] - 1;
+      title = `結算：${pct(eq / J.cap - 1)}（${PF.dates[0]}～${PF.dates[k]}）`;
+      html = `<table class="tbl vtconf">${row('期初資金', fmt(J.cap, 0) + ' 元')}${row('期末總資產', fmt(eq, 0) + ' 元', cls(eq - J.cap))}${row('總報酬', `${pct(eq / J.cap - 1, 2)}（換算年報酬 ${pct(cagr)}）`, cls(eq - J.cap))}${row('同期大盤', pct(ixr, 2), cls(ixr))}${row('贏大盤', `${pct(eq / J.cap - 1 - ixr, 2)}`, cls(eq / J.cap - 1 - ixr))}${row('最大回檔', pct(ddOf(J.eq.slice(0, k + 1))), 'dnc')}
+        ${row('已實現損益', `${fmt(real, 0)} 元（賣出 ${done.length} 筆）`, cls(real))}${row('勝率', done.length ? `${Math.round(W.length / done.length * 100)}%（${W.length} 賺、${Lo.length} 賠）` : '—')}${row('平均每筆', `賺的 ${pct(avg(W))}、賠的 ${pct(avg(Lo))}`)}
+        ${best ? row('最好一筆', `${esc(best.t.name)} ${pct(best.pr[1])}`, 'upc') : ''}${worst ? row('最差一筆', `${esc(worst.t.name)} ${pct(worst.pr[1])}`, 'dnc') : ''}${row('還沒賣的', H.length ? `${H.length} 檔，帳面 ${fmt(unreal, 0)} 元（已算進總資產）` : '無', cls(unreal))}${PF.SK === 'safe' ? row('0050', fmt(J.park[k], 0) + ' 元') : ''}${row('現金', fmt(J.cash[k], 0) + ' 元')}</table>`;
+    } else if (D) { const E = D.EQ, last = E.at(-1), done = D.LOG.filter(l => l.t === '賣出'); const W = done.filter(l => l.r > 0);
+      const yrs = E.length / 245, ixr = last.ix ? last.ix / CAP - 1 : NaN;
+      title = `結算：${pct(last.eq / CAP - 1)}（${D.rows[S0].d}～${D.rows[S1].d}）`;
+      html = `<table class="tbl vtconf">${row('期初資金', fmt(CAP, 0) + ' 元')}${row('期末資產', fmt(last.eq, 0) + ' 元', cls(last.eq - CAP))}${row('總報酬', `${pct(last.eq / CAP - 1, 2)}（換算年報酬 ${pct(Math.pow(last.eq / CAP, 1 / yrs) - 1)}）`, cls(last.eq - CAP))}${row('一直抱著', pct(last.hold / CAP - 1, 2), cls(last.hold - CAP))}${row('同期大盤', pct(ixr, 2), cls(ixr))}${row('最大回檔', pct(ddOf(E.map(e => e.eq))), 'dnc')}
+        ${row('交易', done.length ? `${done.length} 筆，${W.length} 筆賺（勝率 ${Math.round(W.length / done.length * 100)}%）` : '沒有完成的交易')}${row('已實現損益', fmt(done.reduce((a, l) => a + l.pnl, 0), 0) + ' 元')}${row('結束時', last.pos ? `還持有，成本 ${fmt(last.pos.px)}、帳面 ${pct(D.rows[S1].rc / last.pos.px - 1)}（已算進資產）` : '空手')}</table>`;
+    }
+    $('#pbSettle').innerHTML = `<h3>${esc(title)}</h3>${html}`; $('#pbSettle').classList.remove('hidden');
+    ask(title, html + '<p class="muted small">還沒賣的股票用最後一天收盤價計算；結算表也放在頁面上的資產走勢上方。</p>', '知道了');
+  }
+  function render() { if (K < S1) $('#pbSettle').classList.add('hidden');
     const { rows, L } = D, k = K, sl = a => a.slice(0, k + 1);
     const from = Math.max(0, S0 - 60);
     const data = { rows: sl(rows), L: Object.fromEntries(Object.entries(L).map(([kk, v]) => [kk, sl(v)])), idx: sl(D.idx), noCross: true, trades: D.trades.filter(t => t.i <= k), rules: {}, swing: {}, sells: null };

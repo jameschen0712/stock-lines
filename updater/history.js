@@ -40,6 +40,11 @@ async function dbExport(from, to, out) {
   }
 }
 
+async function chipsExport(from, to, out) {
+  const db = require('./db'); const days = await db.select(`index_daily?select=d&d=gte.${from}&d=lte.${to}&order=d&limit=5000`); fs.writeFileSync(out, '');
+  for (const { d } of days) { const p = []; for (let f = 0; ; f += 1000) { const r = await db.select(`chips?select=code,fi,it,dl,mb,sb&d=eq.${d}&order=code&offset=${f}&limit=1000`); p.push(...r); if (r.length < 1000) break; }
+    fs.appendFileSync(out, JSON.stringify({ d, p: p.map(x => [x.code, x.fi, x.it, x.dl, x.mb, x.sb]) }) + '\n'); console.log(d, p.length); }
+}
 function build(dir, files) {
   const S = {}, IX = {}, N = {};
   for (const f of files) for (const l of fs.readFileSync(f, 'utf8').split('\n')) { if (!l) continue; const x = JSON.parse(l);
@@ -61,6 +66,7 @@ function build(dir, files) {
   const [mode, a, b, c, ...rest] = process.argv.slice(2);
   if (mode === 'fetch') await fetchRange(a, b, c);
   else if (mode === 'dbexport') await dbExport(a, b, c);
+  else if (mode === 'chipsexport') await chipsExport(a, b, c);
   else if (mode === 'build') build(a, [b, c, ...rest].filter(Boolean));
   else console.log('用法見檔案開頭');
 })();

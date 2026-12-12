@@ -42,7 +42,7 @@
       $('#pbCodeL').classList.toggle('hidden', m === 'pf');
       $('#pbModeNote').textContent = m === 'pf' ? '系統每天收盤從全市場整理出符合策略的股票，自己決定買哪幾檔、每檔放多少錢（總資產的 1/10，可買零股），最多同時 10 檔。' : '看一檔股票照策略怎麼買賣。'; localStorage.setItem('pbMode', m); };
     document.querySelectorAll('[name=pbm]').forEach(r => r.onchange = () => setMode(r.value));
-    setMode(location.hash.startsWith('#:') || location.hash === '#pf' ? 'pf' : (localStorage.getItem('pbMode') || 'one'));
+    setMode(location.hash.startsWith('#:') || location.hash === '#pf' ? 'pf' : code0 ? 'one' : (localStorage.getItem('pbMode') || 'one'));
     $('#pbSpeed').oninput = () => { $('#pbSpeedV').textContent = (+$('#pbSpeed').value).toFixed(1) + ' 秒／天'; if (PLAY) { stop(); play(); } };
     $('#pbPlay').onclick = () => PLAY ? stop() : play();
     $('#pbPrev').onclick = () => { stop(); go(K - 1, false); };

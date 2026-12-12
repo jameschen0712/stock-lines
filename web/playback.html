@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0e1520">
+<title>股脈｜操作回放</title>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="today.css">
+</head>
+<body>
+<div id="login" class="screen hidden">
+  <form id="loginForm" class="card">
+    <h1 class="brand"></h1>
+    <p class="muted">請用管理者給你的帳號登入</p>
+    <input id="email" type="text" placeholder="帳號（Email 或帳號名稱）" autocomplete="username" autocapitalize="none" required>
+    <input id="password" type="password" placeholder="密碼" autocomplete="current-password" required>
+    <button type="submit">登入</button>
+    <p id="loginErr" class="err"></p>
+  </form>
+</div>
+
+<div id="app" class="hidden">
+  <header>
+    <a class="brand" href="./" title="回首頁"></a>
+    <nav class="nav"><a href="./" data-keep>今日操作</a><a href="buy.html">今日買點</a><a href="watch.html">自選股</a><a href="paper.html">模擬投資</a><a href="replay.html">歷史練習</a><a class="on" href="playback.html">操作回放</a><a href="chart.html" data-keep>個股走勢</a><a href="pulse.html" data-keep>個股把脈</a><a href="help.html">教學</a></nav>
+    <button id="logout" class="ghost" title="登出">登出</button>
+  </header>
+
+  <section class="block" id="pbSetup">
+    <h2>操作回放</h2>
+    <p class="muted">選一檔股票和一段期間，K 線一天一根地長出來，系統照「股脈的買賣規則」自動操作給你看；買賣的當下會停下來說明原因，你按「繼續」才往下播。</p>
+    <div class="pbform">
+      <label>股票<input id="pbCode" placeholder="代號，例如 2454" autocomplete="off" spellcheck="false"></label>
+      <label>開始<input id="pbFrom" type="date"></label>
+      <label>結束<input id="pbTo" type="date"></label>
+      <button id="pbGo">開始回放</button>
+    </div>
+    <div class="pbquick muted small">快速選：<button class="ghost small" data-q="3">近 3 個月</button><button class="ghost small" data-q="6">近半年</button><button class="ghost small" data-q="12">近一年</button><button class="ghost small" data-q="36">近三年</button></div>
+    <details class="explain"><summary>系統照什麼規則操作？</summary>
+      <ul>
+        <li><b>波段買點</b>（強勢股急殺、恐慌反轉日）：當天 13:00 尾盤買（用收盤價），抱 40 個交易日收盤賣，中間不停損不停利。2015–2026 回測 581 次、85% 賺錢、平均 +23%。</li>
+        <li><b>短線買點</b>（強勢股急殺 A、超跌跳空 B、恐慌反轉日 P）：訊號隔天開盤買，A、P 漲 5%、B 漲 3% 就賣（開盤就超過停利價用開盤價賣），最多抱 20 個交易日。勝率 95%～97%，但偶爾大賠。</li>
+        <li><b>賣點風險警示</b>（高檔爆量長黑、過熱後轉弱、過熱）：持有短線單時出現，會提醒但不自動賣。</li>
+        <li>資金 100 萬，一次只持有這一檔一筆；持有中又出現新訊號就略過。扣手續費 0.1425% 和證交稅 0.3%。</li>
+      </ul>
+      <p class="muted small">用的是收盤後才確定的訊號和歷史資料，實際操作會有滑價；這不是投資建議。</p>
+    </details>
+  </section>
+
+  <section class="block hidden" id="pbMain">
+    <div class="pbhead"><b id="pbName"></b><span id="pbDate" class="muted"></span></div>
+    <div class="pbctl">
+      <button class="ghost" id="pbFirst" title="回到開頭">⏮</button>
+      <button class="ghost" id="pbPrev" title="上一天">◀ 上一天</button>
+      <button id="pbPlay">▶ 播放</button>
+      <button class="ghost" id="pbNext" title="下一天">下一天 ▶</button>
+      <label class="pbspeed small">速度 <input type="range" id="pbSpeed" min="0.2" max="2" step="0.1" value="0.6"> <span id="pbSpeedV">0.6 秒／天</span></label>
+      <label class="small"><input type="checkbox" id="pbStop" checked> 買賣時停下來說明</label>
+    </div>
+    <input type="range" id="pbBar" min="0" max="0" value="0" class="pbbar">
+    <div class="krow rpchart"><canvas id="pbCv"></canvas></div>
+    <p class="muted small" id="pbInfo"></p>
+    <div class="vtsum" id="pbSum"></div>
+    <h3>資產走勢</h3>
+    <div class="rpchart"><canvas id="pbEq" style="height:180px"></canvas></div>
+    <p class="small"><span style="color:#facc15">━ 照股脈規則</span>　<span style="color:#94a3b8">━ 一直抱著</span>　<span style="color:#38bdf8">━ 大盤</span></p>
+    <h3>交易紀錄</h3>
+    <div id="pbLog"></div>
+  </section>
+</div>
+
+<script src="vendor/supabase.js"></script>
+<script src="config.js"></script>
+<script src="auth.js"></script>
+<script src="linesapi.js"></script>
+<script src="chart.js"></script>
+<script src="playback.js"></script>
+<script src="mnav.js"></script>
+</body>
+</html>

@@ -115,6 +115,11 @@
         S.forEach(up => { g.fillStyle = up ? '#ef4444' : '#22c55e'; g.fillText('★', x0, y0); x0 += 14; }); g.font = '11px system-ui, sans-serif'; g.fillStyle = '#cbd5e1'; g.fillText(`多空格局 ${sc}/6`, x0 + 4, y0 - 1); }
       g.textAlign = 'left';
     }
+    // 操作回放的實際買賣（data.trades：[{i, side:'buy'|'sell', px}]）：大一點的「買」「賣」標籤
+    const TD = this.data.trades; if (TD) for (const t of TD) { if (t.i < a || t.i >= b) continue; const x = X(t.i), buy = t.side === 'buy';
+      const y = buy ? Y(rows[t.i].l) + 30 : Y(rows[t.i].h) - 30; g.fillStyle = buy ? '#dc2626' : '#16a34a'; g.strokeStyle = '#fff'; g.lineWidth = 1.2;
+      g.beginPath(); g.roundRect ? g.roundRect(x - 11, y - 9, 22, 18, 4) : g.rect(x - 11, y - 9, 22, 18); g.fill(); g.stroke();
+      g.fillStyle = '#fff'; g.font = 'bold 12px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(buy ? '買' : '賣', x, y); g.textBaseline = 'alphabetic'; g.textAlign = 'left'; }
     // 短線回測買點（A／B／P，隔天開盤買、漲 3～5% 停利）：空心小三角形
     const RS = OWN ? (this.data.rules || {}) : {}, SW = OWN ? (this.data.swing || {}) : {};
     for (let i = a; i < b; i++) {

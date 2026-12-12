@@ -4,7 +4,7 @@
   const here = (location.pathname.split('/').pop() || 'index.html').replace(/\.html$/, '') || 'index';
   const demo = location.search.includes('demo') ? '?demo' : '';
   const MAIN = [['index', './' + demo, '今日', '🏠'], ['buy', 'buy.html', '買賣點', '🎯'], ['watch', 'watch.html', '自選', '⭐'], ['replay', 'replay.html', '練習', '⏪']];
-  const MORE = [['paper', 'paper.html', '模擬投資', '🧪'], ['chart', 'chart.html' + demo, '個股走勢', '📈'], ['pulse', 'pulse.html' + demo, '個股把脈', '🩺'], ['help', 'help.html', '教學', '📖']];
+  const MORE = [['paper', 'paper.html', '模擬投資', '🧪'], ['playback', 'playback.html', '操作回放', '🎬'], ['chart', 'chart.html' + demo, '個股走勢', '📈'], ['pulse', 'pulse.html' + demo, '個股把脈', '🩺'], ['help', 'help.html', '教學', '📖']];
   const isMore = MORE.some(m => m[0] === here);
   const bar = document.createElement('nav'); bar.className = 'mtab';
   bar.innerHTML = MAIN.map(([k, h, t, i]) => `<a href="${h}" class="${k === here ? 'on' : ''}"><span>${i}</span>${t}</a>`).join('') + `<button class="${isMore ? 'on' : ''}" id="mtMore"><span>☰</span>${isMore ? (MORE.find(m => m[0] === here) || [])[2] : '更多'}</button>`;

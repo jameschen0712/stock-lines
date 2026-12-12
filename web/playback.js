@@ -1,0 +1,167 @@
+// 操作回放：選一檔股票和期間，K 線一天一根長出來，照股脈的買賣規則自動操作，買賣當下停下來說明原因。
+// 規則：波段買點（訊號日收盤買、抱 40 個交易日收盤賣）、短線買點 A／B／P（隔天開盤買、停利 5%／3%、最多 20 個交易日）。
+// 一次只持有一筆；資金 100 萬；扣手續費 0.1425%（最低 20 元）、賣出證交稅 0.3%。
+(function () {
+  const A = window.APP; const $ = s => document.querySelector(s);
+  document.querySelectorAll('.brand').forEach(e => e.textContent = A.name);
+  const sb = window.supabase.createClient(A.supabaseUrl, A.supabaseAnonKey);
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const fmt = (v, d) => Number.isFinite(+v) ? (+v).toLocaleString('zh-TW', { minimumFractionDigits: d ?? (Math.abs(v) >= 1000 ? 0 : 2), maximumFractionDigits: d ?? (Math.abs(v) >= 1000 ? 0 : 2) }) : '—';
+  const pct = (v, d = 1) => Number.isFinite(v) ? (v >= 0 ? '+' : '') + (v * 100).toFixed(d) + '%' : '—';
+  const cls = v => v > 0 ? 'upc' : v < 0 ? 'dnc' : '';
+  const fee = a => Math.max(20, Math.round(a * 0.001425)), tax = a => Math.round(a * 0.003);
+  const CAP = 1000000;
+  const RN = { A: '強勢股急殺', B: '超跌跳空', P: '恐慌反轉日' }, TP = { A: 0.05, B: 0.03, P: 0.05 };
+  const HOW = { A: '近一個月漲幅排在前 20% 的強勢股，卻跌到 26 日均線下 10% 以上', B: '跌到 26 日均線下 10% 以上、大盤在 60 日線下，當天最低價還高於前一天最高價（跳空沒回補）', P: '同一天 30 檔以上股票超跌後一起收長紅（恐慌反轉日），這檔是成交值最大的前 10 檔' };
+  const STAT = { A: '回測 337 筆，勝率 95%，平均 +4.2%，最差 −18%', B: '回測 1,353 筆，勝率 97%，平均 +2.1%，最差 −33%', P: '回測 158 筆，勝率 96%，平均 +4.3%，最差 −18%' };
+  const SELLN = { top: '高檔爆量長黑', fade: '過熱後轉弱', hot: '過熱' };
+
+  async function boot() { const { data } = await sb.auth.getSession(); if (!data.session) { $('#login').classList.remove('hidden'); return; } $('#login').classList.add('hidden'); $('#app').classList.remove('hidden'); init(); }
+  $('#loginForm').addEventListener('submit', async e => { e.preventDefault(); const { error } = await sb.auth.signInWithPassword({ email: (v => v.includes('@') ? v : v + '@gumai.tw')($('#email').value.trim()), password: $('#password').value }); if (error) { $('#loginErr').textContent = '帳號或密碼不正確'; return; } boot(); });
+  $('#logout').addEventListener('click', async () => { await sb.auth.signOut(); location.reload(); });
+
+  function ask(title, html, okText = '繼續') {
+    return new Promise(res => {
+      const d = document.createElement('div'); d.className = 'vtmodal';
+      d.innerHTML = `<div class="vtbox" role="dialog" aria-modal="true"><h3>${esc(title)}</h3><div class="vtbody">${html}</div><div class="vtbtns"><button class="ghost" data-x="0">暫停在這裡</button><button data-x="1">${esc(okText)}</button></div></div>`;
+      const done = v => { d.remove(); res(v); };
+      d.onclick = e => { const b = e.target.closest('[data-x]'); if (b) done(b.dataset.x === '1'); };
+      document.body.appendChild(d); d.querySelector('[data-x="1"]').focus();
+    });
+  }
+
+  const today = () => new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
+  const monthsAgo = m => { const t = new Date(Date.now() + 8 * 3600e3); t.setUTCMonth(t.getUTCMonth() - m); return t.toISOString().slice(0, 10); };
+  function init() {
+    const code0 = decodeURIComponent(location.hash.slice(1) || '');
+    $('#pbCode').value = code0 || localStorage.getItem('pbCode') || '2454'; $('#pbFrom').value = monthsAgo(6); $('#pbTo').value = today();
+    document.querySelectorAll('[data-q]').forEach(b => b.onclick = () => { $('#pbFrom').value = monthsAgo(+b.dataset.q); $('#pbTo').value = today(); });
+    $('#pbGo').onclick = start;
+    $('#pbSpeed').oninput = () => { $('#pbSpeedV').textContent = (+$('#pbSpeed').value).toFixed(1) + ' 秒／天'; if (PLAY) { stop(); play(); } };
+    $('#pbPlay').onclick = () => PLAY ? stop() : play();
+    $('#pbPrev').onclick = () => { stop(); go(K - 1, false); };
+    $('#pbNext').onclick = () => { stop(); go(K + 1, true); };
+    $('#pbFirst').onclick = () => { stop(); go(S0, false); };
+    $('#pbBar').oninput = () => { stop(); go(S0 + +$('#pbBar').value, false); };
+    document.addEventListener('keydown', e => { if (!D || e.target.tagName === 'INPUT') return; if (e.key === 'ArrowRight') { stop(); go(K + 1, true); } if (e.key === 'ArrowLeft') { stop(); go(K - 1, false); } if (e.key === ' ') { e.preventDefault(); PLAY ? stop() : play(); } });
+    if (code0) start();
+  }
+
+  // ---------- 載入資料、算好整段的操作 ----------
+  let D = null, S0 = 0, S1 = 0, K = 0, PLAY = null, CH = null, EQC = null, BUSY = false;
+  let SIGS = null;
+  async function signals(code) {
+    if (!SIGS) SIGS = await fetch('data/signals.json').then(r => r.json()).catch(() => ({ s: {}, w: {}, built: '' }));
+    const short = {}, swing = {};
+    for (const [d, r] of SIGS.s[code] || []) short[d] = (short[d] || '') + r;
+    for (const [d, r] of (SIGS.w || {})[code] || []) swing[d] = r;
+    try { const { data } = await sb.from('daily_plan_public').select('d,buys:data->buys,swing:data->swing').gt('d', SIGS.built || '2000-01-01').order('d');
+      for (const p of data || []) { for (const b of p.buys || []) if (b.code === code && !short[p.d]) short[p.d] = b.rule; for (const s of p.swing || []) if (s.code === code && !swing[p.d]) swing[p.d] = (s.rules || []).join ? s.rules.join('') : (s.rules || 'A'); } } catch (e) {}
+    return { short, swing };
+  }
+  async function start() {
+    const code = $('#pbCode').value.trim().toUpperCase(), from = $('#pbFrom').value, to = $('#pbTo').value;
+    if (!/^[0-9A-Z]{4,6}$/.test(code)) { alert('請輸入股票代號，例如 2454'); return; }
+    if (!from || !to || from >= to) { alert('請選開始和結束日期（開始要早於結束）'); return; }
+    stop(); $('#pbGo').disabled = true; $('#pbGo').textContent = '讀取中…';
+    try {
+      localStorage.setItem('pbCode', code); history.replaceState(null, '', '#' + code);
+      const [J, sig, st] = await Promise.all([LinesAPI(sb, code, { tf: 'd' }), signals(code), sb.from('stocks').select('name').eq('code', code).maybeSingle()]);
+      if (!J.rows || J.rows.length < 100) throw new Error('這檔資料不足');
+      const rows = J.rows; let s0 = rows.findIndex(r => r.d >= from); let s1 = -1; for (let i = rows.length - 1; i >= 0; i--) if (rows[i].d <= to) { s1 = i; break; }
+      if (s0 < 0 || s1 < s0 + 5) throw new Error('這段期間沒有足夠的交易日');
+      s0 = Math.max(s0, 60);
+      D = { code, name: (st.data && st.data.name) || code, rows, L: J.L, idx: J.idx.map(v => v ?? undefined), sells: J.sells || {}, X: Chart.crosses(rows), sig };
+      S0 = s0; S1 = s1; simulate();
+      $('#pbMain').classList.remove('hidden'); $('#pbName').textContent = `${D.name} ${code}`;
+      $('#pbBar').max = S1 - S0; $('#pbBar').value = 0;
+      if (!CH) CH = new Chart($('#pbCv'), i => info(i));
+      K = S0; render(); $('#pbMain').scrollIntoView({ behavior: 'smooth' });
+      if (!D.trades.length) await ask('這段期間沒有買點', '<p>這檔在這段期間沒有出現股脈的波段或短線買點，所以系統不會操作，只會看到 K 線和「一直抱著」的對照。可以換一檔，或把期間拉長（例如近三年）。</p>', '知道了');
+    } catch (e) { alert('讀取失敗：' + (e.message || e)); }
+    $('#pbGo').disabled = false; $('#pbGo').textContent = '開始回放';
+  }
+
+  function simulate() {
+    const { rows, sig, sells } = D; let cash = CAP, pos = null, pend = null; const EQ = [], LOG = [], EV = {}, TR = [], CL = [];
+    const ix0 = D.idx.slice(0, S0 + 1).filter(Number.isFinite).at(-1);
+    const hp = rows[S0].rc, hsh = Math.floor(CAP / (hp * 1.001425)), hcash = CAP - hp * hsh - fee(hp * hsh);
+    const ev = (i, o) => { (EV[i] = EV[i] || []).push(o); };
+    const buy = (i, px, kind, rule, why) => { const sh = Math.floor(cash / (px * 1.001425)); if (sh < 1) return; const cost = px * sh + fee(px * sh); cash -= cost; pos = { kind, rule, i, px, sh, cost, tp: kind === 'short' ? px * (1 + TP[rule[0]]) : null };
+      TR.push({ i, side: 'buy' }); LOG.push({ i, t: '買進', px, sh, note: why.short }); ev(i, { side: 'buy', title: `買進 ${D.name}（${kind === 'swing' ? '波段買點' : '短線買點'}）`, html: why.html }); };
+    const sell = (i, px, why, html) => { const amt = px * pos.sh, net = amt - fee(amt) - tax(amt); cash += net; const pnl = net - pos.cost, r = pnl / pos.cost;
+      TR.push({ i, side: 'sell' }); LOG.push({ i, t: '賣出', px, sh: pos.sh, pnl, r, note: why }); CL.push({ r, pnl, days: i - pos.i, kind: pos.kind });
+      ev(i, { side: 'sell', title: `賣出 ${D.name}：${pnl >= 0 ? '賺' : '賠'} ${fmt(Math.abs(pnl), 0)} 元（${pct(r)}）`, html: `<p>${html}</p><table class="tbl vtconf"><tr><td>買進</td><td>${esc(rows[pos.i].d)}　${fmt(pos.px)} × ${fmt(pos.sh, 0)} 股</td></tr><tr><td>賣出</td><td>${esc(rows[i].d)}　${fmt(px)}</td></tr><tr><td>持有</td><td>${i - pos.i} 個交易日</td></tr><tr><td>損益</td><td class="${cls(pnl)}">${fmt(pnl, 0)} 元（${pct(r)}，已扣手續費和證交稅）</td></tr></table>` }); pos = null; };
+    for (let i = S0; i <= S1; i++) {
+      const r = rows[i], d = r.d;
+      // 1. 昨天的短線訊號：今天開盤買
+      if (pend && !pos) { const R = pend.rule[0]; buy(i, r.ro, 'short', pend.rule, { short: `短線（${RN[R]}）隔天開盤買，停利 ${fmt(r.ro * (1 + TP[R]))}`,
+        html: `<p><b>${esc(RN[R])}</b>：昨天（${esc(rows[pend.i].d)}）收盤出現訊號——${esc(HOW[R])}。</p><p>規則是<b>今天開盤買</b>，買在 ${fmt(r.ro)}；漲到 <b>${fmt(r.ro * (1 + TP[R]))}</b>（+${TP[R] * 100}%）就賣，最多抱 20 個交易日。</p><p class="muted small">${esc(STAT[R])}。</p>` }); }
+      pend = null;
+      // 2. 持有中：檢查要不要賣
+      if (pos) {
+        const held = i - pos.i;
+        if (pos.kind === 'short') {
+          if (i > pos.i && r.ro >= pos.tp) sell(i, r.ro, '開盤就超過停利價，開盤賣', `今天開盤 ${fmt(r.ro)} 就已經超過停利價 ${fmt(pos.tp)}，照規則<b>開盤直接賣</b>。`);
+          else if (r.rh >= pos.tp) sell(i, pos.tp, `碰到停利價 ${fmt(pos.tp)} 賣出`, `今天最高 ${fmt(r.rh)}，碰到停利價 <b>${fmt(pos.tp)}</b>，掛的停利單成交。`);
+          else if (held >= 20) sell(i, r.rc, '抱滿 20 個交易日，收盤賣', `已經抱了 20 個交易日還沒碰到停利價，照規則<b>收盤賣出</b>，不再等。`);
+          else if (sells[d] && sells[d].length) LOG.push({ i, t: '警示', note: `出現賣點（${sells[d].map(t => SELLN[t] || t).join('、')}）：大跌機率比平常高，短線單照停利規則處理` });
+        } else if (held >= 40) sell(i, r.rc, '波段抱滿 40 個交易日，收盤賣', `波段買點規則是<b>抱 40 個交易日收盤賣</b>，中間不停損也不停利；今天到期。`);
+      }
+      // 3. 今天收盤出現的買點
+      const sw = sig.swing[d], sh = sig.short[d];
+      if (sw || sh) {
+        if (pos) LOG.push({ i, t: '略過', note: `出現${sw ? '波段' : '短線'}買點，但已經持有一筆，照規則不加碼` });
+        else if (sw) { const R = [...new Set(String(sw).split(''))].filter(x => RN[x]); const nm = R.map(x => RN[x]).join('、') || '波段買點';
+          buy(i, r.rc, 'swing', R.join('') || 'A', { short: `波段（${nm}）尾盤買，抱 40 個交易日`,
+            html: `<p><b>波段買點：${esc(nm)}</b>。${R.map(x => esc(HOW[x])).join('；')}。</p><p>規則是<b>今天 13:00 尾盤買</b>（這裡用收盤價 ${fmt(r.rc)}），<b>抱 40 個交易日</b>後收盤賣，中間不停損、不停利，不用盯盤。</p><p class="muted small">2015–2026 回測 581 次、85% 賺錢、平均 +23%；最差一筆 −37%，所以每筆只放總資金的一成。</p>` }); }
+        else if (i < S1) { pend = { i, rule: sh }; const R = sh[0]; LOG.push({ i, t: '訊號', note: `收盤出現短線買點（${RN[R] || sh}），明天開盤買` }); }
+      }
+      const eq = cash + (pos ? pos.sh * r.rc : 0); const ix = D.idx[i];
+      EQ.push({ i, eq, hold: hcash + hsh * r.rc, ix: Number.isFinite(ix) && ix0 ? CAP * ix / ix0 : null, pos: pos ? { ...pos } : null });
+    }
+    D.EQ = EQ; D.LOG = LOG; D.EV = EV; D.trades = TR; D.CL = CL;
+  }
+
+  // ---------- 播放 ----------
+  function play() { if (!D) return; if (K >= S1) go(S0, false); PLAY = true; $('#pbPlay').textContent = '⏸ 暫停'; tick(); }
+  function stop() { PLAY = null; clearTimeout(play.t); $('#pbPlay').textContent = '▶ 播放'; }
+  async function tick() { if (!PLAY || BUSY) return; if (K >= S1) { stop(); return; } await go(K + 1, true); if (PLAY) play.t = setTimeout(tick, +$('#pbSpeed').value * 1000); }
+  async function go(k, forward) {
+    if (!D) return; k = Math.max(S0, Math.min(S1, k)); K = k; render();
+    const E = D.EV[k]; if (forward && E && $('#pbStop').checked) {
+      const was = !!PLAY; BUSY = true; clearTimeout(play.t);
+      let cont = true; for (const e of E) { const ok = await ask(e.title, e.html, was ? '繼續播放' : '知道了'); if (!ok) cont = false; }
+      BUSY = false; if (!cont) stop(); else if (was && PLAY) play.t = setTimeout(tick, +$('#pbSpeed').value * 1000);
+    }
+  }
+  function render() {
+    const { rows, L } = D, k = K, sl = a => a.slice(0, k + 1);
+    const from = Math.max(0, S0 - 60);
+    const data = { rows: sl(rows), L: Object.fromEntries(Object.entries(L).map(([kk, v]) => [kk, sl(v)])), idx: sl(D.idx), X: { st: sl(D.X.st), ev: sl(D.X.ev) }, trades: D.trades.filter(t => t.i <= k), rules: {}, swing: {}, sells: null };
+    CH.data = data; CH.end = k + 1; CH.n = Math.max(60, Math.min(260, k + 1 - from)); CH.pick = k; CH.draw(); info(k);
+    $('#pbBar').value = k - S0; $('#pbDate').textContent = `${rows[k].d}（第 ${k - S0 + 1} ／ ${S1 - S0 + 1} 個交易日）`;
+    const E = D.EQ[k - S0], done = D.LOG.filter(l => l.t === '賣出' && l.i <= k);
+    const p = E.pos, r = rows[k]; const wins = done.filter(l => l.r > 0).length;
+    $('#pbSum').innerHTML = `<div><span class="muted small">照股脈規則</span><b class="${cls(E.eq - CAP)}">${fmt(E.eq, 0)}</b><span class="small ${cls(E.eq - CAP)}">${pct(E.eq / CAP - 1, 2)}</span></div>
+      <div><span class="muted small">一直抱著</span><b class="${cls(E.hold - CAP)}">${fmt(E.hold, 0)}</b><span class="small ${cls(E.hold - CAP)}">${pct(E.hold / CAP - 1, 2)}</span></div>
+      <div><span class="muted small">大盤</span><b class="${cls((E.ix || CAP) - CAP)}">${E.ix ? pct(E.ix / CAP - 1, 2) : '—'}</b><span class="muted small">同期</span></div>
+      <div><span class="muted small">目前</span><b>${p ? (p.kind === 'swing' ? '持有（波段）' : '持有（短線）') : '空手'}</b><span class="small">${p ? `成本 ${fmt(p.px)}，${pct(r.rc / p.px - 1)}${p.kind === 'swing' ? `，第 ${k - p.i}／40 天` : `，停利 ${fmt(p.tp)}，第 ${k - p.i}／20 天`}` : `已完成 ${done.length} 筆，${wins} 筆賺`}</span></div>`;
+    drawEq(k);
+    const L2 = D.LOG.filter(l => l.i <= k).slice().reverse();
+    $('#pbLog').innerHTML = L2.length ? `<div class="scroll"><table class="tbl mct"><tr><th>日期</th><th>動作</th><th>價格</th><th>股數</th><th>損益</th><th>原因</th></tr>${L2.map(l => `<tr class="${l.t === '買進' ? 'rowbuy' : l.t === '賣出' ? 'rowsell' : 'muted'}"><td>${esc(rows[l.i].d)}</td><td>${esc(l.t)}</td><td>${l.px ? fmt(l.px) : ''}</td><td>${l.sh ? fmt(l.sh, 0) : ''}</td><td class="${cls(l.pnl)}">${l.pnl != null ? `${fmt(l.pnl, 0)}（${pct(l.r)}）` : ''}</td><td class="small">${esc(l.note)}</td></tr>`).join('')}</table></div>` : '<p class="muted">還沒有操作。</p>';
+  }
+  function info(i) { if (!D || !D.rows[i]) return; const r = D.rows[i], p = D.rows[i - 1]; const ST = ['多頭強', '多頭整理', '空頭反彈', '空頭'];
+    $('#pbInfo').textContent = `${r.d}　開 ${fmt(r.ro)} 高 ${fmt(r.rh)} 低 ${fmt(r.rl)} 收 ${fmt(r.rc)}${p ? `（${pct(r.rc / p.rc - 1, 2)}）` : ''}　${ST[D.L.state[i]] || ''}`; }
+  function drawEq(k) {
+    const cv = $('#pbEq'), g = cv.getContext('2d'), dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight; if (!W) return;
+    if (cv.width !== W * dpr) { cv.width = W * dpr; cv.height = H * dpr; } g.setTransform(dpr, 0, 0, dpr, 0, 0); g.fillStyle = '#0e1520'; g.fillRect(0, 0, W, H);
+    const E = D.EQ, n = S1 - S0 + 1, m = k - S0 + 1; let lo = Infinity, hi = -Infinity; for (const e of E) for (const v of [e.eq, e.hold, e.ix]) if (Number.isFinite(v)) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
+    const pad = (hi - lo) * 0.08 || 1; lo -= pad; hi += pad; const X = j => 40 + j / Math.max(1, n - 1) * (W - 50), Y = v => H - 18 - (v - lo) / (hi - lo) * (H - 28);
+    g.strokeStyle = '#1c2633'; g.beginPath(); g.moveTo(40, Y(CAP)); g.lineTo(W - 10, Y(CAP)); g.stroke(); g.fillStyle = '#7b8796'; g.font = '11px system-ui'; g.fillText('100萬', 2, Y(CAP) + 4);
+    for (const [key, col, w] of [['ix', '#38bdf8', 1.2], ['hold', '#94a3b8', 1.2], ['eq', '#facc15', 2]]) { g.strokeStyle = col; g.lineWidth = w; g.beginPath(); let on = false; for (let j = 0; j < m; j++) { const v = E[j][key]; if (!Number.isFinite(v)) continue; on ? g.lineTo(X(j), Y(v)) : g.moveTo(X(j), Y(v)); on = true; } g.stroke(); }
+    g.fillStyle = '#7b8796'; g.fillText(D.rows[S0].d, 40, H - 4); g.textAlign = 'right'; g.fillText(D.rows[S1].d, W - 10, H - 4); g.textAlign = 'left';
+  }
+  window.addEventListener('resize', () => { if (D) render(); });
+  boot();
+})();

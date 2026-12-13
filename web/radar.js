@@ -19,17 +19,26 @@
   // scan 欄位（見 updater/plan.js buildScan）
   const K = { code: 0, name: 1, tw: 2, ind: 3, close: 4, chg: 5, st: 6, st1: 7, run: 8, tr: 9, mom: 10, flow: 11, r20: 12, r60: 13, rk60: 14, val: 15, a60: 16, hi: 17, sig: 18, inst: 19, fiR: 20, itR: 21, ty5: 22, mbc: 23, sbr: 24, sq: 25 };
   let S = [], B = [], D = '', WL = new Set();
-  const DEF = { st: [0, 1, 2, 3], turn: '', mk: '', ind: '', val: '0', a60: false, sort: 'rk', q: '', pre: '' };
-  // 觀察清單：回測數字來自 2025/07–2026/11（法人與融資資料從 2023/07 才有），訊號出現後 60 天、相對全市場等權
-  const PRE = {
-    r4: { n: '強勢股＋融資減少', f: r => r[K.rk60] != null && r[K.rk60] <= 0.05 && r[K.a60] && r[K.mbc] != null && r[K.mbc] < 0, why: '近三個月漲幅全市場前 5%、站上季線，而且融資 20 天內在減少（散戶退場、籌碼比較乾淨）。', bt: '平均贏大盤 +8.1%，中位數 −3.3%，贏大盤的比例 48%（115 次）。在所有籌碼條件裡最好，但樣本少、還不夠穩定。' },
-    ty: { n: '土洋合買', f: r => r[K.ty5] >= 3, why: '近 5 個交易日有 3 天以上外資和投信同一天都買超。', bt: '平均贏大盤 +6.7%，中位數 −1.1%，贏大盤 48%（831 次）；但前一段（2023/09–2025/06）只有 +1.0%，表現不一致。' },
-    it: { n: '投信連買', f: r => r[K.itR] >= 5, why: '投信連續 5 天以上買超。', bt: '平均贏大盤 +1.6%，中位數 −4.3%，贏大盤 44%；20 天內平均反而輸大盤。' },
-    inst: { n: '法人籌碼集中', f: r => r[K.inst] != null && r[K.inst] >= 0.10, why: '三大法人近 20 天買超合計，超過這 20 天成交量的 10%。', bt: '平均贏大盤 +2.2%，中位數 −4.1%，贏大盤 43%；前一段幾乎是 0。' },
-    sq: { n: '波動收斂、接近新高', f: r => r[K.sq] && r[K.a60] && r[K.hi] >= -0.05, why: '20 日布林通道寬度縮到半年最低（盤整收斂）、站上季線、離 55 日高點 5% 內，常被說成「準備噴發」。', bt: '2015–2022 平均 +2.3%、2023–2026 平均 +2.7%，兩段都略贏，但贏大盤的比例只有 47%。' },
-    sh: { n: '軋空潛力', f: r => r[K.sbr] != null && r[K.sbr] >= 0.3 && r[K.a60] && r[K.hi] >= -0.05, why: '券資比 30% 以上、站上季線、離 55 日高點 5% 內。', bt: '樣本很少（53 次），平均 +9.2%，結果不穩定，只能參考。' },
-  };
-  let F = { ...DEF, ...LS.get('radarF', {}) };
+  const C0 = { rk: '', hi: '', sq: false, fi: '0', it: '0', ty: false, inst: '0', mb: '', sbr: false };
+  const DEF = { st: [0, 1, 2, 3], turn: '', mk: '', ind: '', val: '0', a60: false, sort: 'rk', q: '', c: { ...C0 } };
+  // 選股條件（全部條件同時成立才列出）
+  const COND = r => { const c = F.c || C0;
+    if (c.rk && !(r[K.rk60] != null && r[K.rk60] <= +c.rk)) return false;
+    if (c.hi === 'new' && !(r[K.hi] >= -0.0001)) return false; if (c.hi === 'near' && !(r[K.hi] >= -0.05)) return false; if (c.hi === 'deep' && !(r[K.hi] <= -0.3)) return false;
+    if (c.sq && !r[K.sq]) return false;
+    if (+c.fi > 0 && !(r[K.fiR] >= +c.fi)) return false; if (+c.fi < 0 && !(r[K.fiR] <= +c.fi)) return false;
+    if (+c.it > 0 && !(r[K.itR] >= +c.it)) return false; if (+c.it < 0 && !(r[K.itR] <= +c.it)) return false;
+    if (c.ty && !(r[K.ty5] >= 3)) return false;
+    if (+c.inst > 0 && !(r[K.inst] != null && r[K.inst] >= +c.inst)) return false; if (+c.inst < 0 && !(r[K.inst] != null && r[K.inst] <= +c.inst)) return false;
+    if (c.mb === 'down' && !(r[K.mbc] != null && r[K.mbc] < 0)) return false; if (c.mb === 'down10' && !(r[K.mbc] != null && r[K.mbc] <= -0.1)) return false; if (c.mb === 'up' && !(r[K.mbc] != null && r[K.mbc] > 0.1)) return false;
+    if (c.sbr && !(r[K.sbr] != null && r[K.sbr] >= 0.3)) return false;
+    return true; };
+  // 常用組合：一鍵套用（使用者可以再自己加減條件）
+  const QUICK = [
+    ['強勢股＋融資減少', { rk: '0.05', mb: 'down' }, true], ['土洋合買', { ty: true }], ['投信連買 5 天', { it: '5' }], ['法人買超 ≥ 量 10%', { inst: '0.1' }],
+    ['波動收斂＋接近新高', { sq: true, hi: 'near' }, true], ['軋空潛力', { sbr: true, hi: 'near' }, true], ['外資連賣、跌深', { fi: '-5', hi: 'deep' }],
+  ];
+  let F = { ...DEF, ...LS.get('radarF', {}) }; F.c = { ...C0, ...(F.c || {}) }; delete F.pre;
 
   // ---------- 大盤體質 ----------
   function renderBreadth() {
@@ -75,7 +84,7 @@
   function filtered() {
     const q = F.q.trim(); const v = +F.val;
     let L = S.filter(r => F.st.includes(r[K.st]) && (F.mk === '' || String(r[K.tw]) === F.mk) && (!F.ind || (r[K.ind] || '') === F.ind) && r[K.val] >= v && (!F.a60 || r[K.a60]) &&
-      (!F.turn || (F.turn === 'up' ? r[K.sig] === 1 : F.turn === 'down' ? r[K.sig] === -1 : r[K.run] <= 5)) && (!q || r[K.code].startsWith(q) || String(r[K.name]).includes(q)) && (!F.pre || !PRE[F.pre] || PRE[F.pre].f(r)));
+      (!F.turn || (F.turn === 'up' ? r[K.sig] === 1 : F.turn === 'down' ? r[K.sig] === -1 : r[K.run] <= 5)) && (!q || r[K.code].startsWith(q) || String(r[K.name]).includes(q)) && COND(r));
     const by = { rk: (a, b) => (a[K.rk60] ?? 9) - (b[K.rk60] ?? 9), run: (a, b) => a[K.run] - b[K.run] || (a[K.rk60] ?? 9) - (b[K.rk60] ?? 9), tr: (a, b) => (b[K.tr] ?? -9) - (a[K.tr] ?? -9), val: (a, b) => b[K.val] - a[K.val], chg: (a, b) => (b[K.chg] ?? -9) - (a[K.chg] ?? -9), hi: (a, b) => (b[K.hi] ?? -9) - (a[K.hi] ?? -9), inst: (a, b) => (b[K.inst] ?? -9) - (a[K.inst] ?? -9) }[F.sort] || ((a, b) => 0);
     return L.sort(by);
   }
@@ -83,9 +92,12 @@
   function syncUI() {
     $('#fstate').innerHTML = `<span class="muted small">狀態：</span>` + ST.map(([n, c], i) => `<label class="chk"><input type="checkbox" data-fs="${i}" ${F.st.includes(i) ? 'checked' : ''}><span class="rdot" style="background:${c}"></span>${n}</label>`).join('');
     document.querySelectorAll('[data-fs]').forEach(x => x.onchange = () => { const i = +x.dataset.fs; F.st = x.checked ? [...new Set([...F.st, i])].sort() : F.st.filter(s => s !== i); applyF(); });
-    $('#fpre').innerHTML = Object.entries(PRE).map(([k, p]) => `<button class="small ${F.pre === k ? '' : 'ghost'}" data-pre="${k}">${p.n}</button>`).join('') + (F.pre ? '<button class="ghost small" data-pre="">取消清單</button>' : '');
-    document.querySelectorAll('[data-pre]').forEach(b => b.onclick = () => { F.pre = F.pre === b.dataset.pre ? '' : b.dataset.pre; if (F.pre) { F.st = [0, 1, 2, 3]; F.turn = ''; } applyF(); });
-    const P = PRE[F.pre]; $('#fprenote').innerHTML = P ? `<b>${esc(P.n)}</b>：${esc(P.why)}<br><span class="muted">回測（2025/07–2026/11，訊號後 60 天，和大盤比）：${esc(P.bt)}</span>` : '<span class="muted">點一個清單，看今天符合條件的股票。這些都是常見的「籌碼集中、準備噴發」看法，回測後<b>沒有一個能穩定贏大盤</b>，只適合當觀察名單，不是買點。</span>';
+    const c = F.c = { ...C0, ...(F.c || {}) };
+    $('#fquick').innerHTML = '<span class="muted small">常用組合：</span>' + QUICK.map(([n, v, a60], i) => `<button class="ghost small" data-q="${i}">${n}</button>`).join('') + '<button class="ghost small" data-q="x">清空條件</button>';
+    document.querySelectorAll('[data-q]').forEach(b => b.onclick = () => { if (b.dataset.q === 'x') { F.c = { ...C0 }; F.a60 = false; } else { const [, v, a60] = QUICK[+b.dataset.q]; F.c = { ...C0, ...v }; if (a60) F.a60 = true; F.st = [0, 1, 2, 3]; F.turn = ''; } applyF(); });
+    const set = (id, v) => { const e = $('#' + id); if (e.type === 'checkbox') e.checked = !!v; else e.value = v; };
+    set('crk', c.rk); set('chi', c.hi); set('csq', c.sq); set('cfi', c.fi); set('cit', c.it); set('cty', c.ty); set('cinst', c.inst); set('cmb', c.mb); set('csbr', c.sbr);
+    const on = Object.entries(c).filter(([k, v]) => v && v !== '0').length; $('#ccnt').textContent = on ? `已選 ${on} 個條件` : '';
     $('#fturn').value = F.turn; $('#fmk').value = F.mk; $('#find').value = F.ind; $('#fval').value = F.val; $('#f60').checked = F.a60; $('#fsort').value = F.sort; if (document.activeElement !== $('#fq')) $('#fq').value = F.q;
   }
   function chipLine(r) {
@@ -114,8 +126,9 @@
   $('#rmore').onclick = () => { SHOW += 100; renderList(); };
   ['fturn', 'fmk', 'find', 'fval', 'fsort'].forEach(id => $('#' + id).onchange = e => { F[{ fturn: 'turn', fmk: 'mk', find: 'ind', fval: 'val', fsort: 'sort' }[id]] = e.target.value; applyF(); });
   $('#f60').onchange = e => { F.a60 = e.target.checked; applyF(); };
+  [['crk', 'rk'], ['chi', 'hi'], ['csq', 'sq'], ['cfi', 'fi'], ['cit', 'it'], ['cty', 'ty'], ['cinst', 'inst'], ['cmb', 'mb'], ['csbr', 'sbr']].forEach(([id, k]) => $('#' + id).onchange = e => { F.c = { ...C0, ...(F.c || {}) }; F.c[k] = e.target.type === 'checkbox' ? e.target.checked : e.target.value; applyF(); });
   let qt = null; $('#fq').oninput = e => { clearTimeout(qt); qt = setTimeout(() => { F.q = e.target.value; applyF(); }, 200); };
-  $('#freset').onclick = () => { F = { ...DEF }; applyF(); };
+  $('#freset').onclick = () => { F = { ...DEF, c: { ...C0 } }; applyF(); };
   const jump = () => $('#listBlock').scrollIntoView({ behavior: 'smooth', block: 'start' });
 
   // ---------- 快速翻圖 ----------

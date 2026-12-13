@@ -46,7 +46,28 @@
 
   <section class="block" id="listBlock">
     <h2>全市場名單 <span class="count" id="lcnt"></span></h2>
-    <div class="rpre"><div class="fl" id="fpre"></div><p class="small" id="fprenote"></p></div>
+    <div class="rpre">
+      <div class="fl"><b>選股條件</b><span class="count" id="ccnt"></span><span class="muted small">全部條件同時符合才會列出，可以自由組合</span></div>
+      <div class="fl" id="fquick"></div>
+      <div class="fl">
+        <select id="crk" class="sel"><option value="">近三個月強度：不限</option><option value="0.05">前 5% 最強</option><option value="0.1">前 10%</option><option value="0.2">前 20%</option><option value="0.5">前一半</option></select>
+        <select id="chi" class="sel"><option value="">55 日高點：不限</option><option value="new">今天創新高</option><option value="near">離高點 5% 內</option><option value="deep">從高點跌 30% 以上</option></select>
+        <label class="chk"><input type="checkbox" id="csq"> 波動收斂（盤整到半年最窄）</label>
+      </div>
+      <div class="fl">
+        <select id="cfi" class="sel"><option value="0">外資：不限</option><option value="3">外資連買 3 天以上</option><option value="5">外資連買 5 天以上</option><option value="10">外資連買 10 天以上</option><option value="-3">外資連賣 3 天以上</option><option value="-5">外資連賣 5 天以上</option></select>
+        <select id="cit" class="sel"><option value="0">投信：不限</option><option value="3">投信連買 3 天以上</option><option value="5">投信連買 5 天以上</option><option value="10">投信連買 10 天以上</option><option value="-3">投信連賣 3 天以上</option></select>
+        <label class="chk"><input type="checkbox" id="cty"> 土洋合買（近 5 天有 3 天外資投信同買）</label>
+      </div>
+      <div class="fl">
+        <select id="cinst" class="sel"><option value="0">法人 20 日買賣超：不限</option><option value="0.05">買超 ≥ 成交量 5%</option><option value="0.1">買超 ≥ 成交量 10%</option><option value="0.2">買超 ≥ 成交量 20%</option><option value="-0.05">賣超 ≥ 成交量 5%</option></select>
+        <select id="cmb" class="sel"><option value="">融資 20 日：不限</option><option value="down">融資減少</option><option value="down10">融資減少 10% 以上</option><option value="up">融資增加 10% 以上</option></select>
+        <label class="chk"><input type="checkbox" id="csbr"> 券資比 30% 以上</label>
+      </div>
+      <details class="small"><summary class="muted">這些條件過去的表現（回測）</summary>
+        <p class="muted">用 2023/07 起的法人與融資資料，看條件出現後 60 天和全市場平均比（2025/07–2026/11）：強勢股＋融資減少平均多 +8.1%、土洋合買 +6.7%、波動收斂接近新高 +2.7%、法人買超 ≥ 量 10% +2.2%、投信連買 5 天 +1.6%。但每一種的中位數都是負的，也就是多數股票其實沒贏大盤，平均是少數大漲股拉上來的；所以這些條件適合用來縮小範圍、再自己看圖判斷，單靠籌碼條件並不能保證會漲。</p>
+      </details>
+    </div>
     <div class="filters">
       <div class="fl" id="fstate"></div>
       <div class="fl">

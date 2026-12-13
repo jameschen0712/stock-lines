@@ -18,6 +18,11 @@ async function makePlan() {
   }
   for (const k in rows) if (rows[k].length) rows[k][0].x = false;
   // 籌碼：最近 5 個交易日的三大法人買賣超（張）
+  // 雷達用：最近 25 個交易日每天的籌碼（外資、投信、自營、融資、融券），掛在 stocks 上
+  try { const d25 = index.slice(-25).map(r => r.d); const pos = new Map(d25.map((d, i) => [d, i])); const byCode = new Map(stocks.map(s => [s.code, s]));
+    const CH = await selectAll(`chips?select=code,d,fi,it,dl,mb,sb&d=gte.${d25[0]}&order=code`);
+    for (const r of CH) { const st = byCode.get(r.code), k = pos.get(r.d); if (!st || k == null) continue; st.ch = st.ch || Array.from({ length: d25.length }, () => null); st.ch[k] = [+r.fi || 0, +r.it || 0, +r.dl || 0, r.mb == null ? null : +r.mb, r.sb == null ? null : +r.sb]; }
+  } catch (e) { console.log('雷達籌碼讀取失敗：', e.message); }
   const chips = {}; try { const d5 = index.slice(-5).map(r => r.d), last = d5.at(-1);
     const C = await selectAll(`chips?select=code,d,fi,it,dl&d=gte.${d5[0]}&order=code`);
     for (const r of C) { const x = chips[r.code] = chips[r.code] || [0, 0, 0, 0, 0, 0]; const v = [+r.fi || 0, +r.it || 0, +r.dl || 0]; for (let k = 0; k < 3; k++) { x[k + 3] += v[k]; if (r.d === last) x[k] = v[k]; } } } catch (e) { console.log('籌碼讀取失敗：', e.message); }

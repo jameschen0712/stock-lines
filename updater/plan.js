@@ -52,7 +52,7 @@ function buildPlan(stocks, rowsByCode, index, chips = {}) {
     const val20 = last20.reduce((a, r) => a + r.c * r.v, 0) / 20; if (val20 < MIN_VALUE) continue;
     const C = R.map(r => r.c); const m26 = sma(C, 26);
     const mom = k => C[k] / m26[k] - 1;
-    U.push({ tw: st.market === 'TWSE', ind: st.ind || null, code: st.code, name: st.name, R, C, n, val20, mom0: mom(n - 1), mom1: mom(n - 2),
+    U.push({ tw: st.market === 'TWSE', ind: st.ind || null, ch: st.ch || null, code: st.code, name: st.name, R, C, n, val20, mom0: mom(n - 1), mom1: mom(n - 2),
       r20: C[n - 1] / C[n - 21] - 1, r20p: C[n - 2] / C[n - 22] - 1 });
   }
   // 舊的規則（波段、短線、交叉…）只回測過上市股；策略名單（強勢順勢、多頭拉回）用上市＋上櫃
@@ -224,7 +224,8 @@ function buildPlan(stocks, rowsByCode, index, chips = {}) {
 // 多空雷達：全市場（上市＋上櫃、流動性過濾後）每檔今天的多空狀態與排序用數字；以及近 120 天每天四種狀態的家數
 //   狀態：0 多頭強、1 多頭整理、2 空頭反彈、3 空頭（和 K 棒顏色同一套）
 //   scan 每列：[代號, 名稱, 上市1/上櫃0, 產業代碼, 收盤(原始價), 漲跌幅, 狀態, 昨天狀態, 這個狀態第幾天, 趨勢強度(趨勢÷收盤), 動能, 資金,
-//               近20日漲幅, 近60日漲幅, 近60日漲幅排名(0=最強), 20日均成交值(百萬), 站上季線1/0, 距55日最高, 今天訊號(1轉多/-1轉空/0)]
+//               近20日漲幅, 近60日漲幅, 近60日漲幅排名(0=最強), 20日均成交值(百萬), 站上季線1/0, 距55日最高, 今天訊號(1轉多/-1轉空/0),
+//               法人20日買超占成交量, 外資連買(+)/連賣(-)天數, 投信連買/連賣天數, 近5日土洋同買天數, 融資20日增減, 券資比, 波動收斂到半年最低1/0]
 function buildScan(UA, days) {
   const ema = (a, n) => { const k = 2 / (n + 1); const o = []; let e = a[0]; for (let i = 0; i < a.length; i++) { e = i ? a[i] * k + e * (1 - k) : a[i]; o.push(e); } return o; };
   const H = 120, N = days.length; const cnt = Array.from({ length: H }, () => [0, 0, 0, 0, 0, 0]); // 四種狀態家數、新轉多頭強、新轉空頭
@@ -245,8 +246,19 @@ function buildScan(UA, days) {
     let hh = -Infinity; for (let j = n - 55; j <= k; j++) hh = Math.max(hh, C[j]);
     const sig = up[k] && !up[k - 1] ? 1 : !up[k] && up[k - 1] ? -1 : 0;
     const r4 = x => Number.isFinite(x) ? +x.toFixed(4) : null;
+    // 籌碼（最近 25 天，最後一格＝今天）
+    let inst = null, fiRun = 0, itRun = 0, ty5 = 0, mbChg = null, sbr = null;
+    const ch = u.ch; if (ch && ch[ch.length - 1]) { const L = ch.length; let s20 = 0, ok = true, v20 = 0; for (let q = L - 20; q < L; q++) { if (!ch[q]) { ok = false; break; } s20 += ch[q][0] + ch[q][1] + ch[q][2]; }
+      for (let q = n - 20; q < n; q++) v20 += R[q].raw.v / 1000; if (ok && v20 > 0) inst = s20 / v20;
+      const runOf = f => { let r = 0; for (let q = L - 1; q >= 0 && ch[q]; q--) { const x = ch[q][f]; if (r >= 0 && x > 0) r++; else if (r <= 0 && x < 0) r--; else break; } return r; };
+      fiRun = runOf(0); itRun = runOf(1); for (let q = L - 5; q < L; q++) if (ch[q] && ch[q][0] > 0 && ch[q][1] > 0) ty5++;
+      const now = ch[L - 1], old = ch[L - 21]; if (now[3] > 0 && old && old[3] > 0) mbChg = now[3] / old[3] - 1; if (now[3] > 0 && now[4] != null) sbr = now[4] / now[3]; }
+    // 波動收斂：20 日布林寬度是近半年最低
+    const bw = q => { let m = 0, s = 0; for (let z = q - 19; z <= q; z++) m += C[z]; m /= 20; for (let z = q - 19; z <= q; z++) s += (C[z] - m) ** 2; return Math.sqrt(s / 20) / m; };
+    let sq = 0; { const b = bw(k); let mn = Infinity; for (let q = k - 120; q < k; q++) mn = Math.min(mn, bw(q)); sq = b <= mn ? 1 : 0; }
     rows.push([u.code, u.name, u.tw ? 1 : 0, u.ind, R[k].raw.c, r4(R[k].raw.c / R[k - 1].raw.c - 1), st[k], st[k - 1], run, r4(tr[k] / C[k]), r4(mo[k]), r4(fl[k]),
-      r4(C[k] / C[k - 20] - 1), r4(C[k] / C[k - 60] - 1), null, Math.round(u.val20 / 1e6), C[k] > m60[k] ? 1 : 0, r4(C[k] / hh - 1), sig]);
+      r4(C[k] / C[k - 20] - 1), r4(C[k] / C[k - 60] - 1), null, Math.round(u.val20 / 1e6), C[k] > m60[k] ? 1 : 0, r4(C[k] / hh - 1), sig,
+      r4(inst), fiRun, itRun, ty5, r4(mbChg), r4(sbr), sq]);
   }
   const ord = rows.map((r, i) => [r[13], i]).filter(x => Number.isFinite(x[0])).sort((a, b) => b[0] - a[0]);
   ord.forEach(([, i], j) => { rows[i][14] = +(j / ord.length).toFixed(4); });

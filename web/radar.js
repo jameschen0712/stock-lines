@@ -17,9 +17,18 @@
   $('#logout').addEventListener('click', async () => { await sb.auth.signOut(); location.reload(); });
 
   // scan 欄位（見 updater/plan.js buildScan）
-  const K = { code: 0, name: 1, tw: 2, ind: 3, close: 4, chg: 5, st: 6, st1: 7, run: 8, tr: 9, mom: 10, flow: 11, r20: 12, r60: 13, rk60: 14, val: 15, a60: 16, hi: 17, sig: 18 };
+  const K = { code: 0, name: 1, tw: 2, ind: 3, close: 4, chg: 5, st: 6, st1: 7, run: 8, tr: 9, mom: 10, flow: 11, r20: 12, r60: 13, rk60: 14, val: 15, a60: 16, hi: 17, sig: 18, inst: 19, fiR: 20, itR: 21, ty5: 22, mbc: 23, sbr: 24, sq: 25 };
   let S = [], B = [], D = '', WL = new Set();
-  const DEF = { st: [0, 1, 2, 3], turn: '', mk: '', ind: '', val: '0', a60: false, sort: 'rk', q: '' };
+  const DEF = { st: [0, 1, 2, 3], turn: '', mk: '', ind: '', val: '0', a60: false, sort: 'rk', q: '', pre: '' };
+  // 觀察清單：回測數字來自 2025/07–2026/11（法人與融資資料從 2023/07 才有），訊號出現後 60 天、相對全市場等權
+  const PRE = {
+    r4: { n: '強勢股＋融資減少', f: r => r[K.rk60] != null && r[K.rk60] <= 0.05 && r[K.a60] && r[K.mbc] != null && r[K.mbc] < 0, why: '近三個月漲幅全市場前 5%、站上季線，而且融資 20 天內在減少（散戶退場、籌碼比較乾淨）。', bt: '平均贏大盤 +8.1%，中位數 −3.3%，贏大盤的比例 48%（115 次）。在所有籌碼條件裡最好，但樣本少、還不夠穩定。' },
+    ty: { n: '土洋合買', f: r => r[K.ty5] >= 3, why: '近 5 個交易日有 3 天以上外資和投信同一天都買超。', bt: '平均贏大盤 +6.7%，中位數 −1.1%，贏大盤 48%（831 次）；但前一段（2023/09–2025/06）只有 +1.0%，表現不一致。' },
+    it: { n: '投信連買', f: r => r[K.itR] >= 5, why: '投信連續 5 天以上買超。', bt: '平均贏大盤 +1.6%，中位數 −4.3%，贏大盤 44%；20 天內平均反而輸大盤。' },
+    inst: { n: '法人籌碼集中', f: r => r[K.inst] != null && r[K.inst] >= 0.10, why: '三大法人近 20 天買超合計，超過這 20 天成交量的 10%。', bt: '平均贏大盤 +2.2%，中位數 −4.1%，贏大盤 43%；前一段幾乎是 0。' },
+    sq: { n: '波動收斂、接近新高', f: r => r[K.sq] && r[K.a60] && r[K.hi] >= -0.05, why: '20 日布林通道寬度縮到半年最低（盤整收斂）、站上季線、離 55 日高點 5% 內，常被說成「準備噴發」。', bt: '2015–2022 平均 +2.3%、2023–2026 平均 +2.7%，兩段都略贏，但贏大盤的比例只有 47%。' },
+    sh: { n: '軋空潛力', f: r => r[K.sbr] != null && r[K.sbr] >= 0.3 && r[K.a60] && r[K.hi] >= -0.05, why: '券資比 30% 以上、站上季線、離 55 日高點 5% 內。', bt: '樣本很少（53 次），平均 +9.2%，結果不穩定，只能參考。' },
+  };
   let F = { ...DEF, ...LS.get('radarF', {}) };
 
   // ---------- 大盤體質 ----------
@@ -66,21 +75,35 @@
   function filtered() {
     const q = F.q.trim(); const v = +F.val;
     let L = S.filter(r => F.st.includes(r[K.st]) && (F.mk === '' || String(r[K.tw]) === F.mk) && (!F.ind || (r[K.ind] || '') === F.ind) && r[K.val] >= v && (!F.a60 || r[K.a60]) &&
-      (!F.turn || (F.turn === 'up' ? r[K.sig] === 1 : F.turn === 'down' ? r[K.sig] === -1 : r[K.run] <= 5)) && (!q || r[K.code].startsWith(q) || String(r[K.name]).includes(q)));
-    const by = { rk: (a, b) => (a[K.rk60] ?? 9) - (b[K.rk60] ?? 9), run: (a, b) => a[K.run] - b[K.run] || (a[K.rk60] ?? 9) - (b[K.rk60] ?? 9), tr: (a, b) => (b[K.tr] ?? -9) - (a[K.tr] ?? -9), val: (a, b) => b[K.val] - a[K.val], chg: (a, b) => (b[K.chg] ?? -9) - (a[K.chg] ?? -9), hi: (a, b) => (b[K.hi] ?? -9) - (a[K.hi] ?? -9) }[F.sort] || ((a, b) => 0);
+      (!F.turn || (F.turn === 'up' ? r[K.sig] === 1 : F.turn === 'down' ? r[K.sig] === -1 : r[K.run] <= 5)) && (!q || r[K.code].startsWith(q) || String(r[K.name]).includes(q)) && (!F.pre || !PRE[F.pre] || PRE[F.pre].f(r)));
+    const by = { rk: (a, b) => (a[K.rk60] ?? 9) - (b[K.rk60] ?? 9), run: (a, b) => a[K.run] - b[K.run] || (a[K.rk60] ?? 9) - (b[K.rk60] ?? 9), tr: (a, b) => (b[K.tr] ?? -9) - (a[K.tr] ?? -9), val: (a, b) => b[K.val] - a[K.val], chg: (a, b) => (b[K.chg] ?? -9) - (a[K.chg] ?? -9), hi: (a, b) => (b[K.hi] ?? -9) - (a[K.hi] ?? -9), inst: (a, b) => (b[K.inst] ?? -9) - (a[K.inst] ?? -9) }[F.sort] || ((a, b) => 0);
     return L.sort(by);
   }
   function applyF() { LS.set('radarF', F); SHOW = 50; syncUI(); renderInds(); renderList(); }
   function syncUI() {
     $('#fstate').innerHTML = `<span class="muted small">狀態：</span>` + ST.map(([n, c], i) => `<label class="chk"><input type="checkbox" data-fs="${i}" ${F.st.includes(i) ? 'checked' : ''}><span class="rdot" style="background:${c}"></span>${n}</label>`).join('');
     document.querySelectorAll('[data-fs]').forEach(x => x.onchange = () => { const i = +x.dataset.fs; F.st = x.checked ? [...new Set([...F.st, i])].sort() : F.st.filter(s => s !== i); applyF(); });
+    $('#fpre').innerHTML = Object.entries(PRE).map(([k, p]) => `<button class="small ${F.pre === k ? '' : 'ghost'}" data-pre="${k}">${p.n}</button>`).join('') + (F.pre ? '<button class="ghost small" data-pre="">取消清單</button>' : '');
+    document.querySelectorAll('[data-pre]').forEach(b => b.onclick = () => { F.pre = F.pre === b.dataset.pre ? '' : b.dataset.pre; if (F.pre) { F.st = [0, 1, 2, 3]; F.turn = ''; } applyF(); });
+    const P = PRE[F.pre]; $('#fprenote').innerHTML = P ? `<b>${esc(P.n)}</b>：${esc(P.why)}<br><span class="muted">回測（2025/07–2026/11，訊號後 60 天，和大盤比）：${esc(P.bt)}</span>` : '<span class="muted">點一個清單，看今天符合條件的股票。這些都是常見的「籌碼集中、準備噴發」看法，回測後<b>沒有一個能穩定贏大盤</b>，只適合當觀察名單，不是買點。</span>';
     $('#fturn').value = F.turn; $('#fmk').value = F.mk; $('#find').value = F.ind; $('#fval').value = F.val; $('#f60').checked = F.a60; $('#fsort').value = F.sort; if (document.activeElement !== $('#fq')) $('#fq').value = F.q;
+  }
+  function chipLine(r) {
+    const b = [];
+    if (r[K.fiR] >= 3) b.push(`<i class="cu">外資連買 ${r[K.fiR]}</i>`); else if (r[K.fiR] <= -3) b.push(`<i class="cd2">外資連賣 ${-r[K.fiR]}</i>`);
+    if (r[K.itR] >= 3) b.push(`<i class="cu">投信連買 ${r[K.itR]}</i>`); else if (r[K.itR] <= -3) b.push(`<i class="cd2">投信連賣 ${-r[K.itR]}</i>`);
+    if (r[K.ty5] >= 3) b.push(`<i class="cu">土洋合買</i>`);
+    if (r[K.inst] != null && Math.abs(r[K.inst]) >= 0.05) b.push(`<i class="${r[K.inst] > 0 ? 'cu' : 'cd2'}">法人 ${pct(r[K.inst], 0)}量</i>`);
+    if (r[K.mbc] != null && Math.abs(r[K.mbc]) >= 0.1) b.push(`<i class="${r[K.mbc] < 0 ? 'cu' : 'cd2'}">融資 ${pct(r[K.mbc], 0)}</i>`);
+    if (r[K.sbr] != null && r[K.sbr] >= 0.3) b.push(`<i class="cn">券資比 ${Math.round(r[K.sbr] * 100)}%</i>`);
+    if (r[K.sq]) b.push(`<i class="cn">波動收斂</i>`);
+    return b.length ? `<span class="chips">${b.join('')}</span>` : '';
   }
   function renderList() {
     LIST = filtered(); $('#lcnt').textContent = `${LIST.length} 檔`;
     $('#rlist').innerHTML = LIST.length ? `<div class="rrow rhead muted small"><span>股票</span><span>狀態</span><span class="rn">收盤</span><span class="rn">今日</span><span class="rn">近三月</span><span class="rn">強度</span><span class="rn">成交值</span></div>` + LIST.slice(0, SHOW).map(r => {
       const s = ST[r[K.st]]; const rk = r[K.rk60];
-      return `<div class="rrow tap ${VIEW === r[K.code] ? 'on' : ''}" data-code="${esc(r[K.code])}"><span class="rnm"><b>${esc(r[K.name])}</b> <span class="cd">${esc(r[K.code])}</span><span class="muted small">${esc(indName(r[K.ind]))}${r[K.tw] ? '' : '・上櫃'}</span></span>
+      return `<div class="rrow tap ${VIEW === r[K.code] ? 'on' : ''}" data-code="${esc(r[K.code])}"><span class="rnm"><b>${esc(r[K.name])}</b> <span class="cd">${esc(r[K.code])}</span><span class="muted small">${esc(indName(r[K.ind]))}${r[K.tw] ? '' : '・上櫃'}</span>${chipLine(r)}</span>
         <span><span class="tag" style="background:${s[1]}">${s[0]}</span> <span class="muted small">${r[K.sig] === 1 ? '今天轉多' : r[K.sig] === -1 ? '今天轉空' : `第 ${r[K.run]}${r[K.run] >= 99 ? '+' : ''} 天`}</span></span>
         <span class="rn">${fmt(r[K.close])}</span><span class="rn ${cls(r[K.chg])}">${pct(r[K.chg], 2)}</span><span class="rn ${cls(r[K.r60])}">${pct(r[K.r60], 0)}</span>
         <span class="rn">${rk != null ? `前 ${Math.max(1, Math.round(rk * 100))}%` : '—'}</span><span class="rn">${r[K.val] >= 100 ? fmt(r[K.val] / 100, 1) + ' 億' : r[K.val] + ' 百萬'}</span></div>`; }).join('') : '<p class="muted">沒有符合的股票，試著放寬篩選。</p>';
@@ -101,7 +124,7 @@
   function view(code, fromNav) {
     VIEW = code; const r = S.find(x => x[K.code] === code); if (!r) return; const box = $('#rview'); box.classList.remove('hidden');
     const s = ST[r[K.st]];
-    $('#rvname').innerHTML = `<b>${esc(r[K.name])}</b> <span class="cd">${esc(code)}</span> <span class="${cls(r[K.chg])}">${fmt(r[K.close])}（${pct(r[K.chg], 2)}）</span> <span class="tag" style="background:${s[1]}">${s[0]}</span>`;
+    $('#rvname').innerHTML = `${chipLine(r)}<b>${esc(r[K.name])}</b> <span class="cd">${esc(code)}</span> <span class="${cls(r[K.chg])}">${fmt(r[K.close])}（${pct(r[K.chg], 2)}）</span> <span class="tag" style="background:${s[1]}">${s[0]}</span>`;
     const inW = WL.has(code);
     $('#rvbtns').innerHTML = `<a class="btnlink" href="chart.html#${esc(code)}">完整走勢</a><a class="btnlink ghostlink" href="pulse.html#${esc(code)}">把脈</a><button id="rvadd" class="small ${inW ? 'ghost' : ''}" ${inW ? 'disabled' : ''}>${inW ? '已在自選股' : '＋ 加入自選股'}</button>`;
     $('#rvadd').onclick = async () => { const { error } = await sb.from('watchlist').insert({ code, name: r[K.name] }); if (error && !/duplicate/i.test(error.message)) { $('#rvadd').textContent = '加入失敗'; return; } WL.add(code); $('#rvadd').textContent = '已在自選股'; $('#rvadd').disabled = true; $('#rvadd').classList.add('ghost'); };

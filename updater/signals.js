@@ -8,6 +8,7 @@ async function makePlan() {
   if (index.length < 160) throw new Error('加權指數資料不足 160 天，先跑回補');
   const from = index[0].d;
   const stocks = (await selectAll('stocks?select=code,name,market&market=in.(TWSE,TPEx)&order=code')).filter(s => /^[1-9]\d{3}$/.test(s.code));
+  try { const ind = await require('./industry').industry(); stocks.forEach(s => { s.ind = ind[s.code] || null; }); console.log('產業別', Object.keys(ind).length, '檔'); } catch (e) { console.log('產業別失敗：', e.message); }
   const rows = {}; const want = new Set(stocks.map(s => s.code)); const days = new Set(index.map(r => r.d));
   // 一次抓一段代號，避免單一查詢太大
   for (let i = 0; i < stocks.length; i += 40) {

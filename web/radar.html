@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0e1520">
+<title>股脈｜多空雷達</title>
+<meta name="claude:search" content="股脈多空雷達：一次掃描上市櫃全部股票的多空狀態，看大盤體質（多頭強、多頭整理、空頭反彈、空頭各幾檔與歷史走勢）、各產業族群多空比例，並用狀態、轉換天數、強度、成交值篩選排序全市場名單，逐檔翻看 K 線、一鍵加入自選股。深色看盤風格。">
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="today.css">
+</head>
+<body>
+<div id="login" class="screen hidden">
+  <form id="loginForm" class="card">
+    <h1 class="brand"></h1>
+    <p class="muted">請用管理者給你的帳號登入</p>
+    <input id="email" type="text" placeholder="帳號（Email 或帳號名稱）" autocomplete="username" autocapitalize="none" required>
+    <input id="password" type="password" placeholder="密碼" autocomplete="current-password" required>
+    <button type="submit">登入</button>
+    <p id="loginErr" class="err"></p>
+  </form>
+</div>
+<div id="app" class="today hidden">
+  <header>
+    <a class="brand" href="./" title="回首頁"></a>
+    <nav class="nav"><a href="./" data-keep>今日操作</a><a href="buy.html">今日買點</a><a class="on" href="radar.html">多空雷達</a><a href="watch.html">自選股</a><a href="paper.html">模擬投資</a><a href="replay.html">歷史練習</a><a href="playback.html">操作回放</a><a href="chart.html" data-keep>個股走勢</a><a href="pulse.html" data-keep>個股把脈</a><a href="help.html">教學</a></nav>
+    <span class="grow"></span>
+    <button id="logout" class="ghost" title="登出">登出</button>
+  </header>
+  <section id="status" class="status"></section>
+
+  <section class="block">
+    <h2>大盤體質 <span class="count" id="bdate"></span></h2>
+    <p class="muted small">上市櫃有一定成交量的股票，各在哪一種多空狀態（和 K 棒顏色同一套）。加權指數還在跌、但多頭家數開始增加，常是盤勢要轉的前兆。</p>
+    <div id="bcards" class="rcards"></div>
+    <div id="bturn" class="rturn"></div>
+    <div class="rfig"><canvas id="bchart"></canvas></div>
+    <p class="muted small" id="bnote"></p>
+  </section>
+
+  <section class="block">
+    <h2>族群多空 <span class="count" id="icnt"></span></h2>
+    <p class="muted small">每個產業裡四種狀態的比例，依多頭比例排序。點一個產業，下面的名單就只看那個產業。</p>
+    <div id="inds" class="rinds"></div>
+  </section>
+
+  <section class="block" id="listBlock">
+    <h2>全市場名單 <span class="count" id="lcnt"></span></h2>
+    <div class="filters">
+      <div class="fl" id="fstate"></div>
+      <div class="fl">
+        <select id="fturn" class="sel"><option value="">不限轉換</option><option value="up">今天剛轉多（轉多頭強或空頭反彈）</option><option value="down">今天剛轉空</option><option value="fresh">這個狀態 5 天內</option></select>
+        <select id="fmk" class="sel"><option value="">上市＋上櫃</option><option value="1">只看上市</option><option value="0">只看上櫃</option></select>
+        <select id="find" class="sel"><option value="">全部產業</option></select>
+        <select id="fval" class="sel"><option value="0">成交值不限</option><option value="100">日均 1 億以上</option><option value="500">日均 5 億以上</option><option value="1000">日均 10 億以上</option></select>
+        <label class="chk"><input type="checkbox" id="f60"> 只看站上季線</label>
+      </div>
+      <div class="fl">
+        <select id="fsort" class="sel"><option value="rk">排序：近三個月最強</option><option value="run">剛轉換的優先</option><option value="tr">長線趨勢最強</option><option value="val">成交值大到小</option><option value="chg">今日漲幅大到小</option><option value="hi">最接近 55 日新高</option></select>
+        <input id="fq" class="fq" placeholder="搜尋代號或名稱" autocomplete="off">
+        <button id="freset" class="ghost small">清除篩選</button>
+      </div>
+    </div>
+    <div id="rview" class="wview hidden">
+      <div class="wvhead"><span id="rvname"></span><span class="knav"><button id="rvprev" class="ghost small">◀ 上一檔</button><span id="rvpos" class="muted small"></span><button id="rvnext" class="small">下一檔 ▶</button><button id="rvclose" class="ghost small">收起</button></span></div>
+      <div class="mini"><div class="mtitle muted small"></div><canvas></canvas></div>
+      <div class="btns" id="rvbtns"></div>
+      <p class="muted small">照目前的篩選與排序一檔一檔看；電腦上也可以按鍵盤 ← →。</p>
+    </div>
+    <div id="rlist" class="rlist"></div>
+    <p class="center"><button id="rmore" class="ghost hidden">顯示更多</button></p>
+  </section>
+  <div id="rvbar" class="navbar hidden"><button id="rvbp" class="ghost">◀ 上一檔</button><span><b id="rvbname"></b><br><span id="rvbpos" class="muted small"></span></span><button id="rvbn">下一檔 ▶</button></div>
+  <footer><p class="muted small">資料每個交易日收盤後更新（約 17:00），盤中顯示的是前一個交易日收盤後的狀態。只列近 20 天每天有成交、日均成交值 5000 萬以上的上市櫃普通股。多空狀態是技術面的分類，不是買賣建議；歷史表現不保證未來。</p></footer>
+</div>
+<script src="vendor/supabase.js"></script>
+<script src="config.js"></script>
+<script src="auth.js"></script>
+<script src="linesapi.js"></script>
+<script src="chart.js"></script>
+<script src="sellsig.js"></script>
+<script src="minichart.js"></script>
+<script src="radar.js"></script>
+<script src="mnav.js"></script>
+</body>
+</html>

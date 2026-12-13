@@ -52,7 +52,7 @@ function buildPlan(stocks, rowsByCode, index, chips = {}) {
     const val20 = last20.reduce((a, r) => a + r.c * r.v, 0) / 20; if (val20 < MIN_VALUE) continue;
     const C = R.map(r => r.c); const m26 = sma(C, 26);
     const mom = k => C[k] / m26[k] - 1;
-    U.push({ tw: st.market === 'TWSE', code: st.code, name: st.name, R, C, n, val20, mom0: mom(n - 1), mom1: mom(n - 2),
+    U.push({ tw: st.market === 'TWSE', ind: st.ind || null, code: st.code, name: st.name, R, C, n, val20, mom0: mom(n - 1), mom1: mom(n - 2),
       r20: C[n - 1] / C[n - 21] - 1, r20p: C[n - 2] / C[n - 22] - 1 });
   }
   // 舊的規則（波段、短線、交叉…）只回測過上市股；策略名單（強勢順勢、多頭拉回）用上市＋上櫃
@@ -217,6 +217,40 @@ function buildPlan(stocks, rowsByCode, index, chips = {}) {
           const off = u.R[n - 1].raw.c - u.C[n - 1]; return [u.code, u.name, +(hh + off).toFixed(2), +(s59 / 59 + off).toFixed(2), u.R[n - 1].raw.c, Math.round(u.val20)]; }).filter(z => z[4] >= z[2] * 0.95).sort((a, b) => b[5] - a[5]).slice(0, 120) } }; }
     strat.mkt = { above60: mk, close: IX[N - 1], ma60: +TX60[N - 1].toFixed(2), exit: IX[N - 1] < TX60[N - 1] * 0.97 };
   }
-  return { d, generated: new Date().toISOString(), market, rules: RULES, r20cut: +r20cut.toFixed(4), panicN: PANIC_N, buys, watch, strong, swing, signals, sells, state, crosses, strat };
+  const { scan, breadth } = buildScan(UA, days);
+  return { d, generated: new Date().toISOString(), market, rules: RULES, r20cut: +r20cut.toFixed(4), panicN: PANIC_N, buys, watch, strong, swing, signals, sells, state, crosses, strat, scan, breadth };
 }
-module.exports = { buildPlan, RULES, adjust };
+
+// 多空雷達：全市場（上市＋上櫃、流動性過濾後）每檔今天的多空狀態與排序用數字；以及近 120 天每天四種狀態的家數
+//   狀態：0 多頭強、1 多頭整理、2 空頭反彈、3 空頭（和 K 棒顏色同一套）
+//   scan 每列：[代號, 名稱, 上市1/上櫃0, 產業代碼, 收盤(原始價), 漲跌幅, 狀態, 昨天狀態, 這個狀態第幾天, 趨勢強度(趨勢÷收盤), 動能, 資金,
+//               近20日漲幅, 近60日漲幅, 近60日漲幅排名(0=最強), 20日均成交值(百萬), 站上季線1/0, 距55日最高, 今天訊號(1轉多/-1轉空/0)]
+function buildScan(UA, days) {
+  const ema = (a, n) => { const k = 2 / (n + 1); const o = []; let e = a[0]; for (let i = 0; i < a.length; i++) { e = i ? a[i] * k + e * (1 - k) : a[i]; o.push(e); } return o; };
+  const H = 120, N = days.length; const cnt = Array.from({ length: H }, () => [0, 0, 0, 0, 0, 0]); // 四種狀態家數、新轉多頭強、新轉空頭
+  const rows = [];
+  for (const u of UA) {
+    const R = u.R, C = u.C, n = u.n; if (n < 150) continue;
+    const V = R.map(r => r.raw.v), m26 = sma(C, 26), m60 = sma(C, 60), m72 = sma(C, 72);
+    const X = C.map((c, i) => c - m72[i]); const P3 = R.map(r => (r.h + r.l + r.c) / 3);
+    const G = ema(P3.map((x, i) => i ? Math.max(x - P3[i - 1], 0) * V[i] : 0), 8), Qd = ema(P3.map((x, i) => i ? Math.max(P3[i - 1] - x, 0) * V[i] : 0), 8);
+    const st = new Array(n).fill(null), tr = new Array(n).fill(NaN), mo = new Array(n).fill(NaN), fl = new Array(n).fill(0), up = new Array(n).fill(null);
+    for (let k = 144; k < n; k++) { tr[k] = X[k] - X[k - 72]; mo[k] = C[k] / m26[k] - 1; const q = G[k] / (G[k] + Qd[k]) - 0.5; fl[k] = Number.isFinite(q) ? q : 0;
+      up[k] = mo[k] > 0 || (tr[k] > 0 && fl[k] > 0); st[k] = tr[k] > 0 ? (up[k] ? 0 : 1) : (up[k] ? 2 : 3); }
+    // 家數歷史：照日期對齊（這檔的最後一天＝今天）
+    for (let h = 0; h < H; h++) { const k = n - 1 - h, slot = H - 1 - h; if (k < 145 || st[k] == null) continue; cnt[slot][st[k]]++;
+      if (st[k] === 0 && st[k - 1] !== 0) cnt[slot][4]++; if (st[k] === 3 && st[k - 1] !== 3) cnt[slot][5]++; }
+    const k = n - 1; if (st[k] == null) continue;
+    let run = 1; while (run < 99 && k - run >= 144 && st[k - run] === st[k]) run++;
+    let hh = -Infinity; for (let j = n - 55; j <= k; j++) hh = Math.max(hh, C[j]);
+    const sig = up[k] && !up[k - 1] ? 1 : !up[k] && up[k - 1] ? -1 : 0;
+    const r4 = x => Number.isFinite(x) ? +x.toFixed(4) : null;
+    rows.push([u.code, u.name, u.tw ? 1 : 0, u.ind, R[k].raw.c, r4(R[k].raw.c / R[k - 1].raw.c - 1), st[k], st[k - 1], run, r4(tr[k] / C[k]), r4(mo[k]), r4(fl[k]),
+      r4(C[k] / C[k - 20] - 1), r4(C[k] / C[k - 60] - 1), null, Math.round(u.val20 / 1e6), C[k] > m60[k] ? 1 : 0, r4(C[k] / hh - 1), sig]);
+  }
+  const ord = rows.map((r, i) => [r[13], i]).filter(x => Number.isFinite(x[0])).sort((a, b) => b[0] - a[0]);
+  ord.forEach(([, i], j) => { rows[i][14] = +(j / ord.length).toFixed(4); });
+  const breadth = cnt.map((c, h) => [days[N - H + h], ...c]).filter(x => x[1] + x[2] + x[3] + x[4] > 0);
+  return { scan: rows, breadth };
+}
+module.exports = { buildPlan, RULES, adjust, buildScan };

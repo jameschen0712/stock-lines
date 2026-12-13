@@ -1,0 +1,135 @@
+// 多空雷達：全市場多空狀態（每天收盤後由後端算好，放在 daily_plan.scan / breadth）
+(function () {
+  const A = window.APP; const $ = s => document.querySelector(s);
+  document.querySelectorAll('.brand').forEach(e => e.textContent = A.name);
+  const sb = window.supabase.createClient(A.supabaseUrl, A.supabaseAnonKey); window.__sb = sb;
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const fmt = (v, d) => Number.isFinite(v) ? v.toLocaleString('zh-TW', { minimumFractionDigits: d ?? (Math.abs(v) >= 1000 ? 0 : 2), maximumFractionDigits: d ?? (Math.abs(v) >= 1000 ? 0 : 2) }) : '—';
+  const pct = (v, d = 1) => Number.isFinite(v) ? (v >= 0 ? '+' : '') + (v * 100).toFixed(d) + '%' : '—';
+  const cls = v => v > 0 ? 'upc' : v < 0 ? 'dnc' : '';
+  const LS = { get: (k, d) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } }, set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
+  const ST = [['多頭強', '#ef4444'], ['多頭整理', '#22d3ee'], ['空頭反彈', '#e040fb'], ['空頭', '#22c55e']];
+  const IND = { '01': '水泥', '02': '食品', '03': '塑膠', '04': '紡織纖維', '05': '電機機械', '06': '電器電纜', '08': '玻璃陶瓷', '09': '造紙', '10': '鋼鐵', '11': '橡膠', '12': '汽車', '14': '建材營造', '15': '航運', '16': '觀光餐旅', '17': '金融保險', '18': '貿易百貨', '19': '綜合', '20': '其他', '21': '化學', '22': '生技醫療', '23': '油電燃氣', '24': '半導體', '25': '電腦及週邊', '26': '光電', '27': '通信網路', '28': '電子零組件', '29': '電子通路', '30': '資訊服務', '31': '其他電子', '32': '文化創意', '33': '農業科技', '34': '電子商務', '35': '綠能環保', '36': '數位雲端', '37': '運動休閒', '38': '居家生活' };
+  const indName = c => c ? (IND[c] || `產業 ${c}`) : '未分類';
+
+  async function boot() { const { data } = await sb.auth.getSession(); if (!data.session) { $('#login').classList.remove('hidden'); return; } $('#login').classList.add('hidden'); $('#app').classList.remove('hidden'); start(); }
+  $('#loginForm').addEventListener('submit', async e => { e.preventDefault(); const { error } = await sb.auth.signInWithPassword({ email: (v => v.includes('@') ? v : v + '@gumai.tw')($('#email').value.trim()), password: $('#password').value }); if (error) { $('#loginErr').textContent = '帳號或密碼不正確'; return; } boot(); });
+  $('#logout').addEventListener('click', async () => { await sb.auth.signOut(); location.reload(); });
+
+  // scan 欄位（見 updater/plan.js buildScan）
+  const K = { code: 0, name: 1, tw: 2, ind: 3, close: 4, chg: 5, st: 6, st1: 7, run: 8, tr: 9, mom: 10, flow: 11, r20: 12, r60: 13, rk60: 14, val: 15, a60: 16, hi: 17, sig: 18 };
+  let S = [], B = [], D = '', WL = new Set();
+  const DEF = { st: [0, 1, 2, 3], turn: '', mk: '', ind: '', val: '0', a60: false, sort: 'rk', q: '' };
+  let F = { ...DEF, ...LS.get('radarF', {}) };
+
+  // ---------- 大盤體質 ----------
+  function renderBreadth() {
+    const last = B[B.length - 1], prev = B[B.length - 2]; if (!last) { $('#bcards').innerHTML = '<p class="muted">還沒有資料（下一次收盤更新後出現）。</p>'; return; }
+    const tot = last[1] + last[2] + last[3] + last[4];
+    $('#bdate').textContent = `${last[0].slice(5).replace('-', '/')} 收盤｜${tot} 檔`;
+    $('#bcards').innerHTML = ST.map(([n, c], i) => { const v = last[i + 1], dv = prev ? v - prev[i + 1] : 0;
+      return `<button class="rcard" data-st="${i}" style="border-color:${c}"><span class="rdot" style="background:${c}"></span><b>${n}</b><span class="rnum">${v}</span><span class="muted small">${(v / tot * 100).toFixed(0)}%｜比前一天 ${dv >= 0 ? '+' : ''}${dv}</span></button>`; }).join('');
+    const up = S.filter(r => r[K.sig] === 1).length, dn = S.filter(r => r[K.sig] === -1).length;
+    $('#bturn').innerHTML = `<button class="ghost small" data-turn="up">今天剛轉多 <b class="upc">${up}</b> 檔</button><button class="ghost small" data-turn="down">今天剛轉空 <b class="dnc">${dn}</b> 檔</button><span class="muted small">新轉多頭強 ${last[5]}｜新轉空頭 ${last[6]}</span>`;
+    const bull = (last[1] + last[2]) / tot;
+    $('#bnote').textContent = `多頭（多頭強＋多頭整理）占 ${(bull * 100).toFixed(0)}%。` + (bull < 0.3 ? '多數股票在空頭，選股要更挑、部位要小。' : bull > 0.6 ? '多數股票在多頭，順勢操作比較容易。' : '多空互見，個股表現差異大。');
+    document.querySelectorAll('.rcard').forEach(b => b.onclick = () => { F.st = [+b.dataset.st]; F.turn = ''; applyF(); jump(); });
+    document.querySelectorAll('[data-turn]').forEach(b => b.onclick = () => { F.turn = b.dataset.turn; F.st = [0, 1, 2, 3]; applyF(); jump(); });
+    drawBreadth();
+  }
+  function drawBreadth() {
+    const cv = $('#bchart'); const W = cv.clientWidth, H = cv.clientHeight; if (!W) return; const dpr = window.devicePixelRatio || 1;
+    cv.width = W * dpr; cv.height = H * dpr; const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+    const L = 4, R = W - 40, T = 6, Bt = H - 20, n = B.length; if (n < 2) return; const X = i => L + i * (R - L) / (n - 1);
+    // 由下往上堆：空頭、空頭反彈、多頭整理、多頭強
+    const order = [3, 2, 1, 0]; const base = new Array(n).fill(0);
+    for (const s of order) { g.beginPath(); for (let i = 0; i < n; i++) { const t = B[i][1] + B[i][2] + B[i][3] + B[i][4]; g.lineTo(X(i), Bt - (base[i] + B[i][s + 1] / t) * (Bt - T)); }
+      for (let i = n - 1; i >= 0; i--) { const t = B[i][1] + B[i][2] + B[i][3] + B[i][4]; g.lineTo(X(i), Bt - base[i] * (Bt - T)); }
+      g.closePath(); g.fillStyle = ST[s][1] + 'cc'; g.fill(); for (let i = 0; i < n; i++) { const t = B[i][1] + B[i][2] + B[i][3] + B[i][4]; base[i] += B[i][s + 1] / t; } }
+    g.fillStyle = '#8391a3'; g.font = '11px system-ui, sans-serif'; g.textAlign = 'left';
+    for (const p of [0, 0.5, 1]) { const y = Bt - p * (Bt - T); g.fillText((p * 100) + '%', R + 6, y + 4); g.strokeStyle = 'rgba(255,255,255,.15)'; g.beginPath(); g.moveTo(L, y); g.lineTo(R, y); g.stroke(); }
+    g.textAlign = 'center'; let lastM = ''; for (let i = 0; i < n; i++) { const m = B[i][0].slice(5, 7); if (m !== lastM) { if (lastM) g.fillText(+m + '月', X(i), H - 4); lastM = m; } }
+  }
+
+  // ---------- 族群 ----------
+  function renderInds() {
+    const G = {}; for (const r of S) { const k = r[K.ind] || ''; const x = G[k] = G[k] || { k, c: [0, 0, 0, 0], up: 0, n: 0 }; x.c[r[K.st]]++; x.n++; if (r[K.sig] === 1) x.up++; }
+    const L = Object.values(G).filter(x => x.n >= 3).sort((a, b) => (b.c[0] + b.c[1]) / b.n - (a.c[0] + a.c[1]) / a.n || b.n - a.n);
+    $('#icnt').textContent = `${L.length} 個族群`;
+    $('#inds').innerHTML = L.length ? L.map(x => `<button class="rind ${F.ind === x.k ? 'on' : ''}" data-ind="${esc(x.k)}"><span class="rin">${esc(indName(x.k))}</span><span class="muted small">${x.n} 檔｜多頭 ${((x.c[0] + x.c[1]) / x.n * 100).toFixed(0)}%${x.up ? `｜今天轉多 ${x.up}` : ''}</span>
+      <span class="rbar">${x.c.map((v, i) => v ? `<i style="width:${v / x.n * 100}%;background:${ST[i][1]}"></i>` : '').join('')}</span></button>`).join('') : '<p class="muted">產業別資料還沒抓到，下一次收盤更新後會出現。</p>';
+    document.querySelectorAll('.rind').forEach(b => b.onclick = () => { F.ind = F.ind === b.dataset.ind ? '' : b.dataset.ind; applyF(); jump(); });
+  }
+
+  // ---------- 名單 ----------
+  let LIST = [], SHOW = 50, VIEW = null;
+  function filtered() {
+    const q = F.q.trim(); const v = +F.val;
+    let L = S.filter(r => F.st.includes(r[K.st]) && (F.mk === '' || String(r[K.tw]) === F.mk) && (!F.ind || (r[K.ind] || '') === F.ind) && r[K.val] >= v && (!F.a60 || r[K.a60]) &&
+      (!F.turn || (F.turn === 'up' ? r[K.sig] === 1 : F.turn === 'down' ? r[K.sig] === -1 : r[K.run] <= 5)) && (!q || r[K.code].startsWith(q) || String(r[K.name]).includes(q)));
+    const by = { rk: (a, b) => (a[K.rk60] ?? 9) - (b[K.rk60] ?? 9), run: (a, b) => a[K.run] - b[K.run] || (a[K.rk60] ?? 9) - (b[K.rk60] ?? 9), tr: (a, b) => (b[K.tr] ?? -9) - (a[K.tr] ?? -9), val: (a, b) => b[K.val] - a[K.val], chg: (a, b) => (b[K.chg] ?? -9) - (a[K.chg] ?? -9), hi: (a, b) => (b[K.hi] ?? -9) - (a[K.hi] ?? -9) }[F.sort] || ((a, b) => 0);
+    return L.sort(by);
+  }
+  function applyF() { LS.set('radarF', F); SHOW = 50; syncUI(); renderInds(); renderList(); }
+  function syncUI() {
+    $('#fstate').innerHTML = `<span class="muted small">狀態：</span>` + ST.map(([n, c], i) => `<label class="chk"><input type="checkbox" data-fs="${i}" ${F.st.includes(i) ? 'checked' : ''}><span class="rdot" style="background:${c}"></span>${n}</label>`).join('');
+    document.querySelectorAll('[data-fs]').forEach(x => x.onchange = () => { const i = +x.dataset.fs; F.st = x.checked ? [...new Set([...F.st, i])].sort() : F.st.filter(s => s !== i); applyF(); });
+    $('#fturn').value = F.turn; $('#fmk').value = F.mk; $('#find').value = F.ind; $('#fval').value = F.val; $('#f60').checked = F.a60; $('#fsort').value = F.sort; if (document.activeElement !== $('#fq')) $('#fq').value = F.q;
+  }
+  function renderList() {
+    LIST = filtered(); $('#lcnt').textContent = `${LIST.length} 檔`;
+    $('#rlist').innerHTML = LIST.length ? `<div class="rrow rhead muted small"><span>股票</span><span>狀態</span><span class="rn">收盤</span><span class="rn">今日</span><span class="rn">近三月</span><span class="rn">強度</span><span class="rn">成交值</span></div>` + LIST.slice(0, SHOW).map(r => {
+      const s = ST[r[K.st]]; const rk = r[K.rk60];
+      return `<div class="rrow tap ${VIEW === r[K.code] ? 'on' : ''}" data-code="${esc(r[K.code])}"><span class="rnm"><b>${esc(r[K.name])}</b> <span class="cd">${esc(r[K.code])}</span><span class="muted small">${esc(indName(r[K.ind]))}${r[K.tw] ? '' : '・上櫃'}</span></span>
+        <span><span class="tag" style="background:${s[1]}">${s[0]}</span> <span class="muted small">${r[K.sig] === 1 ? '今天轉多' : r[K.sig] === -1 ? '今天轉空' : `第 ${r[K.run]}${r[K.run] >= 99 ? '+' : ''} 天`}</span></span>
+        <span class="rn">${fmt(r[K.close])}</span><span class="rn ${cls(r[K.chg])}">${pct(r[K.chg], 2)}</span><span class="rn ${cls(r[K.r60])}">${pct(r[K.r60], 0)}</span>
+        <span class="rn">${rk != null ? `前 ${Math.max(1, Math.round(rk * 100))}%` : '—'}</span><span class="rn">${r[K.val] >= 100 ? fmt(r[K.val] / 100, 1) + ' 億' : r[K.val] + ' 百萬'}</span></div>`; }).join('') : '<p class="muted">沒有符合的股票，試著放寬篩選。</p>';
+    $('#rmore').classList.toggle('hidden', LIST.length <= SHOW); $('#rmore').textContent = `顯示更多（還有 ${LIST.length - SHOW} 檔）`;
+    document.querySelectorAll('.rrow.tap').forEach(x => x.onclick = () => view(x.dataset.code));
+    if (VIEW) posRefresh();
+  }
+  $('#rmore').onclick = () => { SHOW += 100; renderList(); };
+  ['fturn', 'fmk', 'find', 'fval', 'fsort'].forEach(id => $('#' + id).onchange = e => { F[{ fturn: 'turn', fmk: 'mk', find: 'ind', fval: 'val', fsort: 'sort' }[id]] = e.target.value; applyF(); });
+  $('#f60').onchange = e => { F.a60 = e.target.checked; applyF(); };
+  let qt = null; $('#fq').oninput = e => { clearTimeout(qt); qt = setTimeout(() => { F.q = e.target.value; applyF(); }, 200); };
+  $('#freset').onclick = () => { F = { ...DEF }; applyF(); };
+  const jump = () => $('#listBlock').scrollIntoView({ behavior: 'smooth', block: 'start' });
+
+  // ---------- 快速翻圖 ----------
+  const ORDER = () => LIST.map(r => r[K.code]);
+  function posRefresh() { const O = ORDER(); const k = O.indexOf(VIEW); $('#rvpos').textContent = $('#rvbpos').textContent = O.length ? `${k + 1} / ${O.length}` : ''; const r = S.find(x => x[K.code] === VIEW); $('#rvbname').textContent = r ? `${r[K.name]} ${r[K.code]}` : ''; }
+  function view(code, fromNav) {
+    VIEW = code; const r = S.find(x => x[K.code] === code); if (!r) return; const box = $('#rview'); box.classList.remove('hidden');
+    const s = ST[r[K.st]];
+    $('#rvname').innerHTML = `<b>${esc(r[K.name])}</b> <span class="cd">${esc(code)}</span> <span class="${cls(r[K.chg])}">${fmt(r[K.close])}（${pct(r[K.chg], 2)}）</span> <span class="tag" style="background:${s[1]}">${s[0]}</span>`;
+    const inW = WL.has(code);
+    $('#rvbtns').innerHTML = `<a class="btnlink" href="chart.html#${esc(code)}">完整走勢</a><a class="btnlink ghostlink" href="pulse.html#${esc(code)}">把脈</a><button id="rvadd" class="small ${inW ? 'ghost' : ''}" ${inW ? 'disabled' : ''}>${inW ? '已在自選股' : '＋ 加入自選股'}</button>`;
+    $('#rvadd').onclick = async () => { const { error } = await sb.from('watchlist').insert({ code, name: r[K.name] }); if (error && !/duplicate/i.test(error.message)) { $('#rvadd').textContent = '加入失敗'; return; } WL.add(code); $('#rvadd').textContent = '已在自選股'; $('#rvadd').disabled = true; $('#rvadd').classList.add('ghost'); };
+    const m = box.querySelector('.mini'); const old = m.querySelector('canvas'); const cv = old.cloneNode(); old.replaceWith(cv); m.querySelector('.mtitle').textContent = '讀取中…';
+    MiniChart(sb, code, m, []); posRefresh(); $('#rvbar').classList.remove('hidden');
+    document.querySelectorAll('.rrow.tap').forEach(x => x.classList.toggle('on', x.dataset.code === code));
+    if (!fromNav) box.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+  const step = d => { const O = ORDER(); if (!O.length) return; let k = O.indexOf(VIEW); k = k < 0 ? 0 : (k + d + O.length) % O.length; if (k >= SHOW) { SHOW = k + 50; renderList(); } view(O[k], true); };
+  document.addEventListener('keydown', e => { if (!VIEW || /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) return; if (e.key === 'ArrowRight') { e.preventDefault(); step(1); } else if (e.key === 'ArrowLeft') { e.preventDefault(); step(-1); } });
+  $('#rvprev').onclick = () => step(-1); $('#rvnext').onclick = () => step(1); $('#rvbp').onclick = () => step(-1); $('#rvbn').onclick = () => step(1);
+  $('#rvclose').onclick = () => { VIEW = null; $('#rview').classList.add('hidden'); $('#rvbar').classList.add('hidden'); renderList(); };
+
+  async function start() {
+    $('#status').innerHTML = '<span class="muted">讀取中…</span>';
+    try {
+      const [{ data, error }, wl] = await Promise.all([sb.from('daily_plan_public').select('d,scan:data->scan,breadth:data->breadth').order('d', { ascending: false }).limit(1), sb.from('watchlist').select('code')]);
+      if (error) throw error; const p = data && data[0];
+      WL = new Set((wl.data || []).map(x => x.code));
+      if (!p || !p.scan) { $('#status').innerHTML = '<span class="muted">雷達資料會在下一次收盤更新（約 17:00）後出現。</span>'; return; }
+      S = p.scan; B = p.breadth || []; D = p.d;
+      $('#status').innerHTML = `<span><b>${D.slice(5).replace('-', '/')} 收盤後的狀態</b></span><span class="muted small">共 ${S.length} 檔｜每個交易日收盤後更新</span>`;
+      const inds = [...new Set(S.map(r => r[K.ind] || ''))].sort((a, b) => indName(a).localeCompare(indName(b), 'zh-Hant'));
+      $('#find').innerHTML = '<option value="">全部產業</option>' + inds.map(k => `<option value="${esc(k)}">${esc(indName(k))}</option>`).join('');
+      renderBreadth(); syncUI(); renderInds(); renderList();
+      new ResizeObserver(() => drawBreadth()).observe($('#bchart'));
+      const h = location.hash.slice(1); if (h && S.some(r => r[K.code] === h)) view(h);
+    } catch (e) { $('#status').innerHTML = `<span class="err">讀取失敗：${esc(e.message || e)}</span>`; }
+  }
+  boot();
+})();

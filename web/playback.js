@@ -184,6 +184,7 @@
       if (pend && !pos) {
         const locked = r.ro === r.rh && r.ro === r.rl && rows[i - 1] && r.ro >= rows[i - 1].rc * 1.095;
         if (locked) LOG.push({ i, t: '略過', note: '開盤一字漲停，買不到' });
+        else if (SK === 'gm' && rows[i - 1] && r.ro > rows[i - 1].rc * 1.06) { LOG.push({ i, t: '略過', note: `開盤 ${fmt(r.ro)} 比昨收高 ${pct(r.ro / rows[i - 1].rc - 1)}，超過 6% 不追` }); pend = null; }
         else { const px = r.ro, sh = Math.floor(cash / (px * 1.001425)); if (sh > 0) { const cost = px * sh + fee(px * sh); cash -= cost; pos = { i, px, sh, cost, hi: px, exitOpen: null };
           const stop = px * 0.9;
           TR.push({ i, side: 'buy' }); LOG.push({ i, t: '買進', px, sh, note: `${ST.short}：開盤買，收盤跌破 60 日線就賣` });
@@ -253,7 +254,7 @@
         Object.assign(names, J.names); for (const [c, v] of Object.entries(J.px)) { const P0 = px[c] = px[c] || { c: [], ev: {} }; v.c.forEach((x, k) => P0.c[v.s + k] = x); (v.ev || []).forEach(([i, g]) => P0.ev[i] = g); } }
       let a = gd.findIndex(d => d && d >= from), b = gd.findLastIndex(d => d && d <= to); if (a < 0 || b <= a) throw new Error('這段期間沒有資料');
       const CAP = 1000000, slots = f.slots || 10, fee1 = x => Math.max(1, Math.round(x * 0.001425));
-      let cash = CAP, park = 0; const pos = [], trs = [], eq = [], csh = [], pk = [], candInfo = {};
+      let cash = CAP, park = 0; const pos = [], trs = [], eq = [], csh = [], pk = [], candInfo = {}, nochase = {};
       const val = (p, i) => { const c = px[p.code] && px[p.code].c[i]; return c > 0 ? p.inv * c * p.fs * p.dm / p.ep : p.last; };
       for (let i = a; i <= b; i++) {
         const k = i - a;
@@ -265,6 +266,7 @@
           const equity = cash + park + pos.reduce((t, p) => t + val(p, i - (when === 'open' ? 1 : 0)), 0), per = equity / slots;
           for (const c of free) { if (pos.length >= slots) break; if (c[11] !== i) continue;
             if (PK && cash < per) { const tk = Math.min(per - cash, park); park -= tk; cash += tk; }
+            if (SK === 'gm' && c[12] > c[3] * 1.06) { (nochase[i] = nochase[i] || []).push([c[0], c[12], c[3]]); continue; }
             const amt = Math.min(per, cash); if (amt < per * 0.3) break; const ep = c[12], sh = Math.floor(amt / (ep * 1.001425)); if (sh < 1) break;
             const inv = sh * ep; cash -= inv + fee1(inv);
             const p = { code: c[0], name: names[c[0]] || c[0], e: i, ep, sh, inv, fs: 1, dm: 1, x: c[13], xp: c[14], mult: c[15], why: c[16], last: inv, c,
@@ -280,7 +282,7 @@
         eq.push(Math.round(cash + park + pos.reduce((t, p) => t + p.last, 0))); csh.push(Math.round(cash)); pk.push(Math.round(park));
       }
       const dates = gd.slice(a, b + 1);
-      const J = { cap: CAP, eq, cash: csh, park: (SK === 'safe' || SK === 'gm') ? pk : null, ix: gix.slice(a, b + 1), ix60: gix60.slice(a, b + 1), names, cand: candInfo, end: gd[b], filt: FTEXT(f), slots };
+      const J = { nochase: Object.fromEntries(Object.entries(nochase).map(([i, v]) => [i - a, v])), cap: CAP, eq, cash: csh, park: (SK === 'safe' || SK === 'gm') ? pk : null, ix: gix.slice(a, b + 1), ix60: gix60.slice(a, b + 1), names, cand: candInfo, end: gd[b], filt: FTEXT(f), slots };
       PF = { SK, J, dates, trs, sel: null }; D = null; S0 = 0; S1 = b - a;
       $('#pbMain').classList.remove('hidden'); $('#pbName').textContent = `全市場｜${STRATS[SK].name}｜資金 100 萬${J.filt.length ? '｜' + J.filt.join('、') : ''}`;
       $('#pbHoldW').classList.remove('hidden'); $('#pbLegHold').classList.add('hidden'); $('#pbSettle').classList.add('hidden');
@@ -301,6 +303,7 @@
     const B = PF.trs.filter(t => t.bi === k), Sx = PF.trs.filter(t => t.si === k); if (!B.length && !Sx.length) return null;
     const J = PF.J, eq = J.eq[k - 1] ?? J.cap; let html = '<div class="pbev">';
     if (Sx.length) html += `<h4>賣出 ${Sx.length} 檔</h4><ul>${Sx.map(t => { const [p, r] = pfPnl(t); return `<li><b>${esc(t.name)} ${esc(t.code)}</b>：${esc(WHY[t.why] || t.why)}。${lot(t.sh)}，${fmt(t.bp)} → ${fmt(t.sp)}，抱 ${k - t.bi} 天，<span class="${cls(p)}">${p >= 0 ? '賺' : '賠'} ${fmt(Math.abs(p), 0)} 元（${pct(r)}）</span></li>`; }).join('')}</ul>`;
+    const NC = (J.nochase || {})[k]; if (NC && NC.length) html += `<h4>跳空太多不追</h4><ul>${NC.map(([code, o, c]) => `<li>${esc(J.names[code] || code)} ${esc(code)}：開盤 ${fmt(o)}，比昨收 ${fmt(c)} 高 ${pct(o / c - 1)}，超過 6% 不追，換下一檔</li>`).join('')}</ul>`;
     if (B.length) { const sd = PF.SK === 'safe' ? k : B[0].info[2]; const c = J.cand[sd];
       html += `<h4>買進 ${B.length} 檔</h4>`;
       if (c) html += `<p class="small">${esc(PF.dates[sd])} 收盤，全市場符合策略 <b>${c[0]}</b> 檔${c[3] ? `，再符合你的篩選條件（${esc(J.filt.join('、'))}）剩 <b>${c[1]}</b> 檔` : ''}；排最前面的：${c[2].map(([code, v]) => `${esc(J.names[code] || code)}${PF.SK === 'safe' ? (v === 'P' ? '（恐慌）' : '') : typeof v === 'string' ? `（${v.slice(1)} 億）` : `（${v >= 0 ? '+' : ''}${v}%）`}`).join('、')}。</p>`;

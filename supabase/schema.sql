@@ -306,3 +306,8 @@ drop policy if exists "own mentor equity" on public.mentor_equity;
 create policy "own mentor equity" on public.mentor_equity for select to authenticated using (user_id = auth.uid());
 grant select on public.mentor_equity to authenticated;
 grant all on public.mentor_actions, public.mentor_equity to service_role;
+
+-- 導師：限價、開盤確認、學員回報的成交價
+alter table public.mentor_actions add column if not exists limit_price numeric;
+alter table public.mentor_actions add column if not exists fill_price numeric;
+alter table public.mentor_actions add column if not exists opened boolean not null default false;

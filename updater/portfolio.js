@@ -40,6 +40,7 @@ function step(prevPlan, plan, rowsByCode, index) {
       const per = eqPrev / SLOTS;
       for (const c of (P.act && P.act.buy) || []) { if (st.hold.length >= SLOTS) break; if (st.hold.some(h => h.code === c.code)) continue; const s = S(c.code); if (!s || !s.today) continue;
         const t = s.today.raw, pc = s.prev.raw.c; if (t.o === t.h && t.o === t.l && t.o >= pc * 1.095) { st.ev.push(['skip', c.code, '一字漲停買不到']); continue; }
+        if (key === 'gm' && t.o > pc * 1.06) { st.ev.push(['skip', c.code, '跳空超過 6% 不追']); continue; }
         if (st.cash < per && st.park > 0) { const tk = Math.min(per - st.cash, st.park); st.park -= tk; st.cash += tk; }
         const amt = Math.min(per, st.cash); if (amt < per * 0.3) break; const sh = Math.floor(amt / (t.o * (1 + FEE))); if (sh < 1) break;
         const inv = sh * t.o; st.cash -= inv + fee(inv); st.hold.push({ code: c.code, name: c.name, d, ep: t.o, sh, inv, div: 0, why: c.why || '' }); st.ev.push(['buy', c.code, sh, t.o]); }

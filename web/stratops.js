@@ -45,7 +45,7 @@
     const A = st.act || { sell: [], buy: [], slots: 0 };
     const sells = A.sell.map(s => `<li><b>${esc(s.name)} ${esc(s.code)}</b>：${esc(WHY[s.why] || s.why)} → <b class="dnc">開盤賣</b>（系統持有 ${fmt(s.sh, 0)} 股）</li>`).join('');
     const buys = SK === 'safe' ? '' : A.buy.slice(0, A.slots).map((b, i) => { const px = live(b.code) || b.close; const sh = Math.floor(per / (px * 1.001425));
-      return `<li><b>${esc(b.name)} ${esc(b.code)}</b>（${esc(b.why)}）昨收 ${fmt(b.close)}${live(b.code) ? `，現價 <b>${fmt(live(b.code))}</b> <span class="${cls(live(b.code) / b.close - 1)}">${pct(live(b.code) / b.close - 1)}</span>` : ''} → 你的資金每檔 ${fmt(per, 0)} 元，約 <b>${lot(sh)}</b></li>`; }).join('');
+      return `<li><b>${esc(b.name)} ${esc(b.code)}</b>（${esc(b.why)}）昨收 ${fmt(b.close)}${live(b.code) ? `，現價 <b>${fmt(live(b.code))}</b> <span class="${cls(live(b.code) / b.close - 1)}">${pct(live(b.code) / b.close - 1)}</span>` : ''} → 你的資金每檔 ${fmt(per, 0)} 元，約 <b>${lot(sh)}</b>${SK === 'gm' ? `，<b>限價 ${fmt(b.close * 1.06)}</b>（超過就不追、換下一檔）` : ''}${SK === 'gm' && live(b.code) > b.close * 1.06 ? ' <b class="dnc">⚠ 現價已超過上限，不追</b>' : ''}</li>`; }).join('');
     const spare = SK === 'safe' ? '' : A.buy.slice(A.slots, A.slots + 5).map(b => `${esc(b.name)}`).join('、');
     const todo = SK === 'safe' ? `<p>撿便宜是 <b>13:00 看波段買點，尾盤買</b>，買點在下面的「13:00 波段買點」。${A.sell.length ? '' : '今天沒有要賣的。'}</p>${sells ? `<ul>${sells}</ul>` : ''}`
       : (sells || buys ? `${sells ? `<ul>${sells}</ul>` : ''}${buys ? `<p class="small">空出 ${A.slots} 個名額，照順序買：</p><ol>${buys}</ol>${spare ? `<p class="muted small">前面有一字漲停買不到的，依序遞補：${spare}</p>` : ''}` : (A.slots ? `<p class="muted">有 ${A.slots} 個空名額，但${p.mkUp ? '今天沒有符合的股票' : '大盤在季線下，不買'}。</p>` : '')}` : `<p class="muted">今天開盤不用動作。</p>`);

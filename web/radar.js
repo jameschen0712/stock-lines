@@ -37,7 +37,7 @@
       mk = stop ? `<b class="dnc">大盤濾網：加權 ${fmt(ix, 0)} 在 120 日線 3% 以下（約 ${fmt(MK.ma120 * 0.97, 0)}），收盤如果還在下面，今天不買，名單只供觀察。</b>` : !up ? `<b class="dnc">大盤濾網：加權 ${fmt(ix, 0)} 在季線（約 ${fmt(MK.ma60, 0)}）下，收盤如果還在下面，今天不買。</b>` : `<b class="upc">大盤濾網通過（加權 ${fmt(ix, 0)}）：收盤還成立的話，照規則明天開盤買 ★ 的股票。</b>`;
       if (ix < MK.ma60 * 0.9) mk += '<br>急跌買進：加權比季線低 10% 以上，收盤還在下面的話，空手的錢可以平均買成交值前 10 大。'; }
     const vv = v => v >= 1e8 ? fmt(v / 1e8, 1) + ' 億' : Math.round(v / 1e6) + ' 百萬';
-    const row = (x, i, star) => `<div class="brow tap" data-chart="${esc(x.z[0])}"><span>${star ? '<b class="upc">★</b> ' : ''}<b>${esc(x.z[1])}</b> <span class="cd">${esc(x.z[0])}</span><span class="sub">突破價 ${fmt(x.z[2])}｜成交值 ${vv(x.z[6])}</span></span><span class="rn">${fmt(x.p)}</span><span class="rn ${cls(x.chg)}">${pct(x.chg, 2)}</span><span class="rn ${cls(x.gap)}">${pct(x.gap, 1)}</span></div>`;
+    const row = (x, i, star) => `<div class="bwrap" data-bw="${esc(x.z[0])}"><div class="brow tap" data-chart="${esc(x.z[0])}"><span>${star ? '<b class="upc">★</b> ' : ''}<b>${esc(x.z[1])}</b> <span class="cd">${esc(x.z[0])}</span><span class="sub">突破價 ${fmt(x.z[2])}｜成交值 ${vv(x.z[6])}</span></span><span class="rn">${fmt(x.p)}</span><span class="rn ${cls(x.chg)}">${pct(x.chg, 2)}</span><span class="rn ${cls(x.gap)}">${pct(x.gap, 1)}</span></div><div class="bmini hidden"><div class="mini"><div class="mtitle muted small"></div><canvas></canvas></div><div class="btns small"><a href="chart.html#${esc(x.z[0])}">完整走勢 ›</a> <button class="ghost small" data-wl="${esc(x.z[0])}">${WL.has(x.z[0]) ? '已在自選' : '＋自選股'}</button></div></div></div>`;
     const head = `<div class="brow rhead muted small"><span>股票</span><span class="rn">${anyLive ? '現價' : '收盤'}</span><span class="rn">今日</span><span class="rn">比突破價</span></div>`;
     return `<div class="bhead small"><span>${anyLive ? `即時價 ${esc(BQAT)}｜每分鐘更新` : BLOAD ? '讀取即時價中…' : '用最近收盤價'}</span></div>
       <div class="adv ${MK && !/dnc/.test(mk) ? 'a-green' : 'a-yellow'}">${mk || '大盤資料讀取中'}</div>
@@ -183,7 +183,14 @@
   $('#rvclose').onclick = () => { VIEW = null; $('#rview').classList.add('hidden'); $('#rvbar').classList.add('hidden'); renderList(); };
 
   let TAB = LS.get('radarTab', 'buy');
-  function renderBuy() { const el = $('#brkNote'); if (!el) return; el.innerHTML = brkView(); el.querySelectorAll('[data-chart]').forEach(x => x.onclick = () => { location.href = 'chart.html#' + x.dataset.chart; }); }
+  const OPENB = new Set();
+  function openMini(w, code) { const m = w.querySelector('.bmini'); m.classList.remove('hidden'); MiniChart(sb, code, m.querySelector('.mini'), null, 'd'); }
+  function renderBuy() { const el = $('#brkNote'); if (!el) return; el.innerHTML = brkView();
+    // 點股票：在原地展開 K 線圖，不用跳頁（再點一次收起）
+    el.querySelectorAll('.bwrap').forEach(w => { const code = w.dataset.bw; if (OPENB.has(code)) openMini(w, code);
+      w.querySelector('.brow').onclick = () => { if (OPENB.has(code)) { OPENB.delete(code); w.querySelector('.bmini').classList.add('hidden'); } else { OPENB.add(code); openMini(w, code); } }; });
+    el.querySelectorAll('[data-wl]').forEach(b => b.onclick = async e => { e.stopPropagation(); const code = b.dataset.wl; if (WL.has(code)) return; const z = bCands().find(q => q[0] === code);
+      const { error } = await sb.from('watchlist').insert({ code, name: z ? z[1] : '' }); if (!error) { WL.add(code); b.textContent = '已加入自選'; } else b.textContent = '加入失敗'; }); }
   function showTab(k) { TAB = k; LS.set('radarTab', k); document.querySelectorAll('#rtabs [data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === k));
     $('#tabBuy').classList.toggle('hidden', k !== 'buy'); $('#tabMkt').classList.toggle('hidden', k !== 'mkt'); $('#listBlock').classList.toggle('hidden', k !== 'list');
     if (k === 'buy') { renderBuy(); bStart(); } if (k === 'mkt') setTimeout(drawBreadth, 0); }

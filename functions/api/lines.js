@@ -115,6 +115,10 @@ export async function onRequestGet({ request, env }) {
         if (!holding && ok && hi(i)) { brk.b[rows[i].d] = 1; holding = true; b0 = i; pk = C[i]; }
         else if (holding) { pk = Math.max(pk, C[i]); const big = (pk - C[b0]) / (rows[b0].rc ?? C[b0]) >= 0.5 && ma(C, 10, i) < m20; // 賺過 50% 後：10 日線跌破月線就賣
           if (m20 < m60 || stop || big) { brk.s[rows[i].d] = 1; holding = false; } } }
+      // 突破但月線還在季線下（還不是買點）：只標每段的第一天，讓使用者看得到它在突破
+      brk.w = {}; { let hold2 = false, prevW = false; for (let i = 61; i < E; i++) { const d = rows[i].d; if (brk.b[d]) hold2 = true; else if (brk.s[d]) hold2 = false;
+        let h = -Infinity; for (let q = i - 20; q < i; q++) h = Math.max(h, C[q]); const w = !hold2 && !brk.b[d] && C[i] > h && C[i] > ma(C, 60, i) && !(ma(C, 20, i) > ma(C, 60, i));
+        if (w && !prevW) brk.w[d] = 1; prevW = w || (prevW && !hold2 && C[i] > ma(C, 60, i)); } }
       // 最後一根是盤中的 K 棒：買點要等收盤確認
       { const d = rows[E - 1].d; if (rows[E - 1].live && brk.b[d]) brk.pend = { d, live: true, why: '', buy: true }; }
       // 這檔照規則的歷史成績（用收盤價估、扣手續費和證交稅；實際只同時抱 10 檔，不一定每次都買得到）

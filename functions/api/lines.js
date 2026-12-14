@@ -45,7 +45,7 @@ function ghost(rows, P, which, n) {
   return out;
 }
 
-export async function onRequestGet({ request, env }) {
+export async function onRequestGet({ request, env, waitUntil }) {
   const json = (o, s = 200, cache = 'private, max-age=60') => new Response(JSON.stringify(o), { status: s, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': cache } });
   const P = new URL(request.url).searchParams;
   // 首頁示範（沒登入）只開放台積電和大盤
@@ -54,6 +54,13 @@ export async function onRequestGet({ request, env }) {
   const tf = P.get('tf') || 'd'; if (!['d', 'w', '1m', '5m', '15m', '30m', '60m'].includes(tf)) return json({ error: '週期不對' }, 400);
   const until = /^\d{4}-\d{2}-\d{2}$/.test(P.get('until') || '') ? P.get('until') : null;
   const nMax = Math.min(3000, +P.get('n') || 3000);
+  // 算好的結果存在伺服器邊緣重複用：盤中 30 秒（要更新今天那根 K 棒），其他時間 10 分鐘（資料只在收盤後更新）
+  const C0 = typeof caches !== 'undefined' ? caches.default : null; const tw = new Date(Date.now() + 8 * 3600e3), hm = tw.toISOString().slice(11, 16), wd = tw.getUTCDay();
+  const ttl = until ? 3600 : (wd >= 1 && wd <= 5 && hm >= '08:55' && hm <= '13:40') ? 30 : 600;
+  const ck = new Request('https://lines-cache.stock-lines/v3?' + [...P.entries()].filter(([k]) => k !== '_').sort().map(([k, v]) => k + '=' + encodeURIComponent(v)).join('&'));
+  if (C0) { try { const hit = await C0.match(ck); if (hit) return new Response(hit.body, { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'private, max-age=20', 'X-Lines-Cache': 'hit' } }); } catch (e) { } }
+  const out = (o, cc) => { const body = JSON.stringify(o); if (C0 && waitUntil) { try { waitUntil(C0.put(ck, new Response(body, { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': `public, max-age=${ttl}` } }))); } catch (e) { } }
+    return new Response(body, { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': cc, 'X-Lines-Cache': 'miss' } }); };
   if (!env.SUPABASE_SERVICE_KEY) return json({ error: '伺服器還沒設定好' }, 503);
   const D = vdb(env.SUPABASE_URL || URL_, env.SUPABASE_SERVICE_KEY);
   try {
@@ -145,9 +152,9 @@ export async function onRequestGet({ request, env }) {
     // 只回傳最後 nMax 根（指標已經用完整資料算好）
     const s0 = Math.max(0, rows.length - nMax - (ghostFrom != null ? rows.length - ghostFrom : 0));
     const cut = a => a.slice(s0);
-    return json({ code, tf, until, ghostFrom: ghostFrom != null ? ghostFrom - s0 : null,
+    return out({ code, tf, until, ghostFrom: ghostFrom != null ? ghostFrom - s0 : null,
       rows: cut(rows).map(r => ({ d: r.d, o: r2(r.o), h: r2(r.h), l: r2(r.l), c: r2(r.c), v: Math.round(r.v || 0), ro: r2(r.ro), rh: r2(r.rh), rl: r2(r.rl), rc: r2(r.rc), ref: r.ref == null ? null : r2(r.ref), adj: r2(r.adj || 0), ...(r.ghost ? { ghost: 1 } : {}) })),
       L: { trend: cut(L.trend).map(r4), flow: cut(L.flow).map(r4), mom: cut(L.mom).map(r4), state: cut(L.state), sig: cut(L.sig), m26: cut(L.m26).map(r2) },
-      idx: cut(idx), sells, brk, fc, now: { state: L.state[k], mom: r4(L.mom[k]), above } }, 200, until ? 'private, max-age=3600' : 'private, max-age=20');
+      idx: cut(idx), sells, brk, fc, now: { state: L.state[k], mom: r4(L.mom[k]), above } }, until ? 'private, max-age=3600' : 'private, max-age=20');
   } catch (e) { return json({ error: e.message }, 502); }
 }

@@ -46,7 +46,7 @@
     return out;
   };
   // 上方的走勢檢視：照目前排序上一檔／下一檔
-  let ORDER = [], VIEW = null;
+  let ORDER = [], VIEW = null, WTF = (() => { try { return localStorage.getItem('wtf') || 'd'; } catch (e) { return 'd'; } })();
   function posRefresh() { const k = ORDER.indexOf(VIEW); $('#wvpos').textContent = $('#wvbpos').textContent = ORDER.length ? `${k + 1} / ${ORDER.length}` : ''; const w = W.find(x => x.code === VIEW); $('#wvbname').textContent = w ? `${w.name || ''} ${w.code}` : ''; document.querySelectorAll('.buyc').forEach(c => c.classList.toggle('open', c.dataset.code === VIEW)); }
   function view(code, fromNav) {
     VIEW = code; const box = $('#wview'); box.classList.remove('hidden');
@@ -54,7 +54,10 @@
     $('#wvname').innerHTML = `<b>${esc(w.name || q.name || code)}</b> <span class="cd">${esc(code)}</span> <span class="${cls(chg)}">${fmt(q.price)}（${pct(chg, 2)}）</span>`;
     $('#wvbtns').innerHTML = `<a class="btnlink" href="chart.html#${esc(code)}">完整走勢</a><a class="btnlink ghostlink" href="pulse.html#${esc(code)}">把脈</a><a class="btnlink vtlink" href="paper.html?buy=${esc(code)}">模擬買進</a>`;
     const m = box.querySelector('.mini'); const old = m.querySelector('canvas'); const cv = old.cloneNode(); old.replaceWith(cv); m.querySelector('.mtitle').textContent = '讀取中…';
-    MiniChart(sb, code, m, PLANS); posRefresh(); if (!fromNav) box.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    const TFS = [['d', '日'], ['w', '週'], ['60m', '60 分'], ['30m', '30 分'], ['15m', '15 分'], ['5m', '5 分'], ['1m', '1 分']];
+    $('#wvtf').innerHTML = TFS.map(([k, t]) => `<button class="ghost small ${WTF === k ? 'on' : ''}" data-wtf="${k}">${t}</button>`).join('');
+    $('#wvtf').querySelectorAll('[data-wtf]').forEach(b => b.onclick = () => { WTF = b.dataset.wtf; try { localStorage.setItem('wtf', WTF); } catch (e) {} view(VIEW, true); });
+    MiniChart(sb, code, m, PLANS, WTF); posRefresh(); if (!fromNav) box.scrollIntoView({ behavior: 'smooth', block: 'start' });
     $('#wvbar').classList.remove('hidden');
   }
   const step = d => { if (!ORDER.length) return; let k = ORDER.indexOf(VIEW); k = k < 0 ? 0 : (k + d + ORDER.length) % ORDER.length; view(ORDER[k], true); };

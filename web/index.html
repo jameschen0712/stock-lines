@@ -7,7 +7,7 @@
 <title>股脈｜今日操作</title>
 <meta name="claude:search" content="股脈今日操作：台股短線操作提醒頁，列出今天開盤要買的股票、盤中即時符合條件的預備名單、手上持股的停利與到期賣出提醒，每檔附原因與建議張數。深色看盤風格的卡片列表，可登記持股與設定總資金。">
 <link rel="stylesheet" href="style.css">
-<link rel="stylesheet" href="today.css">
+<link rel="stylesheet" href="today.css?v=20261214d">
 </head>
 <body>
 <div id="login" class="screen hidden">
@@ -50,26 +50,25 @@
   </section>
 
   <section class="block" id="opsBlock">
-    <h2>策略操作：今天要買什麼、賣什麼</h2>
+    <h2>今日買點：突破新高＋急跌買大盤 <a class="small" href="radar.html" style="font-weight:normal">雷達看完整名單 ›</a></h2>
     <div id="stratOps"><p class="muted">讀取中…</p></div>
   </section>
 
-  <section class="block" id="mentorBlock">
-    <h2>🧭 導師模式（股脈祕法，Telegram 提醒進出場）</h2>
+  <details class="block fold" id="mentorBlock"><summary><h2>🧭 導師模式設定 <span class="muted small">開關、現金、Telegram 進出場提醒</span></h2></summary>
+    
     <div id="mentor"><p class="muted">讀取中…</p></div>
-  </section>
+  </details>
 
-  <section class="block" id="mktBlock">
-    <h2>今日盤勢</h2>
+  <details class="block fold" id="mktBlock"><summary><h2>今日盤勢 <span class="muted small">加權、櫃買、均線位置</span></h2></summary>
+    
     <div id="mkt" class="mkt"></div>
-  </section>
+  </details>
 
-  <section class="block" id="sellBlock">
-    <h2>持股管理：停利、到期、賣出登記 <span class="count" id="sellCount"></span></h2>
+  <details class="block fold" id="sellBlock"><summary><h2>持股管理 <span class="count" id="sellCount"></span> <span class="muted small">提醒價位、賣出登記、刪除</span></h2></summary>
+    
     <div id="sells" class="cards"></div>
-  </section>
+  </details>
 
-<section class="block"><h2>買點</h2><p class="muted">波段買點、短線買點（強勢股急殺、超跌跳空、恐慌反轉日）已經拿掉。2026-12 用 2015–2026 資料重新回測（含股息、扣手續費和證交稅），和「同一天隨便買一檔」比：勝率高主要來自大跌後的時機，選這檔股票本身的好處很小（短線幾乎沒有、波段每筆約多 3%），而且最差一筆 −42%。之後只放回測證明能穩定贏過大盤的規則。</p></section>
   <section class="block hidden" id="buyBlock">
     <h2 id="buyTitle">今天開盤要買 <span class="count" id="buyCount"></span></h2>
     <p class="muted small" id="buySub"></p>
@@ -87,13 +86,13 @@
     <div id="recent"></div>
   </section>
 
-  <section class="block" id="tgBlock">
-    <h2>Telegram 提醒</h2>
+  <details class="block fold" id="tgBlock"><summary><h2>Telegram 提醒 <span class="muted small">綁定與設定</span></h2></summary>
+    
     <div id="tg"></div>
-  </section>
+  </details>
 
-  <section class="block" id="impBlock">
-    <h2>截圖匯入持股</h2>
+  <details class="block fold" id="impBlock"><summary><h2>截圖匯入持股 <span class="muted small">券商庫存截圖一次匯入</span></h2></summary>
+    
     <p class="muted small">把券商 App「庫存」頁截圖上傳，系統會讀出代號、股數、成本，你確認或修改後一次匯入。截圖只在你的手機／電腦上辨識，不會上傳到伺服器。</p>
     <div class="imp-in">
       <label class="filebtn">選擇截圖<input id="impFile" type="file" accept="image/*" multiple hidden></label>
@@ -105,10 +104,9 @@
     </div>
     <div id="impStatus" class="muted small"></div>
     <div id="impTable"></div>
-  </section>
+  </details>
 
-  <section class="block">
-    <h2>持股登記</h2>
+  <details class="block fold" id="posBlock"><summary><h2>持股登記 <span class="muted small">手動新增、已賣出紀錄</span></h2></summary>
     <form id="posForm" class="posform">
       <label>代號<input id="pCode" required placeholder="2330" autocomplete="off"></label>
       <label>名稱<input id="pName" placeholder="自動帶入"></label>
@@ -117,16 +115,16 @@
       <label>張數<input id="pLots" type="number" step="1" min="0" value="1"></label>
       <label>零股（股）<input id="pOdd" type="number" step="1" min="0" value="0"></label>
       <label>依哪條規則
-        <select id="pRule"><option value="A">強勢股急殺（漲 5% 賣）</option><option value="B">超跌跳空（漲 3% 賣）</option><option value="P">恐慌反轉日（漲 5% 賣）</option><option value="X" selected>自己買的（只做健檢）</option></select>
+        <select id="pRule"><option value="X" selected>一般持股（照突破新高的賣法）</option></select>
       </label>
       <button type="submit">登記</button>
       <span id="posMsg" class="muted small"></span>
     </form>
     <details class="closed"><summary>已賣出紀錄</summary><div id="closed"></div></details>
-  </section>
+  </details>
 
   <footer>
-    <p class="muted small">三條規則都是「收盤出訊號、隔天開盤買、漲到停利價就賣、最多抱 20 個交易日」，只用上市普通股回測（2015–2026，含手續費與證交稅），上櫃股票還沒驗證。每筆用總資金的十分之一，最多同時 10 檔。歷史回測不保證未來獲利，單筆仍可能大虧，本頁不構成投資建議。即時行情來自 Yahoo 奇摩股市，可能延遲數秒到數十秒。</p>
+    <p class="muted small">買賣點是「突破新高＋急跌買大盤」：收盤後判斷、隔天開盤買賣，回測 2016–2026（含股息、手續費與證交稅）年化約 37%，同期大盤約 19%；最大回檔約 −35%，勝率約一半。回測賺不代表以後一定賺，這不是投資建議。</p>
   </footer>
 </div>
 
@@ -142,8 +140,8 @@
 <script src="pulsecard.js"></script>
 <script src="strategies.js"></script>
 <script src="stratops.js"></script>
-<script src="mentorui.js"></script>
-<script src="today.js"></script>
+<script src="mentorui.js?v=20261214d"></script>
+<script src="today.js?v=20261214d"></script>
 <script src="radarline.js"></script>
 <script src="premarket.js"></script>
 <script src="mnav.js"></script>

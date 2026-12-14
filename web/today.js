@@ -145,7 +145,7 @@
       <span><b>${now.date.slice(5).replace('-', '/')} ${now.hm}</b> <span class="tag ph-${ph.k}">${ph.t}</span></span>
       <span>加權 <b class="${cls(idxCh)}">${fmt(idxNow ?? (mk && mk.close))}</b> ${Number.isFinite(idxCh) ? `<span class="${cls(idxCh)}">${pct(idxCh, 2)}</span>` : ''}</span>
       ${mk ? `<span>60 日線約 <b>${fmt(role === 'today' ? mk.thrNext : mk.ma60, 0)}</b>（${(idxNow ?? mk.close) < (role === 'today' ? mk.thrNext : mk.ma60) ? '<b class="dnc">大盤在線下</b>' : '<b class="upc">大盤在線上</b>'}）</span>` : ''}
-      ${live ? `<span>恐慌計數 <b class="${live.panicCount >= PLAN.panicN ? 'upc' : ''}">${live.panicCount}</b> / ${PLAN.panicN} 檔</span>` : mk ? `<span>昨日恐慌計數 <b>${mk.panicCount}</b> / ${PLAN.panicN}</span>` : ''}
+      
       <span class="muted small">計畫資料 ${PLAN ? PLAN.d : '—'}｜行情 ${QAT ? QAT : '—'}${QERR ? `｜<span class="err">${esc(QERR)}</span>` : ''}</span>
       <button id="refresh" class="ghost small">更新</button>`;
     $('#refresh').onclick = () => load(true);
@@ -164,7 +164,7 @@
       const target = tp ? roundUp(p.buy_price * (1 + tp)) : null; const n = heldDays(p.buy_date, now, ph);
       const pl = Number.isFinite(price) ? price / p.buy_price - 1 : NaN;
       let act, lvl;
-      if (!tp) { act = '自己買的股票：不提供賣出建議，只顯示損益。'; lvl = 0; }
+      if (!tp) { act = '要不要賣，看上面的「導師建議」（照突破新高的賣法）。'; lvl = 0; }
       else if (q.high >= target && q.date === now.date.replace(/-/g, '')) { act = `今天最高 ${fmt(q.high)} 已碰到停利價 <b>${fmt(target)}</b>：有掛停利單應已成交；沒掛的話，現在就賣。`; lvl = 3; }
       else if (Number.isFinite(price) && price >= target) { act = `現價已到停利價 <b>${fmt(target)}</b>，賣出。`; lvl = 3; }
       else if (n >= maxD) { act = `已持有 ${n} 個交易日，到期：<b>今天 13:25 前賣出</b>${n > maxD ? '（已超過期限）' : ''}。`; lvl = 2; }
@@ -200,7 +200,11 @@
     const P = PULSE, pf = P.portfolio, h = P.headline;
     const cards = P.cards.filter(c => !c.error && c.hold);
     const bad = P.cards.filter(c => c.error);
-    const top = `<div class="brief b-${h.level}"><div class="bt">${h.level === 'red' ? '🔔' : '✅'} ${esc(h.text)}</div>
+    // 一句話總結：導師有要處理的事就講要處理的事，不再說「不用動作」
+    const ACT = (P.advice && P.advice.items || []).filter(x => (x.level === 'red' || x.level === 'yellow') && x.kind !== 'ok' && x.kind !== 'hold');
+    const sells = ACT.filter(x => /sell|stop|trim/.test(x.kind) && x.name).map(x => x.name), dipB = ACT.some(x => x.kind === 'dipbuy');
+    const hl = ACT.length ? { level: 'red', text: `今天要處理 ${ACT.length} 件事：${[sells.length ? `賣 ${[...new Set(sells)].join('、')}` : '', dipB ? '空手的錢可以買 0050' : '', ACT.filter(x => !/sell|stop|trim|dipbuy/.test(x.kind)).map(x => x.title).slice(0, 2).join('、')].filter(Boolean).join('；')}。細節看下面「導師建議」。` } : h;
+    const top = `<div class="brief b-${hl.level}"><div class="bt">${hl.level === 'red' ? '🔔' : '✅'} ${esc(hl.text)}</div>
       <div class="bs">${P.marketOpen ? '盤中' : '最近收盤'}｜更新 ${esc(new Date(P.at).toLocaleTimeString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false }).slice(0, 5))}<button id="pRefresh" class="ghost small">重新把脈</button></div></div>`;
     const port = cards.length ? `<div class="port">
       <div><span class="muted small">持股市值</span><b>${fmt(pf.value, 0)}</b></div>
@@ -209,7 +213,7 @@
       <div class="wbar">${pf.weights.map((w, i) => `<span style="flex:${w.w};background:hsl(${190 + i * 47},55%,42%)" title="${esc(w.name)} ${p0(w.w)}">${w.w > 0.08 ? esc(w.name) + ' ' + p0(w.w) : ''}</span>`).join('')}</div>
       ${pf.notes.length ? `<ul class="notes">${pf.notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul>` : ''}</div>` : '<p class="muted">還沒有登記持股，在下方「持股登記」新增後就會開始把脈。</p>';
     const card = c => PulseUI.card(c);
-    el.innerHTML = top + port + mentorHtml(P) + `<div class="pcs">${cards.map(card).join('')}</div>` + (bad.length ? `<p class="muted small">無法把脈：${bad.map(c => esc((c.name || c.code) + '（' + c.error + '）')).join('、')}</p>` : '') +
+    el.innerHTML = top + mentorHtml(P) + `<h3>持股總覽</h3>` + port + (cards.length ? `<details class="fold"><summary><b>每檔持股病歷</b> <span class="muted small">關鍵價、籌碼、盤中狀況、歷史類似情況（${cards.length} 檔）</span></summary><div class="pcs">${cards.map(card).join('')}</div></details>` : '') + (bad.length ? `<p class="muted small">無法把脈：${bad.map(c => esc((c.name || c.code) + '（' + c.error + '）')).join('、')}</p>` : '') +
       (P.errors && P.errors.length ? `<p class="muted small">部分資料暫時抓不到：${esc(P.errors.slice(0, 3).join('；'))}</p>` : '');
     const b = $('#pRefresh'); if (b) b.onclick = () => loadPulse(true);
   }
@@ -338,15 +342,10 @@
       const word = ct <= -0.03 ? '重挫' : ct <= -0.015 ? '大跌' : ct < -0.005 ? '小跌' : ct <= 0.005 ? '平盤附近' : ct < 0.015 ? '小漲' : ct < 0.03 ? '大漲' : '大漲（漲幅很大）';
       lines.push(`<b>${today ? '今天' : '最近一個交易日'}加權${word}</b>（${pct(ct, 2)}）${Number.isFinite(co) ? `，櫃買${pct(co, 2)}${co < ct - 0.01 ? '，中小型股比權值股更弱' : co > ct + 0.01 ? '，中小型股比權值股強' : ''}` : ''}。`);
     }
-    if (Number.isFinite(ma60)) lines.push(idx < ma60 ? `加權在 60 日線（約 ${fmt(ma60, 0)}）<b>之下</b>，屬空頭格局：「超跌跳空」規則會啟用；這種時候不追高，持股照停利價和期限處理。` : `加權在 60 日線（約 ${fmt(ma60, 0)}）之上，屬多頭格局${idx < ma20 ? '，但已跌破 20 日線，短線轉弱' : ''}。`);
+    if (Number.isFinite(ma60)) lines.push(idx < ma60 ? `加權在 60 日線（約 ${fmt(ma60, 0)}）<b>之下</b>，屬空頭格局：突破新高不買新股${Number.isFinite(mk && mk.ma120) ? '' : ''}；加權如果比季線低 10% 以上，空手的錢可以買 0050（急跌買大盤）。` : `加權在 60 日線（約 ${fmt(ma60, 0)}）之上，屬多頭格局${idx < ma20 ? '，但已跌破 20 日線，短線轉弱' : ''}。`);
     if (mk && Number.isFinite(mk.r20)) lines.push(`近 5 日 ${pct(mk.r5)}、近 20 日 ${pct(mk.r20)}（到 ${mk.d} 收盤）。`);
-    if (live) {
-      const n = live.panicCount, N = PLAN.panicN;
-      lines.push(n >= N ? `<b class="upc">恐慌計數 ${n} 檔，已達 ${N} 檔門檻</b>：如果收盤仍在 ${N} 檔以上，就是「恐慌反轉日」，明天開盤買成交值最大的 10 檔（回測 2015–2026 共 18 次全部賺錢）。尾盤可先看下方預備名單。`
-        : n >= N / 2 ? `恐慌計數 ${n} 檔，接近 ${N} 檔門檻，收盤前再看一次。` : `恐慌計數 ${n} 檔（門檻 ${N}），還不是恐慌反轉日。`);
-    }
     el.innerHTML = `<div class="mcards">${card('加權指數', t, Number.isFinite(ma60) ? `｜60 日線約 ${fmt(ma60, 0)}｜20 日線約 ${fmt(ma20, 0)}` : '', 't00')}${card('櫃買指數', o, '', 'o00')}</div>
-      <div class="assess">${lines.map(l => `<p>${l}</p>`).join('') || '<p class="muted">等待行情…</p>'}<p class="muted small">盤勢評估是依目前漲跌、均線位置與恐慌計數整理的描述，只有「恐慌反轉日」和「超跌跳空」兩條有回測根據。</p></div>`;
+      <div class="assess">${lines.map(l => `<p>${l}</p>`).join('') || '<p class="muted">等待行情…</p>'}<p class="muted small" data-x>盤勢評估是依目前漲跌、均線位置整理的描述；有回測根據的是大盤濾網（季線、120 日線 3%）和急跌買大盤（季線下 10%）。</p></div>`;
   }
 
 

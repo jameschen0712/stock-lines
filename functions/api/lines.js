@@ -22,9 +22,17 @@ async function dbRows(D, code, from, until) {
 }
 // 2025 年以前的行情放在靜態檔 /hist/<代號>.json（資料庫免費方案容量有限）
 const ymd = x => { const s = String(x).padStart(6, '0'); return `20${s.slice(0, 2)}-${s.slice(2, 4)}-${s.slice(4)}`; };
+// 靜態檔只在重新部署時才會變（重新部署會換新的 isolate），同一個 isolate 內讀一次就記住原始 JSON（約 100 檔，一檔約 0.2 MB），每次照樣轉成新的資料列
+const HIST = new Map();
+async function histJ(env, request, code) {
+  if (HIST.has(code)) { const v = HIST.get(code); HIST.delete(code); HIST.set(code, v); return v; }
+  const r = await env.ASSETS.fetch(new URL(`/hist/${code === 't00' ? '_t00' : code}.json`, request.url));
+  if (!r.ok) { if (r.status !== 404) throw new Error('hist ' + r.status); HIST.set(code, null); return null; } // 讀取失敗（不是沒有檔案）不記住，下次再讀
+  const j = await r.json(); HIST.set(code, j); if (HIST.size > 100) HIST.delete(HIST.keys().next().value); return j;
+}
 async function hist(env, request, code) {
-  try { if (!env.ASSETS || !/^[0-9A-Za-z]{2,7}$/.test(code)) return null; const r = await env.ASSETS.fetch(new URL(`/hist/${code === 't00' ? '_t00' : code}.json`, request.url)); if (!r.ok) return null;
-    const j = await r.json(); return j.d.map((d, i) => code === 't00' ? { d: ymd(d), c: j.c[i] } : { d: ymd(d), o: j.o[i], h: j.h[i], l: j.l[i], c: j.c[i], v: j.v[i], ref: j.r[i] }); } catch (e) { return null; }
+  try { if (!env.ASSETS || !/^[0-9A-Za-z]{2,7}$/.test(code)) return null; const j = await histJ(env, request, code); if (!j) return null;
+    return j.d.map((d, i) => code === 't00' ? { d: ymd(d), c: j.c[i] } : { d: ymd(d), o: j.o[i], h: j.h[i], l: j.l[i], c: j.c[i], v: j.v[i], ref: j.r[i] }); } catch (e) { return null; }
 }
 async function paged(D, q) { const out = []; for (let f = 0; f < 6000; f += 1000) { const r = await D.get(`${q}&offset=${f}&limit=1000`); out.push(...r); if (r.length < 1000) break; } return out; }
 function weekly(rows) { const out = []; let w = null, key = '';
@@ -45,76 +53,8 @@ function ghost(rows, P, which, n) {
   return out;
 }
 
-export async function onRequestGet({ request, env, waitUntil }) {
-  const json = (o, s = 200, cache = 'private, max-age=60') => new Response(JSON.stringify(o), { status: s, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': cache } });
-  const P = new URL(request.url).searchParams;
-  // 首頁示範（沒登入）只開放台積電和大盤
-  if (!(P.get('demo') === '1' && ['2330', 't00'].includes(P.get('code'))) && !(await authorized(request, env))) return json({ error: '請先登入' }, 401);
-  const code = P.get('code') || ''; if (!/^[0-9A-Za-z]{2,7}$/.test(code)) return json({ error: '代號不對' }, 400);
-  const tf = P.get('tf') || 'd'; if (!['d', 'w', '1m', '5m', '15m', '30m', '60m'].includes(tf)) return json({ error: '週期不對' }, 400);
-  const until = /^\d{4}-\d{2}-\d{2}$/.test(P.get('until') || '') ? P.get('until') : null;
-  const nMax = Math.min(3000, +P.get('n') || 3000);
-  // 算好的結果存在伺服器邊緣重複用：盤中 30 秒（要更新今天那根 K 棒），其他時間 10 分鐘（資料只在收盤後更新）
-  const C0 = typeof caches !== 'undefined' ? caches.default : null; const tw = new Date(Date.now() + 8 * 3600e3), hm = tw.toISOString().slice(11, 16), wd = tw.getUTCDay();
-  const ttl = until ? 3600 : (wd >= 1 && wd <= 5 && hm >= '08:55' && hm <= '13:40') ? 30 : 600;
-  const ck = new Request('https://lines-cache.stock-lines/v3?' + [...P.entries()].filter(([k]) => k !== '_').sort().map(([k, v]) => k + '=' + encodeURIComponent(v)).join('&'));
-  if (C0) { try { const hit = await C0.match(ck); if (hit) return new Response(hit.body, { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'private, max-age=20', 'X-Lines-Cache': 'hit' } }); } catch (e) { } }
-  const out = (o, cc) => { const body = JSON.stringify(o); if (C0 && waitUntil) { try { waitUntil(C0.put(ck, new Response(body, { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': `public, max-age=${ttl}` } }))); } catch (e) { } }
-    return new Response(body, { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': cc, 'X-Lines-Cache': 'miss' } }); };
-  if (!env.SUPABASE_SERVICE_KEY) return json({ error: '伺服器還沒設定好' }, 503);
-  const D = vdb(env.SUPABASE_URL || URL_, env.SUPABASE_SERVICE_KEY);
-  try {
-    let rows, idx;
-    if (tf === 'd' || tf === 'w') {
-      const from = until ? new Date(Date.parse(until) - 900 * 864e5).toISOString().slice(0, 10) : '2015-01-01';
-      const [db0, ix0, H, HX] = await Promise.all([dbRows(D, code, from, until), paged(D, `index_daily?select=d,c&d=gte.${from}${until ? `&d=lte.${until}` : ''}&order=d`), hist(env, request, code), hist(env, request, 't00')]);
-      const inR = d => d >= from && (!until || d <= until);
-      const first = db0.length ? db0[0].d : '9999-99-99';
-      const db = (H || []).filter(r => r.d < first && inR(r.d)).map(r => code === 't00' ? { d: r.d, o: r.c, h: r.c, l: r.c, c: r.c, v: 0 } : r).concat(db0);
-      const ixF = ix0.length ? ix0[0].d : '9999-99-99'; const ix = (HX || []).filter(r => r.d < ixF && inR(r.d)).concat(ix0);
-      let raw = db.map(r => ({ d: r.d, o: +r.o || +r.c, h: +r.h || +r.c, l: +r.l || +r.c, c: +r.c, v: +r.v || 0, ref: r.ref == null ? null : +r.ref }));
-      const IX = Object.fromEntries(ix.map(r => [r.d, +r.c]));
-      if (!until) { // 最新的日子（今天盤中、資料庫還沒有的）用 Yahoo 補；資料庫沒有的較早日子也補在前面
-        const Q = await Y.quotes([code]); const q = Q[code];
-        if (q) { const YD = await Y.charts([q.symbol, '^TWII'], 'd'); const yb = (YD[code] || []).map(b => ({ d: b.d, o: b.o, h: b.h, l: b.l, c: b.c, v: code === 't00' ? null : b.v * 1000, ref: null }));
-          const last = raw.length ? raw.at(-1).d : '', first = raw.length ? raw[0].d : '9999';
-          const v20 = raw.slice(-20).reduce((a, r) => a + r.v, 0) / Math.max(1, Math.min(20, raw.length));
-          raw = yb.filter(b => b.d < first).concat(raw, yb.filter(b => b.d > last)).map(r => ({ ...r, v: r.v == null ? v20 : r.v }));
-          // 今天盤中的 K 棒：用即時報價（15 秒快取）蓋過日線（日線快取 30 分鐘，開盤後常常還沒有今天這根）
-          if (q.traded && q.date && q.open && q.high && q.low && q.date > last && (!raw.length || q.date >= raw.at(-1).d)) {
-            const bar = { d: q.date, o: q.open, h: Math.max(q.high, q.price), l: Math.min(q.low, q.price), c: q.price, v: code === 't00' ? v20 : (q.vol || 0) * 1000, ref: null, live: 1 };
-            if (raw.length && raw.at(-1).d === q.date) raw[raw.length - 1] = bar; else raw.push(bar);
-          }
-          for (const b of YD.t00 || []) if (!(b.d in IX)) IX[b.d] = b.c; }
-      }
-      if (raw.length < 30) return json({ error: '資料不足', n: raw.length }, 200);
-      rows = adjust(raw); if (tf === 'w') rows = weekly(rows); idx = rows.map(r => IX[r.d] ?? null);
-    } else {
-      const Q = await Y.quotes([code]); const q = Q[code]; if (!q) return json({ error: '查不到這個代號' }, 404);
-      const YD = await Y.charts([q.symbol, '^TWII'], tf); const IX = Object.fromEntries((YD.t00 || []).map(x => [x.d + ' ' + x.hm, x.c]));
-      rows = (YD[code] || []).map(b => ({ d: b.d + ' ' + b.hm, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v, ref: null, ro: b.o, rh: b.h, rl: b.l, rc: b.c, adj: 0 })); idx = rows.map(r => IX[r.d] ?? null);
-      if (rows.length < 30) return json({ error: `這個週期資料不足（${rows.length} 根）` }, 200);
-    }
-    if (P.get('basic') === '1') { // 一般模式：原始 K 線＋籌碼，不含股脈的任何計算
-      const rs = rows.slice(-nMax); let chips = null;
-      if (tf === 'd' && code !== 't00') { const C = {}; for (let f = 0; f < 3000; f += 1000) { const r = await D.get(`chips?select=d,fi,it,dl,mb,sb&code=eq.${encodeURIComponent(code)}&d=gte.${rs[0].d}${until ? `&d=lte.${until}` : ''}&order=d&offset=${f}&limit=1000`).catch(() => []); r.forEach(x => C[x.d] = [x.fi, x.it, x.dl, x.mb, x.sb]); if (r.length < 1000) break; }
-        try { const r = await env.ASSETS.fetch(new URL(`/hist/ch/${code}.json`, request.url)); if (r.ok) { const j = await r.json(); j.d.forEach((d, i) => { const dd = ymd(d); if (!C[dd] && j.v[i]) C[dd] = j.v[i]; }); } } catch (e) {}
-        chips = rs.map(r => C[r.d] || null); }
-      return json({ code, tf, until, basic: 1, rows: rs.map(r => ({ d: r.d, o: r2(r.o), h: r2(r.h), l: r2(r.l), c: r2(r.c), v: Math.round(r.v || 0), ro: r2(r.ro), rh: r2(r.rh), rl: r2(r.rl), rc: r2(r.rc), adj: r2(r.adj || 0) })), idx: idx.slice(-nMax), chips }, 200, until ? 'private, max-age=3600' : 'private, max-age=60');
-    }
-    let L = compute(rows); const k = rows.length - 1;
-    // 大盤在 60 日線上嗎（歷史相似情況的分組用）
-    const iv = idx.filter(Number.isFinite); const above = iv.length >= 60 ? iv.at(-1) > iv.slice(-60).reduce((a, b) => a + b, 0) / 60 : true;
-    let fc = null, ghostFrom = null;
-    if (tf === 'd' && code !== 't00') {
-      fc = fcCell(L.state[k], L.mom[k], above); const key = fcKey(L.state[k], L.mom[k], above, FP.cells);
-      const sim = P.get('sim'); if (sim && key) { const PP = FP.cells[key];
-        if (PP) { const G = ghost(rows, PP, sim, Math.min(60, +P.get('simn') || 20)); if (G.length) { ghostFrom = rows.length; rows = rows.concat(G); idx = idx.concat(G.map(() => null)); L = compute(rows); } } }
-    }
-    // 賣點（只留回測有效的，給圖上標記）
-    const sells = {}; if (tf === 'd') { const C = rows.map(r => r.c), O = rows.map(r => r.o), V = rows.map(r => r.v); for (let i = 60; i < (ghostFrom ?? rows.length); i++) { const t = SellSig.detect(C, O, V, i, false).filter(x => SellSig.TYPES[x].good); if (t.length) sells[rows[i].d] = t; } }
-    // 突破新高策略的買賣點：大盤在季線上且沒跌破 120 日線 3% 時，收盤創 20 日新高、站上季線、月線在季線上 → 買；月線跌破季線、或大盤跌破 120 日線 3% → 出
-    let brk = null; if (tf === 'd' && code !== 't00' && code !== 'o00') { brk = { b: {}, s: {} }; const C = rows.map(r => r.c), E = ghostFrom ?? rows.length;
+// 突破新高策略的買賣點（日 K）：抽成函式，週 K 也直接用已讀進來的日 K 算（不用再呼叫一次自己）
+function brkCalc(rows, L, E, idx) { const brk = { b: {}, s: {} }; const C = rows.map(r => r.c);
       const ma = (A, n, i) => { if (i < n - 1) return NaN; let t = 0; for (let k = i - n + 1; k <= i; k++) { if (!Number.isFinite(A[k])) return NaN; t += A[k]; } return t / n; };
       const IXv = idx.map(v => Number.isFinite(v) ? v : NaN); let holding = false, b0 = -1, pk = -Infinity;
       for (let i = 61; i < E; i++) { const m60 = ma(C, 60, i), m20 = ma(C, 20, i), p20 = ma(C, 20, i - 1), p60 = ma(C, 60, i - 1); const ok = true, stop = false; // 圖上買賣點只看個股自己的 K 線（大盤濾網由使用者自己判斷，今日操作／雷達另外提醒）
@@ -142,10 +82,83 @@ export async function onRequestGet({ request, env, waitUntil }) {
       const T = []; let bi = null, bd = null, bp = null; for (let i = 0; i < E; i++) { const d = rows[i].d; if (brk.b[d]) { bi = i; bd = d; bp = 1; } else if (brk.s[d] && bp) { let pk = -Infinity; for (let q = bi; q <= i; q++) pk = Math.max(pk, C[q]); T.push({ d0: bd, d1: d, r: RT(bi, i), pk: (pk - C[bi]) / (rows[bi].rc ?? C[bi]) }); bp = null; } }
       if (T.length) { const W = T.filter(t => t.r > 0), Lo = T.filter(t => t.r <= 0); const tot = T.reduce((a, t) => a * (1 + t.r), 1) - 1;
         brk.st = { n: T.length, w: W.length, l: Lo.length, tot: r4(tot), aw: W.length ? r4(W.reduce((a, t) => a + t.r, 0) / W.length) : null, al: Lo.length ? r4(Lo.reduce((a, t) => a + t.r, 0) / Lo.length) : null,
-          pk: r4(T.reduce((a, t) => a + t.pk, 0) / T.length), avg: r4(T.reduce((a, t) => a + t.r, 0) / T.length), from: T[0].d0, hold: bp ? { d: bd, r: r4(RT(bi, E - 1) + 0.00585) } : null, bh: (() => { const i0 = rows.findIndex(r => r.d === T[0].d0); return r4((C[E - 1] - C[i0]) / (rows[i0].rc ?? C[i0])); })() }; } }
+          pk: r4(T.reduce((a, t) => a + t.pk, 0) / T.length), avg: r4(T.reduce((a, t) => a + t.r, 0) / T.length), from: T[0].d0, hold: bp ? { d: bd, r: r4(RT(bi, E - 1) + 0.00585) } : null, bh: (() => { const i0 = rows.findIndex(r => r.d === T[0].d0); return r4((C[E - 1] - C[i0]) / (rows[i0].rc ?? C[i0])); })() }; } return brk; }
+
+export async function onRequestGet(ctx) {
+  const { request, env } = ctx; const waitUntil = p => ctx.waitUntil(p);
+  const json = (o, s = 200, cache = 'private, max-age=60') => new Response(JSON.stringify(o), { status: s, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': cache } });
+  const P = new URL(request.url).searchParams;
+  // 首頁示範（沒登入）只開放台積電和大盤
+  if (!(P.get('demo') === '1' && ['2330', 't00'].includes(P.get('code'))) && !(await authorized(request, env))) return json({ error: '請先登入' }, 401);
+  const code = P.get('code') || ''; if (!/^[0-9A-Za-z]{2,7}$/.test(code)) return json({ error: '代號不對' }, 400);
+  const tf = P.get('tf') || 'd'; if (!['d', 'w', '1m', '5m', '15m', '30m', '60m'].includes(tf)) return json({ error: '週期不對' }, 400);
+  const until = /^\d{4}-\d{2}-\d{2}$/.test(P.get('until') || '') ? P.get('until') : null;
+  const nMax = Math.min(3000, +P.get('n') || 3000);
+  // 算好的結果存在伺服器邊緣重複用：盤中 30 秒（要更新今天那根 K 棒），其他時間 10 分鐘（資料只在收盤後更新）；sim=rand（隨機模擬）每次都要不同，不快取
+  const C0 = typeof caches !== 'undefined' && P.get('sim') !== 'rand' ? caches.default : null; const tw = new Date(Date.now() + 8 * 3600e3), hm = tw.toISOString().slice(11, 16), wd = tw.getUTCDay();
+  const ttl = until ? 3600 : (wd >= 1 && wd <= 5 && hm >= '08:55' && hm <= '13:40') ? 30 : 600;
+  const ck = new Request('https://lines-cache.stock-lines/v3?' + [...P.entries()].filter(([k]) => k !== '_').sort().map(([k, v]) => k + '=' + encodeURIComponent(v)).join('&'));
+  if (C0) { try { const hit = await C0.match(ck); if (hit) return new Response(hit.body, { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'private, max-age=20', 'X-Lines-Cache': 'hit' } }); } catch (e) { } }
+  const out = (o, cc) => { const body = JSON.stringify(o); if (C0 && waitUntil) { try { waitUntil(C0.put(ck, new Response(body, { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': `public, max-age=${ttl}` } }))); } catch (e) { } }
+    return new Response(body, { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': cc, 'X-Lines-Cache': 'miss' } }); };
+  if (!env.SUPABASE_SERVICE_KEY) return json({ error: '伺服器還沒設定好' }, 503);
+  const D = vdb(env.SUPABASE_URL || URL_, env.SUPABASE_SERVICE_KEY);
+  try {
+    let rows, idx, dayRows = null, dayIdx = null; // dayRows：週 K 時保留日 K（買賣點用日 K 算）
+    if (tf === 'd' || tf === 'w') {
+      const from = until ? new Date(Date.parse(until) - 900 * 864e5).toISOString().slice(0, 10) : '2015-01-01';
+      const [db0, ix0, H, HX] = await Promise.all([dbRows(D, code, from, until), paged(D, `index_daily?select=d,c&d=gte.${from}${until ? `&d=lte.${until}` : ''}&order=d`), hist(env, request, code), hist(env, request, 't00')]);
+      const inR = d => d >= from && (!until || d <= until);
+      const first = db0.length ? db0[0].d : '9999-99-99';
+      const db = (H || []).filter(r => r.d < first && inR(r.d)).map(r => code === 't00' ? { d: r.d, o: r.c, h: r.c, l: r.c, c: r.c, v: 0 } : r).concat(db0);
+      const ixF = ix0.length ? ix0[0].d : '9999-99-99'; const ix = (HX || []).filter(r => r.d < ixF && inR(r.d)).concat(ix0);
+      let raw = db.map(r => ({ d: r.d, o: +r.o || +r.c, h: +r.h || +r.c, l: +r.l || +r.c, c: +r.c, v: +r.v || 0, ref: r.ref == null ? null : +r.ref }));
+      const IX = Object.fromEntries(ix.map(r => [r.d, +r.c]));
+      if (!until) { // 最新的日子（今天盤中、資料庫還沒有的）用 Yahoo 補；資料庫沒有的較早日子也補在前面
+        const Q = await Y.quotes([code]); const q = Q[code];
+        if (q) { const YD = await Y.charts([q.symbol, '^TWII'], 'd'); const yb = (YD[code] || []).map(b => ({ d: b.d, o: b.o, h: b.h, l: b.l, c: b.c, v: code === 't00' ? null : b.v * 1000, ref: null }));
+          const last = raw.length ? raw.at(-1).d : '', first = raw.length ? raw[0].d : '9999';
+          const v20 = raw.slice(-20).reduce((a, r) => a + r.v, 0) / Math.max(1, Math.min(20, raw.length));
+          raw = yb.filter(b => b.d < first).concat(raw, yb.filter(b => b.d > last)).map(r => ({ ...r, v: r.v == null ? v20 : r.v }));
+          // 今天盤中的 K 棒：用即時報價（15 秒快取）蓋過日線（日線快取 30 分鐘，開盤後常常還沒有今天這根）
+          if (q.traded && q.date && q.open && q.high && q.low && q.date > last && (!raw.length || q.date >= raw.at(-1).d)) {
+            const bar = { d: q.date, o: q.open, h: Math.max(q.high, q.price), l: Math.min(q.low, q.price), c: q.price, v: code === 't00' ? v20 : (q.vol || 0) * 1000, ref: null, live: 1 };
+            if (raw.length && raw.at(-1).d === q.date) raw[raw.length - 1] = bar; else raw.push(bar);
+          }
+          for (const b of YD.t00 || []) if (!(b.d in IX)) IX[b.d] = b.c; }
+      }
+      if (raw.length < 30) return json({ error: '資料不足', n: raw.length }, 200);
+      rows = adjust(raw); if (tf === 'w') { dayRows = rows; dayIdx = rows.map(r => IX[r.d] ?? null); rows = weekly(rows); } idx = rows.map(r => IX[r.d] ?? null);
+    } else {
+      const Q = await Y.quotes([code]); const q = Q[code]; if (!q) return json({ error: '查不到這個代號' }, 404);
+      const YD = await Y.charts([q.symbol, '^TWII'], tf); const IX = Object.fromEntries((YD.t00 || []).map(x => [x.d + ' ' + x.hm, x.c]));
+      rows = (YD[code] || []).map(b => ({ d: b.d + ' ' + b.hm, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v, ref: null, ro: b.o, rh: b.h, rl: b.l, rc: b.c, adj: 0 })); idx = rows.map(r => IX[r.d] ?? null);
+      if (rows.length < 30) return json({ error: `這個週期資料不足（${rows.length} 根）` }, 200);
+    }
+    if (P.get('basic') === '1') { // 一般模式：原始 K 線＋籌碼，不含股脈的任何計算
+      const rs = rows.slice(-nMax); let chips = null;
+      if (tf === 'd' && code !== 't00') { const C = {}; for (let f = 0; f < 3000; f += 1000) { const r = await D.get(`chips?select=d,fi,it,dl,mb,sb&code=eq.${encodeURIComponent(code)}&d=gte.${rs[0].d}${until ? `&d=lte.${until}` : ''}&order=d&offset=${f}&limit=1000`).catch(() => []); r.forEach(x => C[x.d] = [x.fi, x.it, x.dl, x.mb, x.sb]); if (r.length < 1000) break; }
+        try { const r = await env.ASSETS.fetch(new URL(`/hist/ch/${code}.json`, request.url)); if (r.ok) { const j = await r.json(); j.d.forEach((d, i) => { const dd = ymd(d); if (!C[dd] && j.v[i]) C[dd] = j.v[i]; }); } } catch (e) {}
+        chips = rs.map(r => C[r.d] || null); }
+      return out({ code, tf, until, basic: 1, rows: rs.map(r => ({ d: r.d, o: r2(r.o), h: r2(r.h), l: r2(r.l), c: r2(r.c), v: Math.round(r.v || 0), ro: r2(r.ro), rh: r2(r.rh), rl: r2(r.rl), rc: r2(r.rc), adj: r2(r.adj || 0) })), idx: idx.slice(-nMax), chips }, until ? 'private, max-age=3600' : 'private, max-age=60');
+    }
+    let L = compute(rows); const k = rows.length - 1;
+    // 大盤在 60 日線上嗎（歷史相似情況的分組用）
+    const iv = idx.filter(Number.isFinite); const above = iv.length >= 60 ? iv.at(-1) > iv.slice(-60).reduce((a, b) => a + b, 0) / 60 : true;
+    let fc = null, ghostFrom = null;
+    if (tf === 'd' && code !== 't00') {
+      fc = fcCell(L.state[k], L.mom[k], above); const key = fcKey(L.state[k], L.mom[k], above, FP.cells);
+      const sim = P.get('sim'); if (sim && key) { const PP = FP.cells[key];
+        if (PP) { const G = ghost(rows, PP, sim, Math.min(60, +P.get('simn') || 20)); if (G.length) { ghostFrom = rows.length; rows = rows.concat(G); idx = idx.concat(G.map(() => null)); L = compute(rows); } } }
+    }
+    // 賣點（只留回測有效的，給圖上標記）
+    const sells = {}; if (tf === 'd') { const C = rows.map(r => r.c), O = rows.map(r => r.o), V = rows.map(r => r.v); for (let i = 60; i < (ghostFrom ?? rows.length); i++) { const t = SellSig.detect(C, O, V, i, false).filter(x => SellSig.TYPES[x].good); if (t.length) sells[rows[i].d] = t; } }
+    // 突破新高策略的買賣點：大盤在季線上且沒跌破 120 日線 3% 時，收盤創 20 日新高、站上季線、月線在季線上 → 買；月線跌破季線、或大盤跌破 120 日線 3% → 出
+    let brk = null; if (tf === 'd' && code !== 't00' && code !== 'o00') brk = brkCalc(rows, L, ghostFrom ?? rows.length, idx);
     // 週 K、分 K 也標買賣點：用日 K 算好的買賣日期，標到那一週／那一天的 K 棒上
     if (tf !== 'd' && code !== 't00' && code !== 'o00' && !until) { try {
-      const r = await fetch(new URL(`/api/lines?code=${encodeURIComponent(code)}&tf=d&n=5`, request.url), { headers: { Authorization: request.headers.get('Authorization') || '' } }); const J = await r.json();
+      // 週 K：日 K 已經讀進來了，直接算（和另外呼叫 tf=d 的結果相同）；分 K 才呼叫 tf=d（有邊緣快取）
+      const J = dayRows ? { brk: brkCalc(dayRows, compute(dayRows), dayRows.length, dayIdx) } : await (await fetch(new URL(`/api/lines?code=${encodeURIComponent(code)}&tf=d&n=5`, request.url), { headers: { Authorization: request.headers.get('Authorization') || '' } })).json();
       if (J && J.brk) { const B = J.brk; brk = { b: {}, s: {}, wk: {} }; const keyOf = d => tf === 'w' ? (t => new Date(t - ((t.getUTCDay() + 6) % 7) * 864e5).toISOString().slice(0, 10))(new Date(d.slice(0, 10) + 'T00:00:00Z')) : d.slice(0, 10);
         const first = new Map(); for (const r of rows) { const k = keyOf(r.d); if (!first.has(k)) first.set(k, r.d); } // 每一週／每一天的第一根（週 K 每週只有一根）
         const at = d => first.get(keyOf(d)); for (const d of Object.keys(B.b || {})) { const x = at(d); if (x) { brk.b[x] = 1; if (B.wk && d in B.wk) brk.wk[x] = B.wk[d]; if (B.nw && B.nw[d]) (brk.nw = brk.nw || {})[x] = 1; } } for (const d of Object.keys(B.s || {})) { const x = at(d); if (x) brk.s[x] = 1; } } } catch (e) { } }

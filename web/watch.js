@@ -95,7 +95,7 @@
           <span class="px ${cls(chg)}" data-px>${fmt(q.price)}</span><span class="${cls(chg)}" data-chg>${pct(chg, 2)}</span><button class="ghost small wdel" data-del="${w.id}" title="從自選股移除">✕</button><span class="chev">▾</span></div>
         <div class="wnote"><input data-note="${w.id}" value="${esc(w.note || '')}" placeholder="備註（例如：等回到 20 日線再看）" maxlength="200"></div>
         <div class="mini ${OPEN.has(w.code) ? '' : 'hidden'}"><div class="mtitle muted small">讀取中…</div><canvas></canvas>
-          <div class="btns"><a class="btnlink" href="chart.html#${esc(w.code)}">完整走勢</a><a class="btnlink ghostlink" href="pulse.html#${esc(w.code)}">把脈</a><a class="btnlink vtlink" href="paper.html?buy=${esc(w.code)}">模擬買進</a><button class="ghost small" data-del="${w.id}">移除</button></div></div>
+          <div class="btns"><a class="btnlink" href="chart.html#${esc(w.code)}">放大看完整走勢</a><a class="btnlink ghostlink" href="pulse.html#${esc(w.code)}">把脈</a><a class="btnlink vtlink" href="paper.html?buy=${esc(w.code)}">模擬買進</a><button class="ghost small" data-del="${w.id}">移除</button></div></div>
       </article>`;
     }).join('') : '<p class="muted">還沒有自選股。在上面輸入代號或名稱加入，例如 2330。</p>';
     ORDER = items.map(x => x.w.code);
@@ -139,4 +139,6 @@
     } catch (e) { $('#status').innerHTML = `<span class="err">讀取失敗：${esc(e.message || e)}</span>`; }
   }
   boot();
+  // 「完整走勢」在這頁打開（上一檔／下一檔照自選股順序）
+  if (window.StockViewer) StockViewer.bindLinks(() => ((typeof ORDER !== 'undefined' && ORDER.length) ? ORDER : W.map(w => w.code)).map(c => ({ code: c, name: (W.find(w => w.code === c) || {}).name || '' })));
 })();

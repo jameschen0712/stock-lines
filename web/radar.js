@@ -154,7 +154,8 @@
         <span class="rn">${fmt(r[K.close])}</span><span class="rn ${cls(r[K.chg])}">${pct(r[K.chg], 2)}</span><span class="rn ${cls(r[K.r60])}">${pct(r[K.r60], 0)}</span>
         <span class="rn">${rk != null ? `前 ${Math.max(1, Math.round(rk * 100))}%` : '—'}</span><span class="rn">${r[K.val] >= 100 ? fmt(r[K.val] / 100, 1) + ' 億' : r[K.val] + ' 百萬'}</span></div>`; }).join('') : '<p class="muted">沒有符合的股票，試著放寬篩選。</p>';
     $('#rmore').classList.toggle('hidden', LIST.length <= SHOW); $('#rmore').textContent = `顯示更多（還有 ${LIST.length - SHOW} 檔）`;
-    document.querySelectorAll('.rrow.tap').forEach(x => x.onclick = () => view(x.dataset.code));
+    // 點股票：在這頁打開完整走勢視窗（上一檔／下一檔照目前名單順序）
+    document.querySelectorAll('.rrow.tap').forEach(x => x.onclick = () => StockViewer.open(x.dataset.code, LIST.map(r => ({ code: r[K.code], name: r[K.name] }))));
     if (VIEW) { posRefresh(); const row = document.querySelector(`.rrow.tap[data-code="${VIEW}"]`); if (row) row.after($('#rview')); }
   }
   $('#rmore').onclick = () => { SHOW += 100; renderList(); };
@@ -198,7 +199,7 @@
   function renderBuy() { const el = $('#brkNote'); if (!el) return; el.innerHTML = brkView(); loadWk([...new Set([...PENDC, ...[...el.querySelectorAll('.bwrap')].map(w => w.dataset.bw)])]);
     // 點股票：在原地展開 K 線圖，不用跳頁（再點一次收起）
     el.querySelectorAll('.bwrap').forEach(w => { const code = w.dataset.bw; if (OPENB.has(code)) openMini(w, code);
-      w.querySelector('.brow').onclick = () => { if (OPENB.has(code)) { OPENB.delete(code); w.querySelector('.bmini').classList.add('hidden'); } else { OPENB.add(code); openMini(w, code); } }; });
+      w.querySelector('.brow').onclick = () => StockViewer.open(code, [...el.querySelectorAll('.bwrap')].map(v => ({ code: v.dataset.bw, name: (v.querySelector('.brow b:not(.upc)') || {}).textContent || '' }))); });
     el.querySelectorAll('[data-wl]').forEach(b => b.onclick = async e => { e.stopPropagation(); const code = b.dataset.wl; if (WL.has(code)) return; const z = bCands().find(q => q[0] === code);
       const { error } = await sb.from('watchlist').insert({ code, name: z ? z[1] : '' }); if (!error) { WL.add(code); b.textContent = '已加入自選'; } else b.textContent = '加入失敗'; }); }
   function showTab(k) { TAB = k; LS.set('radarTab', k); document.querySelectorAll('#rtabs [data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === k));
@@ -222,4 +223,5 @@
     } catch (e) { $('#status').innerHTML = `<span class="err">讀取失敗：${esc(e.message || e)}</span>`; }
   }
   boot();
+  if (window.StockViewer) StockViewer.bindLinks(() => (TAB === 'list' ? LIST.map(r => ({ code: r[K.code], name: r[K.name] })) : [...document.querySelectorAll('#brkNote .bwrap')].map(v => ({ code: v.dataset.bw, name: '' }))));
 })();

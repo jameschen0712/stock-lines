@@ -6,7 +6,7 @@
   const MAIN = [['index', './' + demo, '今日', '🏠'], ['buy', 'buy.html', '買賣點', '🎯'], ['radar', 'radar.html', '雷達', '📡'], ['watch', 'watch.html', '自選', '⭐']];
   const MORE = [['replay', 'replay.html', '歷史練習', '⏪'], ['paper', 'paper.html', '模擬投資', '🧪'], ['playback', 'playback.html', '操作回放', '🎬'], ['chart', 'chart.html' + demo, '個股走勢', '📈'], ['pulse', 'pulse.html' + demo, '個股把脈', '🩺'], ['help', 'help.html', '教學', '📖']];
   const isMore = MORE.some(m => m[0] === here);
-  const bar = document.createElement('nav'); bar.className = 'mtab';
+  if (document.documentElement.classList.contains('embed')) return; const bar = document.createElement('nav'); bar.className = 'mtab';
   bar.innerHTML = MAIN.map(([k, h, t, i]) => `<a href="${h}" class="${k === here ? 'on' : ''}"><span>${i}</span>${t}</a>`).join('') + `<button class="${isMore ? 'on' : ''}" id="mtMore"><span>☰</span>${isMore ? (MORE.find(m => m[0] === here) || [])[2] : '更多'}</button>`;
   const sheet = document.createElement('div'); sheet.className = 'msheet hidden';
   sheet.innerHTML = `<div class="msbox">${MORE.map(([k, h, t, i]) => `<a href="${h}" class="${k === here ? 'on' : ''}"><span>${i}</span>${t}</a>`).join('')}<button id="msOut" class="ghost">登出</button><button id="msClose" class="ghost">關閉</button></div>`;

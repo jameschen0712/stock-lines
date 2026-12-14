@@ -32,17 +32,18 @@
     const C = bCands(); if (!C.length) return '<p class="muted small">今日買點的基準價會在下一次收盤更新後出現。</p>';
     const anyLive = C.some(z => lp(z[0])); const ixp = lp('t00');
     const L = C.map(z => { const p = lp(z[0]) ?? z[5]; const ok = p > z[2] && p > z[3] && (z[4] == null || p > z[4]); return { z, p, ok, chg: z[5] ? p / z[5] - 1 : null, gap: p / z[2] - 1 }; });
-    const hit = L.filter(x => x.ok).sort((a, b) => b.z[6] - a.z[6]); const near = L.filter(x => !x.ok && x.gap > -0.03 && x.p > x.z[3]).sort((a, b) => b.gap - a.gap).slice(0, 15);
+    const hit = L.filter(x => x.ok).sort((a, b) => b.z[6] - a.z[6]); const top10 = new Set(hit.slice(0, 10).map(x => x.z[0])); // ★ 照策略：成交值前 10
+    const wkv = c => WK3[c] === 1 ? 0 : WK3[c] === 0 ? 2 : 1; hit.sort((a, b) => wkv(a.z[0]) - wkv(b.z[0]) || b.z[6] - a.z[6]); // 週三線翻多的排前面 const near = L.filter(x => !x.ok && x.gap > -0.03 && x.p > x.z[3]).sort((a, b) => b.gap - a.gap).slice(0, 15);
     let mk = ''; if (MK) { const ix = ixp || MK.close; const stop = ix < MK.ma120 * 0.97, up = ix > MK.ma60;
       mk = stop ? `<b class="dnc">大盤濾網：加權 ${fmt(ix, 0)} 在 120 日線 3% 以下（約 ${fmt(MK.ma120 * 0.97, 0)}），收盤如果還在下面，今天不買，名單只供觀察。</b>` : !up ? `<b class="dnc">大盤濾網：加權 ${fmt(ix, 0)} 在季線（約 ${fmt(MK.ma60, 0)}）下，收盤如果還在下面，今天不買。</b>` : `<b class="upc">大盤濾網通過（加權 ${fmt(ix, 0)}）：收盤還成立的話，照規則明天開盤買 ★ 的股票。</b>`;
       if (ix < MK.ma60 * 0.9) mk += '<br>急跌買進：加權比季線低 10% 以上，收盤還在下面的話，空手的錢可以平均買成交值前 10 大。'; }
     const vv = v => v >= 1e8 ? fmt(v / 1e8, 1) + ' 億' : Math.round(v / 1e6) + ' 百萬';
-    const row = (x, i, star) => `<div class="bwrap" data-bw="${esc(x.z[0])}"><div class="brow tap" data-chart="${esc(x.z[0])}"><span>${star ? '<b class="upc">★</b> ' : ''}<b>${esc(x.z[1])}</b> <span class="cd">${esc(x.z[0])}</span><span class="sub">突破價 ${fmt(x.z[2])}｜成交值 ${vv(x.z[6])}</span></span><span class="rn">${fmt(x.p)}</span><span class="rn ${cls(x.chg)}">${pct(x.chg, 2)}</span><span class="rn ${cls(x.gap)}">${pct(x.gap, 1)}</span></div><div class="bmini hidden"><div class="mini"><div class="mtitle muted small"></div><canvas></canvas></div><div class="btns small"><a href="chart.html#${esc(x.z[0])}">完整走勢 ›</a> <button class="ghost small" data-wl="${esc(x.z[0])}">${WL.has(x.z[0]) ? '已在自選' : '＋自選股'}</button></div></div></div>`;
+    const row = (x, i, star) => `<div class="bwrap" data-bw="${esc(x.z[0])}"><div class="brow tap" data-chart="${esc(x.z[0])}"><span>${star ? '<b class="upc">★</b> ' : ''}<b>${esc(x.z[1])}</b> <span class="cd">${esc(x.z[0])}</span><span class="sub">${WK3[x.z[0]] === 1 ? '<b class="upc">週三線✓</b>｜' : WK3[x.z[0]] === 0 ? '<span class="dnc">週三線✗</span>｜' : ''}突破價 ${fmt(x.z[2])}｜成交值 ${vv(x.z[6])}</span></span><span class="rn">${fmt(x.p)}</span><span class="rn ${cls(x.chg)}">${pct(x.chg, 2)}</span><span class="rn ${cls(x.gap)}">${pct(x.gap, 1)}</span></div><div class="bmini hidden"><div class="mini"><div class="mtitle muted small"></div><canvas></canvas></div><div class="btns small"><a href="chart.html#${esc(x.z[0])}">完整走勢 ›</a> <button class="ghost small" data-wl="${esc(x.z[0])}">${WL.has(x.z[0]) ? '已在自選' : '＋自選股'}</button></div></div></div>`;
     const head = `<div class="brow rhead muted small"><span>股票</span><span class="rn">${anyLive ? '現價' : '收盤'}</span><span class="rn">今日</span><span class="rn">比突破價</span></div>`;
     return `<div class="bhead small"><span>${anyLive ? `即時價 ${esc(BQAT)}｜每分鐘更新` : BLOAD ? '讀取即時價中…' : '用最近收盤價'}</span></div>
       <div class="adv ${MK && !/dnc/.test(mk) ? 'a-green' : 'a-yellow'}">${mk || '大盤資料讀取中'}</div>
-      <details class="small"><summary class="muted">怎麼看？</summary><p class="muted">條件：價格高過前 20 天最高收盤（突破價）、站上季線、月線在季線上。<b>以收盤為準</b>，盤中成立的收盤前可能掉下去，接近收盤（13:20 後）再看最準。成交值大的先買，最多 10 檔（★）；大盤濾網沒過就不買。點股票可以看 K 線。不是投資建議；回測賺不代表以後一定賺。</p></details>
-      <h3>現在成立 <span class="count">${hit.length} 檔</span></h3>${hit.length ? head + hit.map((x, i) => row(x, i, i < 10)).join('') : '<p class="muted small">目前沒有股票成立。</p>'}
+      <details class="small"><summary class="muted">怎麼看？</summary><p class="muted">條件：價格高過前 20 天最高收盤（突破價）、站上季線、月線在季線上。<b>以收盤為準</b>，盤中成立的收盤前可能掉下去，接近收盤（13:20 後）再看最準。成交值大的先買，最多 10 檔（★）；大盤濾網沒過就不買。<b>週三線✓</b>＝上週收完的週 K 三線都翻多（回測：突破新高＋週三線翻多，變成大波段的機率是隨便一天的 1.36 倍，單獨突破是 1.25 倍；週線還沒翻多時日線翻多反而比隨便一天差），排在前面。點股票可以看 K 線。不是投資建議；回測賺不代表以後一定賺。</p></details>
+      <h3>現在成立 <span class="count">${hit.length} 檔</span></h3>${hit.length ? head + hit.map((x, i) => row(x, i, top10.has(x.z[0]))).join('') : '<p class="muted small">目前沒有股票成立。</p>'}
       ${near.length ? `<h3>差一點（離突破價 3% 以內）</h3>${head}${near.map(x => row(x, 0, false)).join('')}` : ''}`;
   }
   const C0 = { brk: false, rk: '', hi: '', sq: false, fi: '0', it: '0', ty: false, inst: '0', mb: '', sbr: false };
@@ -187,8 +188,13 @@
 
   let TAB = LS.get('radarTab', 'buy');
   const OPENB = new Set();
+  // 週線三線（上週收完的週 K）：從 K 線 API 讀，同一檔一天只讀一次
+  const WK3 = {}; let wkBusy = false;
+  async function loadWk(codes) { if (wkBusy) return; const todo = codes.filter(c => !(c in WK3)); if (!todo.length) return; wkBusy = true;
+    for (let i = 0; i < todo.length; i += 6) await Promise.all(todo.slice(i, i + 6).map(async c => { try { const J = await LinesAPI(sb, c, { tf: 'd', n: 5 }); WK3[c] = J.brk && J.brk.wnow ? J.brk.wnow.done : null; } catch (e) { WK3[c] = null; } }));
+    wkBusy = false; if (TAB === 'buy') renderBuy(); }
   function openMini(w, code) { const m = w.querySelector('.bmini'); m.classList.remove('hidden'); MiniChart(sb, code, m.querySelector('.mini'), null, 'd'); }
-  function renderBuy() { const el = $('#brkNote'); if (!el) return; el.innerHTML = brkView();
+  function renderBuy() { const el = $('#brkNote'); if (!el) return; el.innerHTML = brkView(); loadWk([...el.querySelectorAll('.bwrap')].map(w => w.dataset.bw));
     // 點股票：在原地展開 K 線圖，不用跳頁（再點一次收起）
     el.querySelectorAll('.bwrap').forEach(w => { const code = w.dataset.bw; if (OPENB.has(code)) openMini(w, code);
       w.querySelector('.brow').onclick = () => { if (OPENB.has(code)) { OPENB.delete(code); w.querySelector('.bmini').classList.add('hidden'); } else { OPENB.add(code); openMini(w, code); } }; });

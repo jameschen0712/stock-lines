@@ -170,8 +170,9 @@
       if (VDENSE) { if (BK.w && BK.w[d]) tri(Y(rows[i].l), 1, '#6b7280'); if (BK.b && BK.b[d]) tri(Y(rows[i].l), 1, '#dc2626'); if (BK.s && BK.s[d]) tri(Y(rows[i].h), -1, '#16a34a'); continue; } // 看好幾年時只畫小三角，放大才寫價格
       const PD = BK.pend && BK.pend.d === d ? BK.pend : null;
       if (PD && !PD.buy) { box(`突破 ${pr(rows[i].rc ?? rows[i].c)}｜${PD.why ? '大盤濾網擋住，不買' : '收盤確認'}`, Y(rows[i].l), 1, '#6b7280'); continue; }
-      if (BK.w && BK.w[d]) box(`突破 ${pr(rows[i].rc ?? rows[i].c)}｜月線還在季線下`, Y(rows[i].l), 1, '#6b7280');
-      if (BK.b && BK.b[d]) box(PD ? `買? ${pr(rows[i].rc ?? rows[i].c)}｜盤中，收盤確認` : `買 ${pr(rows[i].rc ?? rows[i].c)}`, Y(rows[i].l), 1, PD ? '#f97316' : '#dc2626');
+      const WK = BK.wk && d in BK.wk ? (BK.wk[d] ? '｜週三線✓' : '｜週三線✗') : '';
+      if (BK.w && BK.w[d]) box(`突破 ${pr(rows[i].rc ?? rows[i].c)}｜月線還在季線下${WK}`, Y(rows[i].l), 1, '#6b7280');
+      if (BK.b && BK.b[d]) box(PD ? `買? ${pr(rows[i].rc ?? rows[i].c)}｜收盤確認${WK}` : `買 ${pr(rows[i].rc ?? rows[i].c)}${WK}`, Y(rows[i].l), 1, PD ? '#f97316' : '#dc2626');
       if (BK.s && BK.s[d]) box(`賣 ${pr(rows[i].rc ?? rows[i].c)}`, Y(rows[i].h), -1, '#16a34a'); }
     // 賣點（回測有效的風險警示）：綠色倒三角＋「賣」，在 K 線上方
     const SL = OWN && !this.data.mini ? this.data.sells : null; /* 風險提醒只在大圖顯示 */ if (SL) for (let i = a; i < b; i++) {

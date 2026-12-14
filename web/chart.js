@@ -163,12 +163,13 @@
       // 買賣點：只畫一個寫著「買／賣＋價格」的方框，用細線指到那根 K 棒（方框會自動避開別的字）
       const box = (txt, yAnchor, dir, col) => { g.font = 'bold 11px system-ui, sans-serif'; const w = g.measureText(txt).width + 10, hh = 17;
         let y0 = place(x, yAnchor + dir * (hh / 2 + 10), w, hh, dir); if (y0 == null) { y0 = Math.max(m0 + hh / 2, Math.min(m1 - hh / 2, yAnchor + dir * (hh / 2 + 10))); } // 買賣框一定要畫：真的放不下就貼著 K 棒畫
+        const bx = Math.max(lay.x0 + w / 2, Math.min(lay.x1 - w / 2, x)); // 方框不超出圖的左右邊
         g.strokeStyle = col; g.lineWidth = 1.5; g.beginPath(); g.moveTo(x, yAnchor + dir * 2); g.lineTo(x, y0 - dir * hh / 2); g.stroke();
-        g.fillStyle = col; g.fillRect(x - w / 2, y0 - hh / 2, w, hh); g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(txt, x, y0 + 0.5); g.textAlign = 'left'; g.textBaseline = 'alphabetic'; };
+        g.fillStyle = col; g.fillRect(bx - w / 2, y0 - hh / 2, w, hh); g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(txt, bx, y0 + 0.5); g.textAlign = 'left'; g.textBaseline = 'alphabetic'; };
       const tri = (yA, dir, col) => { const s2 = 5, y = yA + dir * 8; g.fillStyle = col; g.beginPath(); g.moveTo(x, y); g.lineTo(x - s2, y + dir * s2 * 1.6); g.lineTo(x + s2, y + dir * s2 * 1.6); g.closePath(); g.fill(); };
       if (VDENSE) { if (BK.b && BK.b[d]) tri(Y(rows[i].l), 1, '#dc2626'); if (BK.s && BK.s[d]) tri(Y(rows[i].h), -1, '#16a34a'); continue; } // 看好幾年時只畫小三角，放大才寫價格
       const PD = BK.pend && BK.pend.d === d ? BK.pend : null;
-      if (PD && !PD.buy) { box(`突破 ${pr(rows[i].rc ?? rows[i].c)}｜${PD.why ? PD.why + '，不買' : '盤中，收盤確認'}`, Y(rows[i].l), 1, '#6b7280'); continue; }
+      if (PD && !PD.buy) { box(`突破 ${pr(rows[i].rc ?? rows[i].c)}｜${PD.why ? '大盤濾網擋住，不買' : '收盤確認'}`, Y(rows[i].l), 1, '#6b7280'); continue; }
       if (BK.b && BK.b[d]) box(PD ? `買? ${pr(rows[i].rc ?? rows[i].c)}｜盤中，收盤確認` : `買 ${pr(rows[i].rc ?? rows[i].c)}`, Y(rows[i].l), 1, PD ? '#f97316' : '#dc2626');
       if (BK.s && BK.s[d]) box(`賣 ${pr(rows[i].rc ?? rows[i].c)}`, Y(rows[i].h), -1, '#16a34a'); }
     // 賣點（回測有效的風險警示）：綠色倒三角＋「賣」，在 K 線上方

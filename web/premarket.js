@@ -27,7 +27,7 @@
     const f = q.fut; const night = f && f.chg;
     const dir = !Number.isFinite(night) ? '' : Math.abs(night) < 0.005 ? '夜盤變動不大，開盤大概在平盤附近' : night > 0 ? '開盤大概會<b class="upc">開高</b>' : '開盤大概會<b class="dnc">開低</b>';
     const us = [['費半', 'sox'], ['那斯達克', 'nas'], ['道瓊', 'dji'], ['台積電 ADR', 'tsm']].map(([n, k]) => `<span>${n} <b class="${cls(q[k] && q[k].chg)}">${pct(q[k] && q[k].chg)}</b></span>`).join('');
-    const mkt = f ? `<p class="prem">台指期夜盤 <b>${fmt(f.price, 0)}</b>（<b class="${cls(night)}">${pct(night)}</b>）→ ${dir}${M.estOpen ? `，加權約 <b>${fmt(M.estOpen, 0)}</b>（昨收 ${fmt(M.ixPrev, 0)}）` : ''}。</p>
+    const mkt = f ? (pre ? `<p class="prem">台指期夜盤 <b>${fmt(f.price, 0)}</b>（<b class="${cls(night)}">${pct(night)}</b>）→ ${dir}${M.estOpen ? `，加權約 <b>${fmt(M.estOpen, 0)}</b>（昨收 ${fmt(M.ixPrev, 0)}）` : ''}。</p>` : `<p class="prem">已開盤：台指期目前 <b>${fmt(f.price, 0)}</b>（<b class="${cls(night)}">${pct(night)}</b>）。盤前的夜盤數字只在 09:00 前顯示。</p>`) + `
       <p class="preus">昨晚美股：${us}${q.fx && q.fx.price ? `<span>美元兌台幣 <b>${q.fx.price.toFixed(3)}</b></span>` : ''}</p>
       <p class="muted small">過去兩年（488 個交易日）：夜盤漲跌超過 0.5% 時，加權開盤 98% 同方向，開盤點位誤差約 0.2%；費半漲跌超過 1% 時開盤同方向 86%。<b>但開盤之後會漲還是跌，跟夜盤無關（約一半一半）</b>——開高不代表會收高，不要因為開高就追。</p>` : '<p class="muted">夜盤和美股行情讀取失敗。</p>';
     // 2) 持股功課

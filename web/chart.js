@@ -103,8 +103,8 @@
         if (!this.data.blind) g.fillText(px(rows[i].h), x, y - w * 1.4 - 7); }
       g.textAlign = 'left';
     }
-    // ---- 自動點位（參考用）：壓力支撐、趨勢線、黃金切割；自己畫的線 ----
-    const LV = this.data.lv; const xr = [lay.x0, lay.x1];
+    // ---- 自己畫的線 ----
+    const xr = [lay.x0, lay.x1];
     const hline = (p, col, label, dash, from) => { const y = Y(p); if (y < m0 || y > m1) return; const x0 = from != null ? Math.max(xr[0], X(from)) : xr[0];
       g.strokeStyle = col; g.lineWidth = 1; g.setLineDash(dash || []); g.beginPath(); g.moveTo(x0, y); g.lineTo(xr[1], y); g.stroke(); g.setLineDash([]);
       g.fillStyle = col; g.textAlign = 'right'; g.font = '10px system-ui, sans-serif'; g.fillText(label, xr[1] - 4, y - 3); g.textAlign = 'left'; };
@@ -113,12 +113,6 @@
       g.save(); g.beginPath(); g.rect(xr[0], m0, xr[1] - xr[0], m1 - m0); g.clip();
       g.strokeStyle = col; g.lineWidth = 1.5; g.beginPath(); g.moveTo(X(ia), Y(p1 + s * (ia - i1))); g.lineTo(X(ib) + bw / 2, Y(p1 + s * (ib + 0.5 - i1))); g.stroke(); g.restore();
       if (label) { const y = Y(p1 + s * (ib - i1)); if (y > m0 && y < m1) { g.fillStyle = col; g.font = '10px system-ui, sans-serif'; g.textAlign = 'right'; g.fillText(label, xr[1] - 4, y + 12); g.textAlign = 'left'; } } };
-    if (LV && MK.lv && !TF_INTRADAY(this.data)) {
-      for (const s of LV.sr) hline(s.p, s.kind === 'R' ? '#fb923c' : '#38bdf8', `${s.kind === 'R' ? '壓力' : '支撐'} ${fmt(s.p, s.p >= 1000 ? 0 : 2)}${s.n > 1 ? `（${s.n} 次）` : ''}`, [6, 4]);
-      for (const t of LV.tl) sline(t.i1, t.p1, t.i2, t.p2, t.kind === 'up' ? '#f472b6' : '#a3e635', `${t.kind === 'up' ? '上升趨勢線' : '下降趨勢線'} ${fmt(t.now, t.now >= 1000 ? 0 : 2)}`);
-    }
-    if (LV && LV.fib && MK.fib && !TF_INTRADAY(this.data)) { const F = LV.fib;
-      for (const [r, p] of F.lv) hline(p, '#facc15', `黃金切割 ${r}：${fmt(p, p >= 1000 ? 0 : 2)}`, [2, 3], Math.min(F.i0, F.i1)); }
     // 自己畫的線
     for (const u of (this.data.user || [])) { if (u.kind === 'h') hline(u.p1, '#e2e8f0', `${u.note ? u.note + ' ' : ''}${fmt(u.p1, u.p1 >= 1000 ? 0 : 2)}${u.alert ? ' 🔔' : ''}`, [], null);
       else { const i1 = rows.findIndex(r => r.d >= u.d1), i2 = rows.findIndex(r => r.d >= u.d2); if (i1 >= 0 && i2 > i1) sline(i1, u.p1, i2, u.p2, '#e2e8f0', `${u.note ? u.note + ' ' : ''}${u.alert ? '🔔' : ''}`); } }
@@ -246,7 +240,7 @@
   const TF_INTRADAY = d => d.rows && d.rows.length && String(d.rows[0].d).length > 10;
   Chart.marks = () => { try { return { turn: true, own: false, cross: true, ...JSON.parse(localStorage.getItem('chartMarks') || '{}') }; } catch (e) { return { turn: true, own: false, cross: true }; } };
   Chart.markBar = function (onChange) { const box = document.createElement('span'); box.className = 'markbar';
-    const draw = () => { const M = Chart.marks(); box.innerHTML = `<button class="ghost small ${M.turn ? 'on' : ''}" data-mk="turn">轉折</button><button class="ghost small ${M.cross ? 'on' : ''}" data-mk="cross">均線交叉</button><button class="ghost small ${M.own ? 'on' : ''}" data-mk="own">買賣點</button><button class="ghost small ${M.lv ? 'on' : ''}" data-mk="lv" title="自動找前高前低、趨勢線（回測：和隨便一條線差不多，只當參考）">壓力支撐</button><button class="ghost small ${M.fib ? 'on' : ''}" data-mk="fib" title="最近 120 根的高低點量 0.382／0.5／0.618（回測：和隨便一條線差不多，只當參考）">黃金切割</button>`; };
+    const draw = () => { const M = Chart.marks(); box.innerHTML = `<button class="ghost small ${M.turn ? 'on' : ''}" data-mk="turn">轉折</button><button class="ghost small ${M.cross ? 'on' : ''}" data-mk="cross">均線交叉</button><button class="ghost small ${M.own ? 'on' : ''}" data-mk="own">買賣點</button>`; };
     draw(); box.onclick = e => { const t = e.target.closest('[data-mk]'); if (!t) return; const M = Chart.marks(); M[t.dataset.mk] = !M[t.dataset.mk]; try { localStorage.setItem('chartMarks', JSON.stringify(M)); } catch (e2) {} draw(); onChange && onChange(); };
     return box; };
   G.Chart = Chart; G.ChartColors = C;

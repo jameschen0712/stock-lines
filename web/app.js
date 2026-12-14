@@ -109,7 +109,7 @@
     try {
       const J = await LinesAPI(sb, s.code, { tf: TF }); if (J.error || !J.rows) throw new Error(J.error || '資料不足');
       const rows = J.rows, idx = J.idx.map(v => v ?? undefined);
-      const L = J.L; cur = { s, rows, L, rules: {}, swing: {}, sells: null }; chart.set({ rows, L, idx, rules: {}, swing: {}, tf: TF, noCross: TF !== 'd', lv: J.lv, user: USERLINES(s.code) }); drawBar();
+      const L = J.L; cur = { s, rows, L, rules: {}, swing: {}, sells: null }; chart.set({ rows, L, idx, rules: {}, swing: {}, tf: TF, noCross: TF !== 'd', user: USERLINES(s.code) }); drawBar();
       if ($('#fc')) $('#fc').innerHTML = TF === 'w' ? '' : '';
       const last = rows.at(-1), prev = rows.at(-2), ch = last.rc - prev.rc, pct = ch / prev.rc * 100;
       $('#title').innerHTML = `<span class="nm">${s.name}</span><span class="cd">${s.code}　${(TFS.find(x => x[0] === TF) || [])[1]} K</span><span class="px ${ch >= 0 ? 'upc' : 'dnc'}">${fmt(last.rc)}</span><span class="${ch >= 0 ? 'upc' : 'dnc'}">${ch >= 0 ? '▲' : '▼'} ${fmt(Math.abs(ch))} (${pct.toFixed(2)}%，和前一根比)</span><span class="muted small">${last.d}</span>`;
@@ -126,9 +126,9 @@
       const J = await LinesAPI(sb, s.code, { tf: 'd' });
       if (!J.rows) { $('#title').innerHTML = `<span class="nm">${s.name}</span><span class="cd">${s.code}</span><span class="muted">資料不足</span>`; return; }
       const rows = J.rows, L = J.L; const idx = J.idx.map(v => v ?? undefined); tfBar();
-      const rules = await ruleSignals(s.code); const swing = {}; for (const [d, r, ret] of ((SIGS && SIGS.w) || {})[s.code] || []) swing[d] = { r, ret }; const sells = J.sells; cur = { s, rows, L, rules, swing, sells, lv: J.lv }; chart.set({ rows, L, idx, rules, swing, sells, lv: J.lv, user: USERLINES(s.code) }); drawBar();
+      const rules = await ruleSignals(s.code); const swing = {}; for (const [d, r, ret] of ((SIGS && SIGS.w) || {})[s.code] || []) swing[d] = { r, ret }; const sells = J.sells; cur = { s, rows, L, rules, swing, sells }; chart.set({ rows, L, idx, rules, swing, sells, user: USERLINES(s.code) }); drawBar();
       if (window.Forecast && $('#fc')) { if (s.market === 'IDX') $('#fc').innerHTML = ''; else Forecast.mount($('#fc'), J.fc, rows.at(-1).rc ?? rows.at(-1).c, 'fcN', async (which, n) => {
-        if (!which) { chart.set({ rows, L, idx, rules, swing, sells, lv: J.lv, user: USERLINES(s.code) }); drawBar(); return; }
+        if (!which) { chart.set({ rows, L, idx, rules, swing, sells, user: USERLINES(s.code) }); drawBar(); return; }
         const G = await LinesAPI(sb, s.code, { tf: 'd', sim: which, simn: n }).catch(() => null); if (!G || G.ghostFrom == null) return;
         chart.set({ rows: G.rows, L: G.L, idx: G.idx.map(v => v ?? undefined), rules, swing, sells, ghostFrom: G.ghostFrom }); chart.n = Math.min(G.rows.length, Math.max(chart.n, n * 3)); chart.end = G.rows.length; chart.draw(); }); }
       const last = rows.at(-1), prev = rows.at(-2), ch = last.rc - (last.ref ?? prev.rc), pct = ch / (last.ref ?? prev.rc) * 100;

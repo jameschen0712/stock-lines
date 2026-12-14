@@ -126,9 +126,9 @@
       const J = await LinesAPI(sb, s.code, { tf: 'd' });
       if (!J.rows) { $('#title').innerHTML = `<span class="nm">${s.name}</span><span class="cd">${s.code}</span><span class="muted">資料不足</span>`; return; }
       const rows = J.rows, L = J.L; const idx = J.idx.map(v => v ?? undefined); tfBar();
-      const rules = await ruleSignals(s.code); const swing = {}; for (const [d, r, ret] of ((SIGS && SIGS.w) || {})[s.code] || []) swing[d] = { r, ret }; const sells = J.sells; cur = { s, rows, L, rules, swing, sells }; chart.set({ rows, L, idx, rules, swing, sells, user: USERLINES(s.code) }); drawBar();
+      const rules = await ruleSignals(s.code); const swing = {}; for (const [d, r, ret] of ((SIGS && SIGS.w) || {})[s.code] || []) swing[d] = { r, ret }; const sells = J.sells; cur = { s, rows, L, rules, swing, sells }; chart.set({ rows, L, idx, rules, swing, sells, brk: J.brk, user: USERLINES(s.code) }); drawBar();
       if (window.Forecast && $('#fc')) { if (s.market === 'IDX') $('#fc').innerHTML = ''; else Forecast.mount($('#fc'), J.fc, rows.at(-1).rc ?? rows.at(-1).c, 'fcN', async (which, n) => {
-        if (!which) { chart.set({ rows, L, idx, rules, swing, sells, user: USERLINES(s.code) }); drawBar(); return; }
+        if (!which) { chart.set({ rows, L, idx, rules, swing, sells, brk: J.brk, user: USERLINES(s.code) }); drawBar(); return; }
         const G = await LinesAPI(sb, s.code, { tf: 'd', sim: which, simn: n }).catch(() => null); if (!G || G.ghostFrom == null) return;
         chart.set({ rows: G.rows, L: G.L, idx: G.idx.map(v => v ?? undefined), rules, swing, sells, ghostFrom: G.ghostFrom }); chart.n = Math.min(G.rows.length, Math.max(chart.n, n * 3)); chart.end = G.rows.length; chart.draw(); }); }
       const last = rows.at(-1), prev = rows.at(-2), ch = last.rc - (last.ref ?? prev.rc), pct = ch / (last.ref ?? prev.rc) * 100;

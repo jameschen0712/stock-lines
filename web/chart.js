@@ -143,6 +143,11 @@
       const sg = RS[rows[i].d]; if (!sg || SW[rows[i].d]) continue; const x = X(i), sz = Math.max(4, Math.min(6, bw * 0.4)), y = Y(rows[i].l) + 12 + (TR[i] === 'up' ? 6 + off : 0);
       g.beginPath(); g.moveTo(x, y); g.lineTo(x - sz, y + sz * 1.6); g.lineTo(x + sz, y + sz * 1.6); g.closePath(); g.strokeStyle = '#fb923c'; g.lineWidth = 1.5; g.stroke();
     }
+    // 突破新高策略的買賣點（伺服器算）：紫色 ▲「買」在 K 線下方、紫色 ▼「出」在上方
+    const BK = OWN ? this.data.brk : null; if (BK) for (let i = a; i < b; i++) { const d = rows[i].d, x = X(i), sz = Math.max(6, Math.min(10, bw * 0.6));
+      const lab = (y, up, t) => { g.beginPath(); if (up) { g.moveTo(x, y); g.lineTo(x - sz, y + sz * 1.6); g.lineTo(x + sz, y + sz * 1.6); } else { g.moveTo(x, y); g.lineTo(x - sz, y - sz * 1.6); g.lineTo(x + sz, y - sz * 1.6); } g.closePath();
+        g.fillStyle = '#8b5cf6'; g.strokeStyle = '#fff'; g.lineWidth = 1.2; g.fill(); g.stroke(); g.fillStyle = '#fff'; g.font = `bold ${Math.round(sz * 0.85)}px system-ui`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(t, x, up ? y + sz * 1.05 : y - sz * 1.05); g.textAlign = 'left'; g.textBaseline = 'alphabetic'; };
+      if (BK.b && BK.b[d]) lab(Y(rows[i].l) + 8, true, '買'); if (BK.s && BK.s[d]) lab(Y(rows[i].h) - 8 - (this.data.sells && this.data.sells[d] ? 22 : 0), false, '出'); }
     // 賣點（回測有效的風險警示）：綠色倒三角＋「賣」，在 K 線上方
     const SL = OWN ? this.data.sells : null; if (SL) for (let i = a; i < b; i++) {
       const t = SL[rows[i].d]; if (!t) continue; const x = X(i), sz = Math.max(7, Math.min(11, bw * 0.7)), y = Y(rows[i].h) - 10 - (TR[i] === 'dn' ? 6 + off : 0);
@@ -240,7 +245,7 @@
   // 圖上要標什麼：轉折（股神式箭頭＋價格）、買賣點（我們回測的波段／短線買點、賣點）；記在這台裝置
   const TF_INTRADAY = d => d.rows && d.rows.length && String(d.rows[0].d).length > 10;
   // 轉折箭頭、均線交叉／長期格局：回測和隨便選差不多，已拿掉（固定關閉）
-  Chart.marks = () => { let M = {}; try { M = JSON.parse(localStorage.getItem('chartMarks') || '{}'); } catch (e) {} return { own: false, ...M, turn: false, cross: false }; };
+  Chart.marks = () => { let M = {}; try { M = JSON.parse(localStorage.getItem('chartMarks') || '{}'); } catch (e) {} return { own: true, ...M, turn: false, cross: false }; };
   Chart.markBar = function (onChange) { const box = document.createElement('span'); box.className = 'markbar';
     const draw = () => { const M = Chart.marks(); box.innerHTML = `<button class="ghost small ${M.own ? 'on' : ''}" data-mk="own">買賣點</button>`; };
     draw(); box.onclick = e => { const t = e.target.closest('[data-mk]'); if (!t) return; const M = Chart.marks(); M[t.dataset.mk] = !M[t.dataset.mk]; try { localStorage.setItem('chartMarks', JSON.stringify(M)); } catch (e2) {} draw(); onChange && onChange(); };

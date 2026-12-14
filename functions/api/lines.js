@@ -106,12 +106,20 @@ export async function onRequestGet({ request, env }) {
     }
     // 賣點（只留回測有效的，給圖上標記）
     const sells = {}; if (tf === 'd') { const C = rows.map(r => r.c), O = rows.map(r => r.o), V = rows.map(r => r.v); for (let i = 60; i < (ghostFrom ?? rows.length); i++) { const t = SellSig.detect(C, O, V, i, false).filter(x => SellSig.TYPES[x].good); if (t.length) sells[rows[i].d] = t; } }
+    // 突破新高策略的買賣點：大盤在季線上且沒跌破 120 日線 3% 時，收盤創 20 日新高（前一天還沒有）、站上季線 → 買；月線跌破季線、或大盤跌破 120 日線 3% → 出
+    let brk = null; if (tf === 'd' && code !== 't00' && code !== 'o00') { brk = { b: {}, s: {} }; const C = rows.map(r => r.c), E = ghostFrom ?? rows.length;
+      const ma = (A, n, i) => { if (i < n - 1) return NaN; let t = 0; for (let k = i - n + 1; k <= i; k++) { if (!Number.isFinite(A[k])) return NaN; t += A[k]; } return t / n; };
+      const IXv = idx.map(v => Number.isFinite(v) ? v : NaN); let holding = false;
+      for (let i = 61; i < E; i++) { const m60 = ma(C, 60, i), m20 = ma(C, 20, i), p20 = ma(C, 20, i - 1), p60 = ma(C, 60, i - 1); const ix = IXv[i], ok = ix > ma(IXv, 60, i) && !(ix < ma(IXv, 120, i) * 0.97), stop = ix < ma(IXv, 120, i) * 0.97;
+        const hi = k => { let h = -Infinity; for (let q = k - 20; q < k; q++) h = Math.max(h, C[q]); return C[k] > h && C[k] > ma(C, 60, k); };
+        if (!holding && ok && hi(i)) { brk.b[rows[i].d] = 1; holding = true; }
+        else if (holding && ((m20 < m60 && p20 >= p60) || m20 < m60 || stop)) { brk.s[rows[i].d] = 1; holding = false; } } }
     // 只回傳最後 nMax 根（指標已經用完整資料算好）
     const s0 = Math.max(0, rows.length - nMax - (ghostFrom != null ? rows.length - ghostFrom : 0));
     const cut = a => a.slice(s0);
     return json({ code, tf, until, ghostFrom: ghostFrom != null ? ghostFrom - s0 : null,
       rows: cut(rows).map(r => ({ d: r.d, o: r2(r.o), h: r2(r.h), l: r2(r.l), c: r2(r.c), v: Math.round(r.v || 0), ro: r2(r.ro), rh: r2(r.rh), rl: r2(r.rl), rc: r2(r.rc), ref: r.ref == null ? null : r2(r.ref), adj: r2(r.adj || 0), ...(r.ghost ? { ghost: 1 } : {}) })),
       L: { trend: cut(L.trend).map(r4), flow: cut(L.flow).map(r4), mom: cut(L.mom).map(r4), state: cut(L.state), sig: cut(L.sig), m26: cut(L.m26).map(r2) },
-      idx: cut(idx), sells, fc, now: { state: L.state[k], mom: r4(L.mom[k]), above } }, 200, until ? 'private, max-age=3600' : 'private, max-age=20');
+      idx: cut(idx), sells, brk, fc, now: { state: L.state[k], mom: r4(L.mom[k]), above } }, 200, until ? 'private, max-age=3600' : 'private, max-age=20');
   } catch (e) { return json({ error: e.message }, 502); }
 }

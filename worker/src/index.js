@@ -46,12 +46,13 @@ async function quotes(codes) {
   const SPECIAL = { t00: '^TWII', o00: '^TWOII' }, BACK = { '^TWII': 't00', '^TWOII': 'o00' }; const out = {};
   const raw = x => { if (x == null) return null; const v = parseFloat(typeof x === 'object' ? x.raw : x); return Number.isFinite(v) && v > 0 ? v : null; };
   for (let i = 0; i < codes.length; i += 50) {
-    const syms = codes.slice(i, i + 50).map(c => SPECIAL[c] || `${c}.TW`);
+    const part = codes.slice(i, i + 50); const RAW = c => /[\^&=]/.test(c) || /^[A-Z]{2,5}$/.test(c); // 國外指數、ADR、期貨、匯率用原代號
+    const syms = part.map(c => SPECIAL[c] || (RAW(c) ? c : `${c}.TW`)); const BYSYM = Object.fromEntries(part.filter(RAW).map(c => [c, c]));
     try {
       const r = await fetch(`https://tw.stock.yahoo.com/_td-stock/api/resource/StockServices.stockList;fields=avgPrice;symbols=${encodeURIComponent(syms.join(','))}`, { headers: UA });
       const j = await r.json(); if (!Array.isArray(j)) continue;
-      for (const m of j) { const code = BACK[m.symbol] || m.systexId || String(m.symbol).split('.')[0]; const t = m.regularMarketTime ? new Date(Date.parse(m.regularMarketTime) + 8 * 3600e3).toISOString() : '';
-        out[code] = { code, name: m.symbolName, price: raw(m.price), open: raw(m.regularMarketOpen), high: raw(m.regularMarketDayHigh), low: raw(m.regularMarketDayLow), prev: raw(m.regularMarketPreviousClose), ymd: t.slice(0, 10).replace(/-/g, '') }; }
+      for (const m of j) { const code = BACK[m.symbol] || BYSYM[m.symbol] || m.systexId || String(m.symbol).split('.')[0]; const t = m.regularMarketTime ? new Date(Date.parse(m.regularMarketTime) + 8 * 3600e3).toISOString() : '';
+        out[code] = { code, name: m.symbolName, price: raw(m.price), open: raw(m.regularMarketOpen), high: raw(m.regularMarketDayHigh), low: raw(m.regularMarketDayLow), prev: raw(m.regularMarketPreviousClose), ymd: t.slice(0, 10).replace(/-/g, ''), hm: t.slice(11, 16) }; }
     } catch (e) { /* 這一批失敗就略過 */ }
   }
   return out;
@@ -94,6 +95,49 @@ async function sendLong(env, chat, text) {
   const parts = []; let cur = '';
   for (const block of text.split('\n\n')) { if ((cur + '\n\n' + block).length > 3800 && cur) { parts.push(cur); cur = block; } else cur = cur ? cur + '\n\n' + block : block; }
   if (cur) parts.push(cur); for (const p of parts) await send(env, chat, p);
+}
+
+// ---------- 盤前（08:30–09:00）：快報＋持股功課、試撮跳空提醒 ----------
+// 研究（2024/11–2026/12，488 天）：台指期夜盤漲跌超過 0.5% 時，加權開盤 98% 同方向，開盤點位≈昨收×(1＋夜盤漲跌×1.02)，誤差中位 0.2%；
+// 但「開盤之後」會漲還是跌，跟夜盤無關（同向只有 46%）。費半漲跌超過 1% 時開盤同向 86%，比夜盤差（夜盤已經反映美股）。
+const PRE_SYMS = ['WTX&', '^SOX', '^IXIC', '^DJI', 'TSM', 'USDTWD=X'];
+async function preMarket(env) {
+  const D = db(env); const now = tpe(); if (now.hm < '08:30' || now.hm >= '09:00') return 'not pre-market';
+  const users = await loadUsers(D); if (!users.length) return 'no linked users';
+  const plan = await latestPlan(D);
+  const wl = await D.get(`watchlist?select=user_id,code,name&user_id=in.(${users.map(u => u.user_id).join(',')})`).catch(() => []);
+  const codes = [...new Set([...users.flatMap(u => u.pos.map(p => p.code)), ...wl.map(w => w.code)])];
+  const Q = await quotes(['t00', ...PRE_SYMS, ...codes]);
+  const fut = Q['WTX&']; const ago3 = new Date(Date.now() + 8 * 3600e3 - 3 * 864e5).toISOString().slice(0, 10).replace(/-/g, '');
+  if (!fut || !fut.price || fut.ymd < ago3) return 'no night session data'; // 週一早上：夜盤是週五晚上到週六清晨
+  const ch = q => q && q.price && q.prev ? q.price / q.prev - 1 : NaN;
+  const night = ch(fut), ix = Q.t00 && (Q.t00.ymd === now.ymd ? Q.t00.prev : Q.t00.price);
+  const estOpen = ix && Number.isFinite(night) ? ix * (1 + night * 1.02) : null;
+  const dir = !Number.isFinite(night) ? '' : Math.abs(night) < 0.005 ? '夜盤變動不大，開盤大概平盤附近' : night > 0 ? '開盤大概會開高' : '開盤大概會開低';
+  const us = [['費半', '^SOX'], ['那斯達克', '^IXIC'], ['道瓊', '^DJI'], ['台積電 ADR', 'TSM']].map(([n, k]) => `${n} ${pct(ch(Q[k]), 2)}`).join('、');
+  const fx = Q['USDTWD=X'] && Q['USDTWD=X'].price;
+  let sent = 0;
+  for (const u of users) {
+    const items = [];
+    // 1) 快報＋持股功課（每天一次）
+    let hold = '';
+    if (u.pos.length) { let P = null; try { P = await pulseFor(u, plan, { chips: false, peers: false }); } catch (e) { P = null; }
+      hold = (P ? P.cards : []).filter(c => !c.error).map(c => { const q = Q[c.code]; const pre = q && q.ymd === now.ymd && q.hm < '09:00' && q.price ? `，試撮 ${fmt(q.price)}（${pct(ch(q), 2)}）` : '';
+        return `• ${nm(c)} 昨收 ${fmt(c.price)}${pre}\n  ${keyLv(c) || '—'}`; }).join('\n'); }
+    items.push(['pre-brief', `🌅 <b>盤前快報 ${now.date.slice(5).replace('-', '/')}</b>\n\n台指期夜盤 ${fmt(fut.price, 0)}（${pct(night, 2)}）→ ${dir}${estOpen ? `，加權約 ${fmt(estOpen, 0)}` : ''}。\n昨晚美股：${us}${fx ? `；美元兌台幣 ${fx.toFixed(3)}` : ''}。\n\n<i>過去兩年：夜盤漲跌超過 0.5% 時，開盤 98% 同方向，開盤點位誤差約 0.2%。但開盤之後會漲還是跌，跟夜盤無關（約一半一半）——開高不代表會收高，不要因為開高就追。</i>` +
+      (hold ? `\n\n<b>今天的持股功課（要注意的價位）</b>\n${hold}\n<i>收盤跌破季線＝股脈祕法的賣點；防守價＝近 20 個交易日低點。</i>` : '')]);
+    // 2) 試撮跳空：持股和自選股預估開盤漲跌超過 6%（祕法不追高的門檻）
+    if (now.hm >= '08:32') for (const code of new Set([...u.pos.map(p => p.code), ...wl.filter(w => w.user_id === u.user_id).map(w => w.code)])) {
+      const q = Q[code]; if (!q || q.ymd !== now.ymd || !(q.hm < '09:00') || !q.price || !q.prev) continue; const g = ch(q);
+      if (Math.abs(g) >= 0.06) { const held = u.pos.some(p => p.code === code);
+        items.push([`pre-gap-${code}`, `⚡ <b>試撮跳空</b>：${esc(q.name || code)} ${code} 預估開盤 ${fmt(q.price)}（${pct(g, 2)}）${Math.abs(g) >= 0.095 ? '，接近漲跌停' : ''}。\n${g > 0 ? (held ? '持股開高：照計畫的停利／防守價處理就好。' : '開盤漲超過 6%：照股脈祕法不追高，今天先不買。') : (held ? '持股開低超過 6%：開盤前先想好跌破防守價要不要賣，不要一開盤就慌。' : '自選股開低超過 6%，先觀察，不急著撿。')}\n<i>試撮價 09:00 前會一直變，以實際開盤為準。</i>`]); }
+    }
+    if (!items.length) continue;
+    const fresh = await D.insert('alerts_sent', items.map(([key, msg]) => ({ user_id: u.user_id, key, d: now.date, msg })));
+    const newKeys = new Set(fresh.map(r => r.key)); const msgs = items.filter(([k]) => newKeys.has(k)).map(([, m]) => m);
+    if (msgs.length) { await sendLong(env, u.tg_chat_id, msgs.join('\n\n') + `\n\n<a href="${SITE}">打開今日操作</a>`); sent++; }
+  }
+  return `pre-market sent ${sent}`;
 }
 
 // ---------- 盤中檢查（每 2 分鐘）：只在有事時通知 ----------
@@ -438,7 +482,7 @@ export default {
   async scheduled(event, env, ctx) {
     const now = tpe();
     const all = arr => Promise.allSettled(arr).then(r => r.map(x => x.status === 'fulfilled' ? x.value : 'ERR ' + (x.reason && x.reason.message)).join(' | '));
-    const job = event.cron.startsWith('45 0,13 ') ? all([now.hm < '12:00' ? mentorMorning(env) : mentorPlan(env)]) : event.cron.startsWith('40 9 ') ? Promise.allSettled([daily(env), vtDaily(env), mentorPlan(env)]).then(r => r.map(x => x.status === 'fulfilled' ? x.value : 'ERR ' + (x.reason && x.reason.message)).join(' | ')) : event.cron.startsWith('10 1 ') ? openBrief(env) : event.cron.startsWith('0 5 ') ? Promise.allSettled([closeJudge(env)]).then(r => r.map(x => x.status === 'fulfilled' ? x.value : 'ERR ' + (x.reason && x.reason.message)).join(' | ')) : all([intraday(env), mentorOpen(env).then(r => mentorApply(env).then(r2 => r + ' / ' + r2)), mentorIntraday(env)]);
+    const job = event.cron.startsWith('*/2 ') && now.hm < '09:00' ? preMarket(env) : event.cron.startsWith('45 0,13 ') ? all([now.hm < '12:00' ? mentorMorning(env) : mentorPlan(env)]) : event.cron.startsWith('40 9 ') ? Promise.allSettled([daily(env), vtDaily(env), mentorPlan(env)]).then(r => r.map(x => x.status === 'fulfilled' ? x.value : 'ERR ' + (x.reason && x.reason.message)).join(' | ')) : event.cron.startsWith('10 1 ') ? openBrief(env) : event.cron.startsWith('0 5 ') ? Promise.allSettled([closeJudge(env)]).then(r => r.map(x => x.status === 'fulfilled' ? x.value : 'ERR ' + (x.reason && x.reason.message)).join(' | ')) : all([intraday(env), mentorOpen(env).then(r => mentorApply(env).then(r2 => r + ' / ' + r2)), mentorIntraday(env)]);
     ctx.waitUntil(job.then(r => console.log(event.cron, r)).catch(e => console.error(event.cron, e)));
     void now;
   },

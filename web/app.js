@@ -116,6 +116,7 @@
       const rows = J.rows, idx = J.idx.map(v => v ?? undefined);
       const L = J.L; cur = { s, rows, L, rules: {}, swing: {}, sells: null }; chart.set({ rows, L, idx, rules: {}, swing: {}, tf: TF, noCross: TF !== 'd', user: USERLINES(s.code) }); drawBar();
       if ($('#fc')) $('#fc').innerHTML = TF === 'w' ? '' : '';
+      { const tb = $('#tfbar'); if (tb && !(L.trend || []).some(v => Number.isFinite(v))) tb.insertAdjacentHTML('beforeend', `<div class="warnbox small">這檔的歷史不夠長（三條線要大約 144 根 K 棒才算得出來${TF === 'w' ? '，週 K 等於上市約 3 年' : ''}），所以 K 棒是灰色、趨勢線是空的，不是壞掉。</div>`); }
       const last = rows.at(-1), prev = rows.at(-2), ch = last.rc - prev.rc, pct = ch / prev.rc * 100;
       $('#title').innerHTML = `<span class="nm">${s.name}</span><span class="cd">${s.code}　${(TFS.find(x => x[0] === TF) || [])[1]} K</span><span class="px ${ch >= 0 ? 'upc' : 'dnc'}">${fmt(last.rc)}</span><span class="${ch >= 0 ? 'upc' : 'dnc'}">${ch >= 0 ? '▲' : '▼'} ${fmt(Math.abs(ch))} (${pct.toFixed(2)}%，和前一根比)</span><span class="muted small">${last.d}</span>`;
       { const k = L.state.findIndex(v => v != null); const n = document.getElementById('warm') || Object.assign(document.createElement('p'), { id: 'warm', className: 'muted small warm' }); $('#info').after(n); n.textContent = k > 0 ? `前面 ${k} 根是灰色：三條線需要約 143 根 K 線的歷史才算得出來，這個週期目前有 ${rows.length} 根。` : ''; }

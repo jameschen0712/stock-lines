@@ -126,7 +126,7 @@ export async function onRequestGet({ request, env }) {
         for (const d of [...Object.keys(brk.b), ...Object.keys(brk.w)]) { const q = idxW.get(wkOf(d)); if (q != null) brk.wk[d] = w3(q - 1) ? 1 : 0; }
         { const k = E - 1, off = (rows[k].rc ?? C[k]) - C[k]; let s19 = 0, s59 = 0; for (let q = k - 19; q < k; q++) s19 += C[q]; for (let q = k - 59; q < k; q++) s59 += C[q];
           brk.t2060 = +((s59 - 3 * s19) / 2 + off).toFixed(2); brk.tday = rows[k].d; } // 今天收盤要高過這個價，月線才會在季線上
-        const L2 = W.length - 1; brk.wnow = { done: w3(L2 - 1) ? 1 : 0, cur: w3(L2) ? 1 : 0, t: +(LW.trend[L2 - 1] ?? NaN).toFixed(2), f: +(LW.flow[L2 - 1] ?? NaN).toFixed(3), m: +(LW.mom[L2 - 1] ?? NaN).toFixed(4) }; } catch (e) { }
+        const L2 = W.length - 1; brk.wnow = { na: !(Number.isFinite(LW.trend[L2 - 1]) && Number.isFinite(LW.mom[L2 - 1])) ? 1 : 0, nw: W.length, done: w3(L2 - 1) ? 1 : 0, cur: w3(L2) ? 1 : 0, t: +(LW.trend[L2 - 1] ?? NaN).toFixed(2), f: +(LW.flow[L2 - 1] ?? NaN).toFixed(3), m: +(LW.mom[L2 - 1] ?? NaN).toFixed(4) }; } catch (e) { }
       // 最後一根是盤中的 K 棒：買點要等收盤確認
       { const d = rows[E - 1].d; if (rows[E - 1].live && brk.b[d]) brk.pend = { d, live: true, why: '', buy: true }; }
       // 這檔照規則的歷史成績（用收盤價估、扣手續費和證交稅；實際只同時抱 10 檔，不一定每次都買得到）

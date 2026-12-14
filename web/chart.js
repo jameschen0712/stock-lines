@@ -95,7 +95,7 @@
     }
     // 模擬區：虛線分隔＋標示
     const GF = this.data.ghostFrom; if (GF != null && GF >= a && GF < b) { const xg = X(GF) - bw / 2; g.strokeStyle = '#38bdf8'; g.setLineDash([4, 4]); g.beginPath(); g.moveTo(xg, m0); g.lineTo(xg, lay.axisY); g.stroke(); g.setLineDash([]); g.fillStyle = '#38bdf8'; g.font = 'bold 12px system-ui'; g.fillText('模擬（歷史相似走勢）▶', xg + 6, m0 + 14); g.font = '11px system-ui, -apple-system, "Noto Sans TC", sans-serif'; }
-    // 轉折（和股神系統一樣）：K 棒換顏色的那天標箭頭。轉成多頭強／空頭反彈 → 向上箭頭標當天最低價；
+    // 轉折（和股神系統一樣）：K 棒換顏色的那天標箭頭（標當天實際的最低／最高價，不用還原價，避免早年出現負數）。轉成多頭強／空頭反彈 → 向上箭頭標當天最低價；
     // 轉成多頭整理／空頭 → 向下箭頭標當天最高價。箭頭顏色＝轉成的 K 棒顏色，價格用還原後的價格（跟圖上刻度一致）
     const MK = Chart.marks(), TURN = MK.turn, OWN = MK.own;
     const TR = L.state.map((s, i) => i > 0 && s != null && L.state[i - 1] != null && s !== L.state[i - 1] ? (s === 0 || s === 2 ? 'up' : 'dn') : null);
@@ -108,9 +108,9 @@
       const s = TR[i]; if (!s || (this.data.ghostFrom != null && i >= this.data.ghostFrom)) continue; const x = X(i), w = Math.max(4, Math.min(6, bw * 0.45)), col = C.state[L.state[i]];
       g.font = 'bold 11px system-ui, -apple-system, sans-serif'; g.textAlign = 'center'; g.fillStyle = col;
       if (s === 'up') { const y = Y(rows[i].l) + 5; g.beginPath(); g.moveTo(x, y); g.lineTo(x - w, y + w * 1.4); g.lineTo(x + w, y + w * 1.4); g.closePath(); g.fill(); g.fillRect(x - 1, y + w * 1.4, 2, 4);
-        if (!this.data.blind) { const t = px(rows[i].l), tw = g.measureText(t).width; const yy = place(x, y + w * 1.4 + 11, tw + 2, 12, 1); g.fillText(t, x, yy + 4); } }
+        if (!this.data.blind) { const t = px(rows[i].rl ?? rows[i].l), tw = g.measureText(t).width; const yy = place(x, y + w * 1.4 + 11, tw + 2, 12, 1); g.fillText(t, x, yy + 4); } }
       else { const y = Y(rows[i].h) - 5; g.beginPath(); g.moveTo(x, y); g.lineTo(x - w, y - w * 1.4); g.lineTo(x + w, y - w * 1.4); g.closePath(); g.fill(); g.fillRect(x - 1, y - w * 1.4 - 4, 2, 4);
-        if (!this.data.blind) { const t = px(rows[i].h), tw = g.measureText(t).width; const yy = place(x, y - w * 1.4 - 11, tw + 2, 12, -1); g.fillText(t, x, yy + 4); } }
+        if (!this.data.blind) { const t = px(rows[i].rh ?? rows[i].h), tw = g.measureText(t).width; const yy = place(x, y - w * 1.4 - 11, tw + 2, 12, -1); g.fillText(t, x, yy + 4); } }
       g.textAlign = 'left';
     }
     // ---- 自己畫的線 ----
@@ -210,7 +210,9 @@
   Chart.prototype._grid = function (g, lay, y0, y1, lo, hi, Y, lab) {
     const step = niceStep((hi - lo) / 5);
     g.strokeStyle = C.grid; g.fillStyle = C.axis; g.lineWidth = 1; g.textAlign = 'left';
-    for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) { const y = Math.round(Y(v)) + .5; g.beginPath(); g.moveTo(lay.x0, y); g.lineTo(lay.x1, y); g.stroke(); g.fillText(lab(v + this.data.rows[this.end - 1].adj), lay.x1 + 6, y + 4); }
+    // 刻度用「畫面最右邊那天的實際價格」標，而且取整數（例如 300、400），不會出現 297.08 這種數字
+    const adj = (this.data.rows[this.end - 1] || {}).adj || 0;
+    for (let r = Math.ceil((lo + adj) / step) * step; r - adj <= hi; r += step) { const v = r - adj, y = Math.round(Y(v)) + .5; g.beginPath(); g.moveTo(lay.x0, y); g.lineTo(lay.x1, y); g.stroke(); g.fillText(lab(r), lay.x1 + 6, y + 4); }
   };
 
   Chart.prototype._sub = function (g, lay, key, title, vals, a, b, X, paint) {

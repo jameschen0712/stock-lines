@@ -32,8 +32,8 @@
     const C = bCands(); if (!C.length) return '<p class="muted small">今日買點的基準價會在下一次收盤更新後出現。</p>';
     const anyLive = C.some(z => lp(z[0])); const ixp = lp('t00');
     const L = C.map(z => { const p = lp(z[0]) ?? z[5]; const ok = p > z[2] && p > z[3] && (z[4] == null || p > z[4]); return { z, p, ok, chg: z[5] ? p / z[5] - 1 : null, gap: p / z[2] - 1 }; });
-    const hit = L.filter(x => x.ok).sort((a, b) => b.z[6] - a.z[6]); const top10 = new Set(hit.slice(0, 10).map(x => x.z[0])); // ★ 照策略：成交值前 10
-    const wkv = c => WK3[c] === 1 ? 0 : WK3[c] === 0 ? 2 : 1; hit.sort((a, b) => wkv(a.z[0]) - wkv(b.z[0]) || b.z[6] - a.z[6]); // 週三線翻多的排前面 const near = L.filter(x => !x.ok && x.gap > -0.03 && x.p > x.z[3]).sort((a, b) => b.gap - a.gap).slice(0, 15);
+    const hit = L.filter(x => x.ok).sort((a, b) => b.z[6] - a.z[6]); const top10 = new Set(hit.slice(0, 10).map(x => x.z[0])); /* ★ 照策略：成交值前 10 */
+    const wkv = c => WK3[c] === 1 ? 0 : WK3[c] === 0 ? 2 : 1; hit.sort((a, b) => wkv(a.z[0]) - wkv(b.z[0]) || b.z[6] - a.z[6]); /* 週三線翻多的排前面 */ const near = L.filter(x => !x.ok && x.gap > -0.03 && x.p > x.z[3]).sort((a, b) => b.gap - a.gap).slice(0, 15);
     let mk = ''; if (MK) { const ix = ixp || MK.close; const stop = ix < MK.ma120 * 0.97, up = ix > MK.ma60;
       mk = stop ? `<b class="dnc">大盤濾網：加權 ${fmt(ix, 0)} 在 120 日線 3% 以下（約 ${fmt(MK.ma120 * 0.97, 0)}），收盤如果還在下面，今天不買，名單只供觀察。</b>` : !up ? `<b class="dnc">大盤濾網：加權 ${fmt(ix, 0)} 在季線（約 ${fmt(MK.ma60, 0)}）下，收盤如果還在下面，今天不買。</b>` : `<b class="upc">大盤濾網通過（加權 ${fmt(ix, 0)}）：收盤還成立的話，照規則明天開盤買 ★ 的股票。</b>`;
       if (ix < MK.ma60 * 0.9) mk += '<br>急跌買進：加權比季線低 10% 以上，收盤還在下面的話，空手的錢可以平均買成交值前 10 大。'; }

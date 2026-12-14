@@ -329,18 +329,18 @@ export function advise(cards, market, plan, cap = MENTOR_CAP) {
         ifWrong: `如果之後它大漲，你少賺的只有超出 ${Math.round(cap * 100)}% 的那部分；如果大跌，損失會小很多。`,
         sh, price: belowM20 ? rnd(m20) : c.price });
     }
-    // 突破新高的賣點：20 日線（月線）跌破 60 日線（季線）→ 明天開盤賣（2026-12 重測：這套買賣法含股息年化 25.7%，大盤 19.1%）
+    // 突破新高的賣點：20 日線（月線）跌破 60 日線（季線）→ 明天開盤賣（2026-12 重測：這套買賣法含股息年化 31.4%，大盤 19.1%）
     if (Number.isFinite(I.m20) && Number.isFinite(I.m60) && I.m20 < I.m60 && !items.some(x => x.code === c.code && x.kind === 'sellsig')) {
       items.push({ kind: 'brksell', level: 'red', code: c.code, name: c.name, sh: H.shares, price: c.price,
         title: `${c.name} 月線（${fmt(rnd(I.m20))}）已經在季線（${fmt(rnd(I.m60))}）下面`,
         action: `照「突破新高」的賣法：明天開盤賣出 ${lotsTxt(H.shares)}。`,
-        why: '月線跌破季線代表這一段漲勢結束。這套規則不設買價停損，只看這個條件出場；回測（2016–2026，含股息、扣成本）年化 25.7%，同期大盤 19.1%。',
+        why: '月線跌破季線代表這一段漲勢結束。這套規則不設買價停損，只看這個條件出場；回測（2016–2026，含股息、扣成本）年化 31.4%，同期大盤 19.1%。',
         history: '單看一次出場不一定賣在好位置（月線跌破季線比較慢，常已從高點回落一段），但整套規則長期比抱大盤好。', ifWrong: '如果賣了又漲，等它重新創 20 日新高、站上季線再買回來。' });
     }
   }
   const MK = plan && plan.strat && plan.strat.mkt;
   if (MK && MK.stop120 && C.length) items.unshift({ kind: 'mkstop', level: 'red', title: `大盤跌破 120 日線（約 ${fmt(Math.round(MK.ma120))}）3%`, action: '照「突破新高」的大盤濾網：持股全部出場、先不買，等大盤站回 120 日線再開始。',
-    why: '大盤濾網是這套規則裡唯一能明顯降低回檔的部分（回測最大回檔從 −45% 降到 −36%，報酬還變高）。', history: '', ifWrong: '如果出場後大盤馬上反彈，等站回再進場，少賺一段是為了避開大跌。' });
+    why: '大盤濾網是這套規則裡唯一能明顯降低回檔的部分（回測最大回檔從 −45% 降到 −37% 左右，報酬還變高）。', history: '', ifWrong: '如果出場後大盤馬上反彈，等站回再進場，少賺一段是為了避開大跌。' });
   if (!items.length) items.push({ kind: 'ok', level: 'green', title: '持股配置目前沒問題', action: '照每檔卡片上的防守價和轉強線操作即可。', why: `沒有單檔超過 ${Math.round(cap * 100)}%，也沒有需要換掉的弱勢股。`, history: '', ifWrong: '' });
   return { items, strong, bull, cap };
 }

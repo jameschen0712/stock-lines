@@ -76,6 +76,12 @@
     // 26 日均線（細線）
     g.strokeStyle = 'rgba(255,255,255,.28)'; g.lineWidth = 1; g.beginPath(); let st = false;
     for (let i = a; i < b; i++) { const v = L.m26[i]; if (!Number.isFinite(v)) continue; st ? g.lineTo(X(i), Y(v)) : g.moveTo(X(i), Y(v)); st = true; } g.stroke();
+    // 突破新高的持有期間：從「買」到「賣」之間塗很淡的紅色底（一眼看出哪段時間有抱著）
+    const BKs = Chart.marks().own ? this.data.brk : null;
+    if (BKs && BKs.b) { let inPos = -1; const spans = [];
+      for (let i = 0; i < rows.length; i++) { const d = rows[i].d; if (inPos < 0 && BKs.b[d]) inPos = i; else if (inPos >= 0 && BKs.s && BKs.s[d]) { spans.push([inPos, i]); inPos = -1; } }
+      if (inPos >= 0) spans.push([inPos, rows.length - 1]);
+      g.fillStyle = 'rgba(239,68,68,.09)'; for (const [s0, s1] of spans) { if (s1 < a || s0 >= b) continue; const xa = X(Math.max(s0, a)) - bw / 2, xb = X(Math.min(s1, b - 1)) + bw / 2; g.fillRect(xa, m0, xb - xa, m1 - m0); } }
     // K 線：顏色＝多空狀態（多頭強紅、多頭整理青、空頭反彈桃紅、空頭綠（和股神系統一樣））；資料不足時灰色
     const cw = Math.max(1, Math.min(14, bw * 0.66));
     for (let i = a; i < b; i++) {
@@ -95,13 +101,16 @@
     const TR = L.state.map((s, i) => i > 0 && s != null && L.state[i - 1] != null && s !== L.state[i - 1] ? (s === 0 || s === 2 ? 'up' : 'dn') : null);
     const off = TURN ? 20 : 0;
     const px = v => { const r = Math.round(v * 100) / 100; return Number.isInteger(r) ? String(r) : r.toFixed(Math.abs(r * 10 - Math.round(r * 10)) < 1e-6 ? 1 : 2); };
+    // 標籤不重疊：每放一個字就記下位置，撞到就往外移一層
+    const occ = []; const hit = (x0, x1, y0, y1) => occ.some(o => x0 < o[1] && x1 > o[0] && y0 < o[3] && y1 > o[2]);
+    const place = (cx, cy, w, h, dir) => { let y = cy; for (let k = 0; k < 6 && hit(cx - w / 2, cx + w / 2, y - h / 2, y + h / 2); k++) y += dir * (h + 2); occ.push([cx - w / 2, cx + w / 2, y - h / 2, y + h / 2]); return y; };
     if (TURN) for (let i = a; i < b; i++) {
       const s = TR[i]; if (!s || (this.data.ghostFrom != null && i >= this.data.ghostFrom)) continue; const x = X(i), w = Math.max(4, Math.min(6, bw * 0.45)), col = C.state[L.state[i]];
       g.font = 'bold 11px system-ui, -apple-system, sans-serif'; g.textAlign = 'center'; g.fillStyle = col;
       if (s === 'up') { const y = Y(rows[i].l) + 5; g.beginPath(); g.moveTo(x, y); g.lineTo(x - w, y + w * 1.4); g.lineTo(x + w, y + w * 1.4); g.closePath(); g.fill(); g.fillRect(x - 1, y + w * 1.4, 2, 4);
-        if (!this.data.blind) g.fillText(px(rows[i].l), x, y + w * 1.4 + 15); }
+        if (!this.data.blind) { const t = px(rows[i].l), tw = g.measureText(t).width; const yy = place(x, y + w * 1.4 + 11, tw + 2, 12, 1); g.fillText(t, x, yy + 4); } }
       else { const y = Y(rows[i].h) - 5; g.beginPath(); g.moveTo(x, y); g.lineTo(x - w, y - w * 1.4); g.lineTo(x + w, y - w * 1.4); g.closePath(); g.fill(); g.fillRect(x - 1, y - w * 1.4 - 4, 2, 4);
-        if (!this.data.blind) g.fillText(px(rows[i].h), x, y - w * 1.4 - 7); }
+        if (!this.data.blind) { const t = px(rows[i].h), tw = g.measureText(t).width; const yy = place(x, y - w * 1.4 - 11, tw + 2, 12, -1); g.fillText(t, x, yy + 4); } }
       g.textAlign = 'left';
     }
     // ---- 自己畫的線 ----
@@ -146,18 +155,18 @@
     // 突破新高策略的買賣點（伺服器算）：紫色 ▲「買」在 K 線下方、紫色 ▼「出」在上方
     const BK = OWN ? this.data.brk : null; if (BK) for (let i = a; i < b; i++) { const d = rows[i].d, x = X(i), sz = Math.max(8, Math.min(12, bw * 0.8));
       const lab = (y, up, t) => { g.beginPath(); if (up) { g.moveTo(x, y); g.lineTo(x - sz, y + sz * 1.6); g.lineTo(x + sz, y + sz * 1.6); } else { g.moveTo(x, y); g.lineTo(x - sz, y - sz * 1.6); g.lineTo(x + sz, y - sz * 1.6); } g.closePath();
-        g.fillStyle = '#8b5cf6'; g.strokeStyle = '#fff'; g.lineWidth = 1.2; g.fill(); g.stroke(); g.fillStyle = '#fff'; g.font = `bold ${Math.round(sz * 0.85)}px system-ui`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(t, x, up ? y + sz * 1.05 : y - sz * 1.05); g.textAlign = 'left'; g.textBaseline = 'alphabetic'; };
-      const pr = v => fmt(v, v >= 1000 ? 0 : 2), tag = (txt, x0, y0, col) => { g.font = 'bold 11px system-ui, sans-serif'; const w = g.measureText(txt).width + 8; g.fillStyle = col; g.fillRect(x0 - w / 2, y0 - 8, w, 16); g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(txt, x0, y0); g.textAlign = 'left'; g.textBaseline = 'alphabetic'; };
+        g.fillStyle = up ? '#dc2626' : '#16a34a'; g.strokeStyle = '#fff'; g.lineWidth = 1.2; g.fill(); g.stroke(); g.fillStyle = '#fff'; g.font = `bold ${Math.round(sz * 0.85)}px system-ui`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(t, x, up ? y + sz * 1.05 : y - sz * 1.05); g.textAlign = 'left'; g.textBaseline = 'alphabetic'; };
+      const pr = v => fmt(v, v >= 1000 ? 0 : 2), tag = (txt, x0, y0, col, dir) => { g.font = 'bold 11px system-ui, sans-serif'; const w = g.measureText(txt).width + 8; y0 = place(x0, y0, w, 16, dir || 1); g.fillStyle = col; g.fillRect(x0 - w / 2, y0 - 8, w, 16); g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(txt, x0, y0); g.textAlign = 'left'; g.textBaseline = 'alphabetic'; };
       const tdn = TURN && TR[i] === 'up' ? 26 : 0, tup = TURN && TR[i] === 'dn' ? 26 : 0;
-      if (BK.b && BK.b[d]) { const y = Y(rows[i].l) + 10 + tdn; lab(y, true, '買'); tag(`突破買 ${pr(rows[i].rc ?? rows[i].c)}`, x, y + sz * 1.6 + 12, '#7c3aed'); }
-      if (BK.s && BK.s[d]) { const y = Y(rows[i].h) - 10 - tup - (this.data.sells && this.data.sells[d] ? 22 : 0); lab(y, false, '出'); tag(`出場 ${pr(rows[i].rc ?? rows[i].c)}`, x, y - sz * 1.6 - 12, '#7c3aed'); } }
+      if (BK.b && BK.b[d]) { const y = Y(rows[i].l) + 10 + tdn; lab(y, true, '買'); tag(`買 ${pr(rows[i].rc ?? rows[i].c)}`, x, y + sz * 1.6 + 12, '#dc2626', 1); }
+      if (BK.s && BK.s[d]) { const y = Y(rows[i].h) - 10 - tup - (this.data.sells && this.data.sells[d] ? 22 : 0); lab(y, false, '賣'); tag(`賣 ${pr(rows[i].rc ?? rows[i].c)}`, x, y - sz * 1.6 - 12, '#16a34a', -1); } }
     // 賣點（回測有效的風險警示）：綠色倒三角＋「賣」，在 K 線上方
-    const SL = OWN ? this.data.sells : null; if (SL) for (let i = a; i < b; i++) {
+    const SL = OWN && !this.data.mini ? this.data.sells : null; /* 風險提醒只在大圖顯示 */ if (SL) for (let i = a; i < b; i++) {
       const t = SL[rows[i].d]; if (!t) continue; const x = X(i), sz = Math.max(7, Math.min(11, bw * 0.7)), y = Y(rows[i].h) - 10 - (TR[i] === 'dn' ? 6 + off : 0);
       g.beginPath(); g.moveTo(x, y); g.lineTo(x - sz, y - sz * 1.6); g.lineTo(x + sz, y - sz * 1.6); g.closePath();
-      g.fillStyle = '#16a34a'; g.strokeStyle = '#fff'; g.lineWidth = 1.2; g.fill(); g.stroke();
-      g.fillStyle = '#fff'; g.font = `bold ${Math.round(sz * 0.85)}px system-ui`; g.textAlign = 'center'; g.textBaseline = 'middle';
-      g.fillText('賣', x, y - sz * 1.05); g.textAlign = 'left'; g.textBaseline = 'alphabetic';
+      g.fillStyle = '#f59e0b'; g.strokeStyle = '#fff'; g.lineWidth = 1.2; g.fill(); g.stroke();
+      g.fillStyle = '#111'; g.font = `bold ${Math.round(sz * 0.85)}px system-ui`; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText('!', x, y - sz * 1.05); g.textAlign = 'left'; g.textBaseline = 'alphabetic';
     }
     // 上班族波段買點（13:00 尾盤買、抱 40 個交易日）：大紅實心三角形＋「波」
     for (let i = a; i < b; i++) {

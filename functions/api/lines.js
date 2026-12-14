@@ -106,12 +106,12 @@ export async function onRequestGet({ request, env }) {
     }
     // 賣點（只留回測有效的，給圖上標記）
     const sells = {}; if (tf === 'd') { const C = rows.map(r => r.c), O = rows.map(r => r.o), V = rows.map(r => r.v); for (let i = 60; i < (ghostFrom ?? rows.length); i++) { const t = SellSig.detect(C, O, V, i, false).filter(x => SellSig.TYPES[x].good); if (t.length) sells[rows[i].d] = t; } }
-    // 突破新高策略的買賣點：大盤在季線上且沒跌破 120 日線 3% 時，收盤創 20 日新高（前一天還沒有）、站上季線 → 買；月線跌破季線、或大盤跌破 120 日線 3% → 出
+    // 突破新高策略的買賣點：大盤在季線上且沒跌破 120 日線 3% 時，收盤創 20 日新高、站上季線、月線在季線上 → 買；月線跌破季線、或大盤跌破 120 日線 3% → 出
     let brk = null; if (tf === 'd' && code !== 't00' && code !== 'o00') { brk = { b: {}, s: {} }; const C = rows.map(r => r.c), E = ghostFrom ?? rows.length;
       const ma = (A, n, i) => { if (i < n - 1) return NaN; let t = 0; for (let k = i - n + 1; k <= i; k++) { if (!Number.isFinite(A[k])) return NaN; t += A[k]; } return t / n; };
       const IXv = idx.map(v => Number.isFinite(v) ? v : NaN); let holding = false;
       for (let i = 61; i < E; i++) { const m60 = ma(C, 60, i), m20 = ma(C, 20, i), p20 = ma(C, 20, i - 1), p60 = ma(C, 60, i - 1); const ix = IXv[i], ok = ix > ma(IXv, 60, i) && !(ix < ma(IXv, 120, i) * 0.97), stop = ix < ma(IXv, 120, i) * 0.97;
-        const hi = k => { let h = -Infinity; for (let q = k - 20; q < k; q++) h = Math.max(h, C[q]); return C[k] > h && C[k] > ma(C, 60, k); };
+        const hi = k => { let h = -Infinity; for (let q = k - 20; q < k; q++) h = Math.max(h, C[q]); return C[k] > h && C[k] > ma(C, 60, k) && ma(C, 20, k) > ma(C, 60, k); };
         if (!holding && ok && hi(i)) { brk.b[rows[i].d] = 1; holding = true; }
         else if (holding && ((m20 < m60 && p20 >= p60) || m20 < m60 || stop)) { brk.s[rows[i].d] = 1; holding = false; } } }
     // 只回傳最後 nMax 根（指標已經用完整資料算好）

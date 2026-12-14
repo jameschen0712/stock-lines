@@ -225,7 +225,9 @@ function buildPlan(stocks, rowsByCode, index, chips = {}) {
           const off = u.R[n - 1].raw.c - u.C[n - 1]; return [u.code, u.name, +(hh + off).toFixed(2), +(s59 / 59 + off).toFixed(2), +((s59 - 3 * s19) / 2 + off).toFixed(2), u.R[n - 1].raw.c, Math.round(u.val20)]; }).filter(z => z[5] >= z[2] * 0.9).sort((a, b) => b[6] - a[6]).slice(0, 300) }; }
     // 大盤急跌買大盤：加權比季線低 10% → 用空手的錢買 0050；站回季線 → 賣（2015 起 7 次全賺、平均 +7.6%；樣本少）
     const E50 = rowsByCode['0050']; const etf = E50 && E50.length && E50[E50.length - 1].d === d ? { code: '0050', name: '元大台灣50', close: E50[E50.length - 1].c } : null;
-    strat.mkt = { above60: mk, close: IX[N - 1], ma60: +TX60[N - 1].toFixed(2), exit: IX[N - 1] < TX60[N - 1] * 0.97, ma120: +TX120[N - 1].toFixed(2), stop120,
+    // 急跌時要買的：成交值前 10 大的普通股（2026-12 研究：急跌改買這 10 檔，全期比買 0050 多約 3 個百分點；樣本只有 6 次）
+    const dipList = UA.filter(u => /^[1-9]\d{3}$/.test(u.code) && u.val20 >= 5e7 && u.R[u.n - 1].d === d).sort((a, b) => b.val20 - a.val20).slice(0, 10).map(u => ({ code: u.code, name: u.name, close: u.R[u.n - 1].raw.c }));
+    strat.mkt = { dipList, above60: mk, close: IX[N - 1], ma60: +TX60[N - 1].toFixed(2), exit: IX[N - 1] < TX60[N - 1] * 0.97, ma120: +TX120[N - 1].toFixed(2), stop120,
       dipBuy: IX[N - 1] < TX60[N - 1] * 0.9, dipExit: IX[N - 1] > TX60[N - 1], dipLine: Math.round(TX60[N - 1] * 0.9), etf };
   }
   const { scan, breadth } = buildScan(UA, days);

@@ -35,7 +35,7 @@
     const hit = L.filter(x => x.ok).sort((a, b) => b.z[6] - a.z[6]); const near = L.filter(x => !x.ok && x.gap > -0.03 && x.p > x.z[3]).sort((a, b) => b.gap - a.gap).slice(0, 15);
     let mk = ''; if (MK) { const ix = ixp || MK.close; const stop = ix < MK.ma120 * 0.97, up = ix > MK.ma60;
       mk = stop ? `<b class="dnc">大盤濾網：加權 ${fmt(ix, 0)} 在 120 日線 3% 以下（約 ${fmt(MK.ma120 * 0.97, 0)}），收盤如果還在下面，今天不買，名單只供觀察。</b>` : !up ? `<b class="dnc">大盤濾網：加權 ${fmt(ix, 0)} 在季線（約 ${fmt(MK.ma60, 0)}）下，收盤如果還在下面，今天不買。</b>` : `<b class="upc">大盤濾網通過（加權 ${fmt(ix, 0)}）：收盤還成立的話，照規則明天開盤買 ★ 的股票。</b>`;
-      if (ix < MK.ma60 * 0.9) mk += '<br>急跌買大盤：加權比季線低 10% 以上，收盤還在下面的話，空手的錢可以買 0050。'; }
+      if (ix < MK.ma60 * 0.9) mk += '<br>急跌買進：加權比季線低 10% 以上，收盤還在下面的話，空手的錢可以平均買成交值前 10 大。'; }
     const vv = v => v >= 1e8 ? fmt(v / 1e8, 1) + ' 億' : Math.round(v / 1e6) + ' 百萬';
     const row = (x, i, star) => `<div class="brow tap" data-chart="${esc(x.z[0])}"><span>${star ? '<b class="upc">★</b> ' : ''}<b>${esc(x.z[1])}</b> <span class="cd">${esc(x.z[0])}</span><span class="sub">突破價 ${fmt(x.z[2])}｜成交值 ${vv(x.z[6])}</span></span><span class="rn">${fmt(x.p)}</span><span class="rn ${cls(x.chg)}">${pct(x.chg, 2)}</span><span class="rn ${cls(x.gap)}">${pct(x.gap, 1)}</span></div>`;
     const head = `<div class="brow rhead muted small"><span>股票</span><span class="rn">${anyLive ? '現價' : '收盤'}</span><span class="rn">今日</span><span class="rn">比突破價</span></div>`;

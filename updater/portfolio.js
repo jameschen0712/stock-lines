@@ -37,14 +37,21 @@ function step(prevPlan, plan, rowsByCode, index) {
     if (key !== 'safe') {
       // 2. 開盤賣（昨天收盤觸發的）
       for (const h of [...st.hold]) { if (!h.exit) continue; const s = S(h.code); if (!s || !s.today) continue; sell(st, h, s.today.raw.o, h.exit); }
-      // 2b. 大盤急跌買大盤（只有突破新高）：昨天收盤觸發 → 今天開盤買／賣 0050（ETF 證交稅 0.1%）
-      if (key === 'brk') { const E = S('0050'); const eo = E && E.today ? E.today.raw.o : null;
-        if (st.dip && P.act && P.act.dipSell && eo) { const amt = eo * st.dip.sh, net = amt - fee(amt) - Math.round(amt * 0.001); st.cash += net; const pnl = net - st.dip.inv - fee(st.dip.inv);
-          st.done.unshift({ code: '0050', name: '元大台灣50', d0: st.dip.d, d1: d, ep: st.dip.ep, xp: r2(eo), sh: st.dip.sh, pnl: Math.round(pnl), r: +(pnl / (st.dip.inv + fee(st.dip.inv))).toFixed(4), why: 'dipExit' }); st.ev.push(['sell', '0050', st.dip.sh, r2(eo), 'dipExit']); st.dip = null; }
-        if (!st.dip && P.act && P.act.dipBuy && eo && st.cash > 0) { const sh = Math.floor(st.cash / (eo * (1 + FEE))); if (sh > 0) { const inv = sh * eo; st.cash -= inv + fee(inv); st.dip = { d, sh, ep: eo, inv }; st.ev.push(['buy', '0050', sh, eo]); } } }
+      // 2b. 急跌買進（只有突破新高）：昨天收盤加權比季線低 10% → 今天開盤用空手的錢平均買「成交值前 10 大」；站回季線 → 全部開盤賣
+      if (key === 'brk') { if (st.dip && st.dip.sh) st.dip = { d: st.dip.d, items: [{ code: '0050', name: '元大台灣50', sh: st.dip.sh, ep: st.dip.ep, inv: st.dip.inv, etf: 1 }] }; // 舊格式（買 0050）
+        if (st.dip && P.act && P.act.dipSell) { const left = [];
+          for (const it of st.dip.items) { const s = S(it.code); const o = s && s.today ? s.today.raw.o : null; if (!o) { left.push(it); continue; }
+            const amt = o * it.sh, net = amt - fee(amt) - Math.round(amt * (it.etf ? 0.001 : TAX)); st.cash += net; const pnl = net - it.inv - fee(it.inv);
+            st.done.unshift({ code: it.code, name: it.name, d0: st.dip.d, d1: d, ep: it.ep, xp: r2(o), sh: it.sh, pnl: Math.round(pnl), r: +(pnl / (it.inv + fee(it.inv))).toFixed(4), why: 'dipExit' }); st.ev.push(['sell', it.code, it.sh, r2(o), 'dipExit']); }
+          st.dip = left.length ? { d: st.dip.d, items: left } : null; if (st.done.length > 60) st.done.length = 60; }
+        const DL = (P.act && P.act.dipList) || [];
+        if (!st.dip && P.act && P.act.dipBuy && DL.length && st.cash > 0) { const per = st.cash / DL.length; const items = [];
+          for (const c of DL) { const s = S(c.code); const o = s && s.today ? s.today.raw.o : null; if (!o) continue; const sh = Math.floor(per / (o * (1 + FEE))); if (sh <= 0) continue;
+            const inv = sh * o; st.cash -= inv + fee(inv); items.push({ code: c.code, name: c.name, sh, ep: o, inv }); st.ev.push(['buy', c.code, sh, o, 'dip']); }
+          if (items.length) st.dip = { d, items }; } }
       // 3. 開盤買（昨天收盤的名單，照順序補滿）
       const per = eqPrev / SLOTS;
-      for (const c of (P.act && P.act.buy) || []) { if (st.hold.length >= SLOTS) break; if (st.hold.some(h => h.code === c.code)) continue; const s = S(c.code); if (!s || !s.today) continue;
+      for (const c of (P.act && P.act.buy) || []) { if (st.hold.length >= SLOTS) break; if (st.hold.some(h => h.code === c.code) || (st.dip && st.dip.items && st.dip.items.some(x => x.code === c.code))) continue; const s = S(c.code); if (!s || !s.today) continue;
         const t = s.today.raw, pc = s.prev.raw.c; if (t.o === t.h && t.o === t.l && t.o >= pc * 1.095) { st.ev.push(['skip', c.code, '一字漲停買不到']); continue; }
         if (key === 'gm' && t.o > pc * 1.06) { st.ev.push(['skip', c.code, '跳空超過 6% 不追']); continue; }
         if (st.cash < per && st.park > 0) { const tk = Math.min(per - st.cash, st.park); st.park -= tk; st.cash += tk; }
@@ -62,7 +69,7 @@ function step(prevPlan, plan, rowsByCode, index) {
     }
     if (key === 'gm') { if (mkUp) { st.park += st.cash; st.cash = 0; } else { st.cash += st.park; st.park = 0; } }
     // 4. 收盤市值
-    const E50 = st.dip ? S('0050') : null; const dipV = st.dip ? st.dip.sh * (E50 ? E50.R[E50.k].raw.c : st.dip.ep) : 0;
+    const dipV = st.dip && st.dip.items ? st.dip.items.reduce((a, it) => { const s = S(it.code); return a + it.sh * (s ? s.R[s.k].raw.c : it.ep); }, 0) : 0;
     const eq = st.cash + st.park + dipV + st.hold.reduce((a, h) => { const s = S(h.code); return a + h.sh * (s ? s.R[s.k].raw.c : h.ep); }, 0);
     st.eq.push([d, Math.round(eq)]); if (st.eq.length > 400) st.eq.splice(0, st.eq.length - 400);
     out[key] = plan_(key, st);
@@ -87,7 +94,7 @@ function step(prevPlan, plan, rowsByCode, index) {
     const buy = L.filter(x => !st.hold.some(h => h.code === x.code)).slice(0, Math.max(0, SLOTS - keep) + 5).map(x => ({ code: x.code, name: x.name, close: x.close,
       why: key === 'gm' ? `近三個月漲 ${(x.r60 * 100).toFixed(1)}%（前 ${(x.rk60 * 100).toFixed(1)}%）` : key === 'mom' ? `近半年漲 ${(x.r120 * 100).toFixed(1)}%（前 ${(x.rk * 100).toFixed(1)}%）` : '創 20 日新高、站上季線' }));
     st.act = { sell: st.hold.filter(h => h.exit).map(h => ({ code: h.code, name: h.name, sh: h.sh, why: h.exit })), buy, slots: Math.max(0, SLOTS - keep) };
-    if (key === 'brk') { const mk = (plan.strat || {}).mkt || {}; st.act.dipBuy = !!(mk.dipBuy && !st.dip); st.act.dipSell = !!(st.dip && mk.dipExit); }
+    if (key === 'brk') { const mk = (plan.strat || {}).mkt || {}; st.act.dipBuy = !!(mk.dipBuy && !st.dip); st.act.dipSell = !!(st.dip && mk.dipExit); st.act.dipList = mk.dipBuy && !st.dip ? (mk.dipList || []) : []; }
     return st;
   }
 }

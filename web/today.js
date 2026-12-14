@@ -203,7 +203,7 @@
     // 一句話總結：導師有要處理的事就講要處理的事，不再說「不用動作」
     const ACT = (P.advice && P.advice.items || []).filter(x => (x.level === 'red' || x.level === 'yellow') && x.kind !== 'ok' && x.kind !== 'hold');
     const sells = ACT.filter(x => /sell|stop|trim/.test(x.kind) && x.name).map(x => x.name), dipB = ACT.some(x => x.kind === 'dipbuy');
-    const hl = ACT.length ? { level: 'red', text: `今天要處理 ${ACT.length} 件事：${[sells.length ? `賣 ${[...new Set(sells)].join('、')}` : '', dipB ? '空手的錢可以買 0050' : '', ACT.filter(x => !/sell|stop|trim|dipbuy/.test(x.kind)).map(x => x.title).slice(0, 2).join('、')].filter(Boolean).join('；')}。細節看下面「導師建議」。` } : h;
+    const hl = ACT.length ? { level: 'red', text: `今天要處理 ${ACT.length} 件事：${[sells.length ? `賣 ${[...new Set(sells)].join('、')}` : '', dipB ? '空手的錢可以買成交值前 10 大（急跌買進）' : '', ACT.filter(x => !/sell|stop|trim|dipbuy/.test(x.kind)).map(x => x.title).slice(0, 2).join('、')].filter(Boolean).join('；')}。細節看下面「導師建議」。` } : h;
     const top = `<div class="brief b-${hl.level}"><div class="bt">${hl.level === 'red' ? '🔔' : '✅'} ${esc(hl.text)}</div>
       <div class="bs">${P.marketOpen ? '盤中' : '最近收盤'}｜更新 ${esc(new Date(P.at).toLocaleTimeString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false }).slice(0, 5))}<button id="pRefresh" class="ghost small">重新把脈</button></div></div>`;
     const port = cards.length ? `<div class="port">
@@ -231,8 +231,8 @@
       if (x.kind === 'hold') return '今天不用動，續抱';
       if (x.kind === 'brksell') return '月線跌破季線，明天開盤賣';
       if (x.kind === 'mkstop') return '大盤跌破 120 日線 3%，全部出場';
-      if (x.kind === 'dipbuy') return '大盤急跌：空手的錢可以買 0050';
-      if (x.kind === 'dipsell') return '大盤站回季線：0050 明天賣';
+      if (x.kind === 'dipbuy') return '大盤急跌：空手的錢平均買成交值前 10 大';
+      if (x.kind === 'dipsell') return '大盤站回季線：急跌買的股票明天全部賣';
       return '今天不用動'; };
     // 沒有需要動作的持股也列出來（綠燈），讓每一檔都看得到今天要做什麼
     const listed = new Set(A.items.map(x => x.code).filter(Boolean)); const ST4 = ['多頭強', '多頭整理', '空頭反彈', '空頭'];
@@ -342,10 +342,10 @@
       const word = ct <= -0.03 ? '重挫' : ct <= -0.015 ? '大跌' : ct < -0.005 ? '小跌' : ct <= 0.005 ? '平盤附近' : ct < 0.015 ? '小漲' : ct < 0.03 ? '大漲' : '大漲（漲幅很大）';
       lines.push(`<b>${today ? '今天' : '最近一個交易日'}加權${word}</b>（${pct(ct, 2)}）${Number.isFinite(co) ? `，櫃買${pct(co, 2)}${co < ct - 0.01 ? '，中小型股比權值股更弱' : co > ct + 0.01 ? '，中小型股比權值股強' : ''}` : ''}。`);
     }
-    if (Number.isFinite(ma60)) lines.push(idx < ma60 ? `加權在 60 日線（約 ${fmt(ma60, 0)}）<b>之下</b>，屬空頭格局：突破新高不買新股${Number.isFinite(mk && mk.ma120) ? '' : ''}；加權如果比季線低 10% 以上，空手的錢可以買 0050（急跌買大盤）。` : `加權在 60 日線（約 ${fmt(ma60, 0)}）之上，屬多頭格局${idx < ma20 ? '，但已跌破 20 日線，短線轉弱' : ''}。`);
+    if (Number.isFinite(ma60)) lines.push(idx < ma60 ? `加權在 60 日線（約 ${fmt(ma60, 0)}）<b>之下</b>，屬空頭格局：突破新高不買新股${Number.isFinite(mk && mk.ma120) ? '' : ''}；加權如果比季線低 10% 以上，空手的錢可以平均買成交值前 10 大（急跌買進）。` : `加權在 60 日線（約 ${fmt(ma60, 0)}）之上，屬多頭格局${idx < ma20 ? '，但已跌破 20 日線，短線轉弱' : ''}。`);
     if (mk && Number.isFinite(mk.r20)) lines.push(`近 5 日 ${pct(mk.r5)}、近 20 日 ${pct(mk.r20)}（到 ${mk.d} 收盤）。`);
     el.innerHTML = `<div class="mcards">${card('加權指數', t, Number.isFinite(ma60) ? `｜60 日線約 ${fmt(ma60, 0)}｜20 日線約 ${fmt(ma20, 0)}` : '', 't00')}${card('櫃買指數', o, '', 'o00')}</div>
-      <div class="assess">${lines.map(l => `<p>${l}</p>`).join('') || '<p class="muted">等待行情…</p>'}<p class="muted small" data-x>盤勢評估是依目前漲跌、均線位置整理的描述；有回測根據的是大盤濾網（季線、120 日線 3%）和急跌買大盤（季線下 10%）。</p></div>`;
+      <div class="assess">${lines.map(l => `<p>${l}</p>`).join('') || '<p class="muted">等待行情…</p>'}<p class="muted small" data-x>盤勢評估是依目前漲跌、均線位置整理的描述；有回測根據的是大盤濾網（季線、120 日線 3%）和急跌買進（季線下 10%，買成交值前 10 大）。</p></div>`;
   }
 
 

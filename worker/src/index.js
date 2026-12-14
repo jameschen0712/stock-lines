@@ -251,7 +251,7 @@ async function mentorApply(env, onlyId) {
   const Q = await quotes(['t00', ...new Set(A.map(a => a.code))]); if (!A.every(a => a.fill_price) && (!Q.t00 || Q.t00.ymd !== now.ymd)) return 'market closed';
   for (const a of A) { const q = Q[a.code]; const px = a.fill_price ? +a.fill_price : q && q.open; if (!px) continue; const st = (await D.get(`settings?select=cash,capital&user_id=eq.${a.user_id}`))[0] || {}; let cash = st.cash == null ? +st.capital || 0 : +st.cash;
     if (a.kind === 'buy') { const cost = px * a.shares; cash -= cost + Math.max(1, Math.round(cost * 0.001425));
-      await D.insert('positions', [{ user_id: a.user_id, code: a.code, name: a.name, rule: 'X', buy_date: now.date, buy_price: px, shares: a.shares, note: '導師（突破新高）' }]); }
+      await D.insert('positions', [{ user_id: a.user_id, code: a.code, name: a.name, rule: 'X', buy_date: now.date, buy_price: px, shares: a.shares, note: /^急跌/.test(a.why || '') ? '導師（急跌買進）' : '導師（突破新高）' }]); }
     else { const amt = px * a.shares; cash += amt - Math.max(1, Math.round(amt * 0.001425)) - Math.round(amt * 0.003); if (a.pos_id) await D.patch(`positions?id=eq.${a.pos_id}`, { sell_date: now.date, sell_price: px }); }
     await D.patch(`settings?user_id=eq.${a.user_id}`, { cash: Math.round(cash) }); await D.patch(`mentor_actions?id=eq.${a.id}`, { applied: true, price: px }); }
   return `applied ${A.length}`;

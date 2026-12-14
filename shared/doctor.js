@@ -311,6 +311,7 @@ export function advise(cards, market, plan, cap = MENTOR_CAP) {
   const strongTxt = strong.length ? strong.slice(0, 3).map(s => `${s.name}（${s.code}）`).join('、') : '強勢股觀察名單裡的股票';
   const items = [];
   for (const c of C) {
+    if (c.hold && (c.hold.dip || c.code === '0050')) continue; // 急跌買進的部位：大盤站回季線才賣，不照個股規則
     const H = c.hold, I = c.ind, w = H.value / total; const m20 = I.m20, belowM20 = c.price < m20;
     const deep = I.hi250 && c.price < 0.6 * I.hi250;
     const weak = c.light === 'red' || (I.state === 3 && c.price < I.m60 && I.ixRet20 > I.ret20);
@@ -354,11 +355,10 @@ export function advise(cards, market, plan, cap = MENTOR_CAP) {
     }
   }
   const MK = plan && plan.strat && plan.strat.mkt;
-  const has50 = C.some(c => c.code === '0050');
-  { const all = new Set(items.filter(x => x.kind === 'brksell').map(x => x.code)); for (let q = items.length - 1; q >= 0; q--) if (items[q].kind === 'trim' && all.has(items[q].code)) items.splice(q, 1); } // 同一檔要全賣就不用再減碼
-  if (MK && MK.dipExit && has50) items.unshift({ kind: 'dipsell', level: 'yellow', code: '0050', name: '0050', title: '大盤已站回季線', action: '照「急跌買大盤」：0050 明天開盤賣出，資金回到突破新高。', why: '急跌買大盤只抓大跌後的反彈那段，站回季線就收手。', history: '2015 起 7 次都賺、平均 +7.6%（樣本少）。', ifWrong: '' });
-  if (MK && MK.dipBuy && !has50) items.unshift({ kind: 'dipbuy', level: 'yellow', title: `大盤比季線低 10% 以上（約 ${fmt(MK.dipLine)} 以下）`, action: '照「急跌買大盤」：用空手的錢買 0050，等大盤站回季線再賣。', why: '大跌後的反彈常常很快；突破新高這時已經空手，這筆錢先放大盤。', history: '2015 起 7 次都賺、平均每次 +7.6%、平均抱 33 天；但樣本少，遇到一路跌的空頭會先虧（例如今年 11/5 進場的到現在還虧）。', ifWrong: '一路跌的話就照規則抱到站回季線，不另外停損。' });
-  if (MK && MK.stop120 && C.length) items.unshift({ kind: 'mkstop', level: 'red', title: `大盤跌破 120 日線（約 ${fmt(Math.round(MK.ma120))}）3%`, action: '照「突破新高」的大盤濾網：持股全部出場、先不買，等大盤站回 120 日線再開始。',
+  const DIPC = C.filter(c => c.hold && (c.hold.dip || c.code === '0050'));
+  if (MK && MK.dipExit && DIPC.length) items.unshift({ kind: 'dipsell', level: 'yellow', code: DIPC[0].code, name: DIPC.map(c => c.name).join('、'), title: '大盤已站回季線', action: `照「急跌買進」：${DIPC.map(c => c.name).join('、')} 明天開盤全部賣出，資金回到突破新高。`, why: '急跌買進只抓大跌後的反彈那段，站回季線就收手。', history: '2015 起 6 次急跌，買成交值前 10 大有 4 次比買 0050 好（樣本少）。', ifWrong: '' });
+  if (MK && MK.dipBuy && !DIPC.length) { const L = (MK.dipList || []).map(x => x.name).join('、'); items.unshift({ kind: 'dipbuy', level: 'yellow', title: `大盤比季線低 10% 以上（約 ${fmt(MK.dipLine)} 以下）`, action: `照「急跌買進」：空手的錢平均分成 10 份，明天開盤買成交值前 10 大${L ? `（${L}）` : ''}；等大盤站回季線再全部賣。`, why: '大跌後的反彈常常很快，成交值最大的股票反彈通常比大盤多。突破新高這時已經空手，這筆錢先放這裡。', history: '2016–2026 回測：急跌改買成交值前 10 大，整套年化比買 0050 多約 3 個百分點；但只有 6 次急跌，2018、2024 年那兩次比 0050 差。', ifWrong: '如果跌不回頭（像 2008 年），會比買 0050 虧更多；照規則抱到大盤站回季線，不另外停損。' }); }
+  if (MK && MK.stop120 && C.some(c => !(c.hold.dip || c.code === '0050'))) items.unshift({ kind: 'mkstop', level: 'red', title: `大盤跌破 120 日線（約 ${fmt(Math.round(MK.ma120))}）3%`, action: '照「突破新高」的大盤濾網：持股全部出場、先不買，等大盤站回 120 日線再開始。',
     why: '大盤濾網是這套規則裡唯一能明顯降低回檔的部分（回測最大回檔從 −45% 降到 −37% 左右，報酬還變高）。', history: '', ifWrong: '如果出場後大盤馬上反彈，等站回再進場，少賺一段是為了避開大跌。' });
   if (!items.length) items.push({ kind: 'ok', level: 'green', title: '持股配置目前沒問題', action: '照每檔卡片上的防守價和轉強線操作即可。', why: `沒有單檔超過 ${Math.round(cap * 100)}%，也沒有需要換掉的弱勢股。`, history: '', ifWrong: '' });
   return { items, strong, bull, cap };

@@ -293,3 +293,5 @@ tr.warnrow td{background:rgba(245,158,11,.12)}#stratOps h4{margin:12px 0 4px}#st
 details.fold>summary{cursor:pointer;list-style:none}details.fold>summary::-webkit-details-marker{display:none}
 details.fold>summary h2{display:inline;margin:0}details.fold>summary::before{content:'▸ ';color:#8aa0b5}details.fold[open]>summary::before{content:'▾ '}
 details.block.fold{padding-top:12px;padding-bottom:12px}details.fold[open]>summary{margin-bottom:8px}
+
+#opsBlock a{color:#7dd3fc}

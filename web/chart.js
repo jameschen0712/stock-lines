@@ -165,6 +165,8 @@
         let y0 = place(x, yAnchor + dir * (hh / 2 + 10), w, hh, dir); if (y0 == null) { y0 = Math.max(m0 + hh / 2, Math.min(m1 - hh / 2, yAnchor + dir * (hh / 2 + 10))); } // 買賣框一定要畫：真的放不下就貼著 K 棒畫
         g.strokeStyle = col; g.lineWidth = 1.5; g.beginPath(); g.moveTo(x, yAnchor + dir * 2); g.lineTo(x, y0 - dir * hh / 2); g.stroke();
         g.fillStyle = col; g.fillRect(x - w / 2, y0 - hh / 2, w, hh); g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(txt, x, y0 + 0.5); g.textAlign = 'left'; g.textBaseline = 'alphabetic'; };
+      const tri = (yA, dir, col) => { const s2 = 5, y = yA + dir * 8; g.fillStyle = col; g.beginPath(); g.moveTo(x, y); g.lineTo(x - s2, y + dir * s2 * 1.6); g.lineTo(x + s2, y + dir * s2 * 1.6); g.closePath(); g.fill(); };
+      if (VDENSE) { if (BK.b && BK.b[d]) tri(Y(rows[i].l), 1, '#dc2626'); if (BK.s && BK.s[d]) tri(Y(rows[i].h), -1, '#16a34a'); continue; } // 看好幾年時只畫小三角，放大才寫價格
       if (BK.b && BK.b[d]) box(`買 ${pr(rows[i].rc ?? rows[i].c)}`, Y(rows[i].l), 1, '#dc2626');
       if (BK.s && BK.s[d]) box(`賣 ${pr(rows[i].rc ?? rows[i].c)}`, Y(rows[i].h), -1, '#16a34a'); }
     // 賣點（回測有效的風險警示）：綠色倒三角＋「賣」，在 K 線上方
@@ -199,7 +201,9 @@
     const TFX = this.data.tf; // 分 K：換日時標日期（1 分 K 標整點）；週 K：每季標一次
     if (TFX && TFX !== 'w') { let last = null; for (let i = a; i < b; i++) { const d = rows[i].d; const key = TFX === '1m' ? d.slice(11, 13) : d.slice(5, 10); if (key !== last) { if (last != null) { const x = X(i) - bw / 2; g.fillText(TFX === '1m' ? key + ':00' : key.replace('-', '/'), x, lay.axisY + 15); g.fillStyle = C.grid; g.fillRect(x, lay.P.main[0], 1, lay.axisY - lay.P.main[0]); g.fillStyle = C.axis; } last = key; } } }
     else if (TFX === 'w') { let last = null; for (let i = a; i < b; i++) { const m = rows[i].d.slice(0, 7); const q = m.slice(0, 4) + 'Q' + Math.ceil(+m.slice(5) / 3); if (q !== last) { if (last != null && /Q1|Q3/.test(q)) { const x = X(i) - bw / 2; g.fillText(q.endsWith('Q1') ? q.slice(0, 4) : '7月', x, lay.axisY + 15); g.fillStyle = C.grid; g.fillRect(x, lay.P.main[0], 1, lay.axisY - lay.P.main[0]); g.fillStyle = C.axis; } last = q; } } }
-    else if (!this.data.blind) for (let i = a; i < b; i++) { const m = rows[i].d.slice(0, 7); if (m !== lastM) { if (lastM) { const x = X(i) - bw / 2; g.fillText(+m.slice(5) === 1 ? m.slice(0, 4) : String(+m.slice(5)) + '月', x, lay.axisY + 15); g.fillStyle = C.grid; g.fillRect(x, lay.P.main[0], 1, lay.axisY - lay.P.main[0]); g.fillStyle = C.axis; } lastM = m; } }
+    else if (!this.data.blind) { // 月份太擠時只標每季（或每年），字不會黏在一起
+      const perMonth = bw * 21, every = perMonth >= 34 ? 1 : perMonth >= 12 ? 3 : 12;
+      for (let i = a; i < b; i++) { const m = rows[i].d.slice(0, 7); if (m !== lastM) { if (lastM) { const mo = +m.slice(5); if ((mo - 1) % every === 0) { const x = X(i) - bw / 2; g.fillText(mo === 1 ? m.slice(0, 4) : String(mo) + '月', x, lay.axisY + 15); g.fillStyle = C.grid; g.fillRect(x, lay.P.main[0], 1, lay.axisY - lay.P.main[0]); g.fillStyle = C.axis; } } lastM = m; } } }
 
     // ---- 十字線 ----
     if (this.pick != null && this.pick >= a && this.pick < b) {

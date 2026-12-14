@@ -268,7 +268,8 @@ function buildScan(UA, days) {
     let sq = 0; { const b = bw(k); let mn = Infinity; for (let q = k - 120; q < k; q++) mn = Math.min(mn, bw(q)); sq = b <= mn ? 1 : 0; }
     rows.push([u.code, u.name, u.tw ? 1 : 0, u.ind, R[k].raw.c, r4(R[k].raw.c / R[k - 1].raw.c - 1), st[k], st[k - 1], run, r4(tr[k] / C[k]), r4(mo[k]), r4(fl[k]),
       r4(C[k] / C[k - 20] - 1), r4(C[k] / C[k - 60] - 1), null, Math.round(u.val20 / 1e6), C[k] > m60[k] ? 1 : 0, r4(C[k] / hh - 1), sig,
-      r4(inst), fiRun, itRun, ty5, r4(mbChg), r4(sbr), sq]);
+      r4(inst), fiRun, itRun, ty5, r4(mbChg), r4(sbr), sq,
+      (() => { let h20 = -Infinity, a = 0; for (let j = k - 20; j < k; j++) h20 = Math.max(h20, C[j]); for (let j = k - 19; j <= k; j++) a += C[j]; return C[k] > h20 && C[k] > m60[k] && a / 20 > m60[k] && u.val20 >= 5e7 ? 1 : 0; })()]); // 26：突破新高買點（個股條件）
   }
   const ord = rows.map((r, i) => [r[13], i]).filter(x => Number.isFinite(x[0])).sort((a, b) => b[0] - a[0]);
   ord.forEach(([, i], j) => { rows[i][14] = +(j / ord.length).toFixed(4); });

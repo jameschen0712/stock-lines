@@ -114,7 +114,7 @@
     try {
       const J = await LinesAPI(sb, s.code, { tf: TF }); if (J.error || !J.rows) throw new Error(J.error || '資料不足');
       const rows = J.rows, idx = J.idx.map(v => v ?? undefined);
-      const L = J.L; cur = { s, rows, L, rules: {}, swing: {}, sells: null }; chart.set({ rows, L, idx, rules: {}, swing: {}, tf: TF, noCross: TF !== 'd', user: USERLINES(s.code) }); drawBar();
+      const L = J.L; cur = { s, rows, L, rules: {}, swing: {}, sells: null }; chart.set({ rows, L, idx, rules: {}, swing: {}, brk: J.brk, tf: TF, noCross: TF !== 'd', user: USERLINES(s.code) }); drawBar();
       if ($('#fc')) $('#fc').innerHTML = TF === 'w' ? '' : '';
       { const tb = $('#tfbar'); if (tb && !(L.trend || []).some(v => Number.isFinite(v))) tb.insertAdjacentHTML('beforeend', `<div class="warnbox small">這檔的歷史不夠長（三條線要大約 144 根 K 棒才算得出來${TF === 'w' ? '，週 K 等於上市約 3 年' : ''}），所以 K 棒是灰色、趨勢線是空的，不是壞掉。</div>`); }
       const last = rows.at(-1), prev = rows.at(-2), ch = last.rc - prev.rc, pct = ch / prev.rc * 100;

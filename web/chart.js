@@ -159,7 +159,8 @@
     const BK = OWN ? this.data.brk : null; if (BK) for (let i = a; i < b; i++) { const d = rows[i].d, x = X(i), sz = Math.max(8, Math.min(12, bw * 0.8));
       const lab = (y, up, t) => { g.beginPath(); if (up) { g.moveTo(x, y); g.lineTo(x - sz, y + sz * 1.6); g.lineTo(x + sz, y + sz * 1.6); } else { g.moveTo(x, y); g.lineTo(x - sz, y - sz * 1.6); g.lineTo(x + sz, y - sz * 1.6); } g.closePath();
         g.fillStyle = up ? '#dc2626' : '#16a34a'; g.strokeStyle = '#fff'; g.lineWidth = 1.2; g.fill(); g.stroke(); g.fillStyle = '#fff'; g.font = `bold ${Math.round(sz * 0.85)}px system-ui`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(t, x, up ? y + sz * 1.05 : y - sz * 1.05); g.textAlign = 'left'; g.textBaseline = 'alphabetic'; };
-      const pr = v => fmt(v, v >= 1000 ? 0 : 2);
+      const NT = this.data.tf && this.data.tf !== 'd'; // 週 K／分 K：買賣是哪一天的日 K 決定的，這裡只標位置，不寫價格
+      const pr = v => NT ? '' : fmt(v, v >= 1000 ? 0 : 2);
       // 買賣點：只畫一個寫著「買／賣＋價格」的方框，用細線指到那根 K 棒（方框會自動避開別的字）
       const box = (txt, yAnchor, dir, col) => { g.font = 'bold 11px system-ui, sans-serif'; const w = g.measureText(txt).width + 10, hh = 17;
         let y0 = place(x, yAnchor + dir * (hh / 2 + 10), w, hh, dir); if (y0 == null) { y0 = Math.max(m0 + hh / 2, Math.min(m1 - hh / 2, yAnchor + dir * (hh / 2 + 10))); } // 買賣框一定要畫：真的放不下就貼著 K 棒畫

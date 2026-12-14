@@ -136,6 +136,12 @@ export async function onRequestGet({ request, env }) {
       if (T.length) { const W = T.filter(t => t.r > 0), Lo = T.filter(t => t.r <= 0); const tot = T.reduce((a, t) => a * (1 + t.r), 1) - 1;
         brk.st = { n: T.length, w: W.length, l: Lo.length, tot: r4(tot), aw: W.length ? r4(W.reduce((a, t) => a + t.r, 0) / W.length) : null, al: Lo.length ? r4(Lo.reduce((a, t) => a + t.r, 0) / Lo.length) : null,
           pk: r4(T.reduce((a, t) => a + t.pk, 0) / T.length), avg: r4(T.reduce((a, t) => a + t.r, 0) / T.length), from: T[0].d0, hold: bp ? { d: bd, r: r4(RT(bi, E - 1) + 0.00585) } : null, bh: (() => { const i0 = rows.findIndex(r => r.d === T[0].d0); return r4((C[E - 1] - C[i0]) / (rows[i0].rc ?? C[i0])); })() }; } }
+    // 週 K、分 K 也標買賣點：用日 K 算好的買賣日期，標到那一週／那一天的 K 棒上
+    if (tf !== 'd' && code !== 't00' && code !== 'o00' && !until) { try {
+      const r = await fetch(new URL(`/api/lines?code=${encodeURIComponent(code)}&tf=d&n=5`, request.url), { headers: { Authorization: request.headers.get('Authorization') || '' } }); const J = await r.json();
+      if (J && J.brk) { const B = J.brk; brk = { b: {}, s: {}, wk: {} }; const keyOf = d => tf === 'w' ? (t => new Date(t - ((t.getUTCDay() + 6) % 7) * 864e5).toISOString().slice(0, 10))(new Date(d.slice(0, 10) + 'T00:00:00Z')) : d.slice(0, 10);
+        const first = new Map(); for (const r of rows) { const k = keyOf(r.d); if (!first.has(k)) first.set(k, r.d); } // 每一週／每一天的第一根（週 K 每週只有一根）
+        const at = d => first.get(keyOf(d)); for (const d of Object.keys(B.b || {})) { const x = at(d); if (x) { brk.b[x] = 1; if (B.wk && d in B.wk) brk.wk[x] = B.wk[d]; } } for (const d of Object.keys(B.s || {})) { const x = at(d); if (x) brk.s[x] = 1; } } } catch (e) { } }
     // 只回傳最後 nMax 根（指標已經用完整資料算好）
     const s0 = Math.max(0, rows.length - nMax - (ghostFrom != null ? rows.length - ghostFrom : 0));
     const cut = a => a.slice(s0);

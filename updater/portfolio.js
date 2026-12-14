@@ -8,6 +8,13 @@ const KEYS = ['gm', 'mom', 'brk', 'safe'], SLOTS = 10, CAP = 1e6, FEE = 0.001425
 const fee = a => Math.max(1, Math.round(a * FEE));
 const r2 = v => Math.round(v * 100) / 100;
 const sma = (a, n, k) => { let t = 0; for (let j = k - n + 1; j <= k; j++) t += a[j]; return t / n; };
+// K 棒狀態（0 多頭強、1 多頭整理、2 空頭反彈、3 空頭），和網站同一套公式；每檔只算一次
+function stK(s) { if (!s) return null; if (s._st) return s._st; const R = s.R, C = s.C, n = C.length; if (n < 150) return (s._st = null);
+  const m = (k, w) => { let t = 0; for (let j = k - w + 1; j <= k; j++) t += C[j]; return t / w; }; const X = C.map((c, k) => k >= 71 ? c - m(k, 72) : NaN);
+  const P = R.map(r => (r.h + r.l + r.c) / 3), V = R.map(r => (r.raw && r.raw.v) || r.v || 0); let U = 0, D = 0; const a = 2 / 9; const st = new Array(n).fill(null);
+  for (let k = 0; k < n; k++) { const up = k ? Math.max(P[k] - P[k - 1], 0) * V[k] : 0, dn = k ? Math.max(P[k - 1] - P[k], 0) * V[k] : 0; U = k ? U + a * (up - U) : up; D = k ? D + a * (dn - D) : dn;
+    if (k < 143) continue; const tr = X[k] - X[k - 72], mo = C[k] / m(k, 26) - 1, q = U / (U + D) - 0.5, fl = Number.isFinite(q) ? q : 0; const u = mo > 0 || (tr > 0 && fl > 0); st[k] = tr > 0 ? (u ? 0 : 1) : (u ? 2 : 3); }
+  return (s._st = st); }
 
 function step(prevPlan, plan, rowsByCode, index) {
   const d = plan.d, days = index.map(r => r.d), n = days.length, IX = index.map(r => +r.c);
@@ -85,7 +92,7 @@ function step(prevPlan, plan, rowsByCode, index) {
     for (const h of st.hold) { const s = S(h.code); h.exit = null; h.px = s ? s.R[s.k].raw.c : h.ep; if (!s) continue; const { C, k, off } = s; h.name = h.name || names[h.code] || h.code;
       if (key === 'safe') { const i0 = days.indexOf(h.d); h.left = i0 >= 0 ? 40 - (n - 1 - i0) : null; continue; }
       if (key === 'brk') { const m20 = sma(C, 20, k), m60 = sma(C, 60, k); const i0 = s.R.findIndex(r => r.d >= h.d); let pk = -Infinity; if (i0 >= 0) for (let q = i0; q <= k; q++) pk = Math.max(pk, C[q]); const g = i0 >= 0 ? (pk - C[i0]) / s.R[i0].raw.c : 0; h.pk = +g.toFixed(4);
-        if (m20 < m60) h.exit = 'm2060'; else if (g >= 0.5 && sma(C, 10, k) < m20) h.exit = 'big1020'; else if (stop120) h.exit = 'mk120';
+        const S3 = stK(s); if (m20 < m60) h.exit = 'm2060'; else if (g >= 0.3 && S3 && S3[k] === 1 && S3[k - 1] === 1 && S3[k - 2] === 1) h.exit = 'weak3'; else if (stop120) h.exit = 'mk120';
         const s59 = C.slice(k - 58, k + 1).reduce((a, b) => a + b, 0), s19 = C.slice(k - 18, k + 1).reduce((a, b) => a + b, 0); h.thr = r2((s59 - 3 * s19) / 2 + off); h.thrWhy = '月線跌破季線'; }
       else { if (C[k] < sma(C, 60, k)) h.exit = 'ma60'; else if (ix < tx60 * 0.97) h.exit = 'mk';
         const s59 = C.slice(k - 58, k + 1).reduce((a, b) => a + b, 0); h.thr = r2(s59 / 59 + off); h.thrWhy = '跌破季線'; } }

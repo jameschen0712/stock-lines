@@ -113,7 +113,7 @@ export async function onRequestGet({ request, env }) {
       for (let i = 61; i < E; i++) { const m60 = ma(C, 60, i), m20 = ma(C, 20, i), p20 = ma(C, 20, i - 1), p60 = ma(C, 60, i - 1); const ok = true, stop = false; // 圖上買賣點只看個股自己的 K 線（大盤濾網由使用者自己判斷，今日操作／雷達另外提醒）
         const hi = k => { let h = -Infinity; for (let q = k - 20; q < k; q++) h = Math.max(h, C[q]); return C[k] > h && C[k] > ma(C, 60, k) && ma(C, 20, k) > ma(C, 60, k) && L.state[k] !== 2; }; // K 棒還在空頭反彈的突破不算買點
         if (!holding && ok && hi(i)) { brk.b[rows[i].d] = 1; holding = true; b0 = i; pk = C[i]; }
-        else if (holding) { pk = Math.max(pk, C[i]); const big = (pk - C[b0]) / (rows[b0].rc ?? C[b0]) >= 0.5 && ma(C, 10, i) < m20; // 賺過 50% 後：10 日線跌破月線就賣
+        else if (holding) { pk = Math.max(pk, C[i]); const big = (pk - C[b0]) / (rows[b0].rc ?? C[b0]) >= 0.3 && L.state[i] === 1 && L.state[i - 1] === 1 && L.state[i - 2] === 1; // 賺過 30% 後：K 棒連 3 天多頭整理（多頭轉弱）就賣
           if (m20 < m60 || stop || big) { brk.s[rows[i].d] = 1; holding = false; } } }
       // 突破但月線還在季線下（還不是買點）：只標每段的第一天，讓使用者看得到它在突破
       brk.w = {}; { let hold2 = false, prevW = false; for (let i = 61; i < E; i++) { const d = rows[i].d; if (brk.b[d]) hold2 = true; else if (brk.s[d]) hold2 = false;

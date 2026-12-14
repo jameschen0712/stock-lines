@@ -214,7 +214,7 @@ async function mentorPlan(env, onlyUser) {
   const users = await loadMentors(D, onlyUser); let n = 0;
   for (const u of users) {
     if (!onlyUser && (await D.get(`alerts_sent?select=key&user_id=eq.${u.user_id}&key=eq.mentor-${plan.d}`)).length) continue;
-    const hist = {}; for (const p of u.pos) hist[p.code] = hist[p.code] || await closes(D, p.code, 80).catch(() => []);
+    const hist = {}; for (const p of u.pos) hist[p.code] = hist[p.code] || await closes(D, p.code, 200).catch(() => []);
     const A = advise({ pos: u.pos, cash: u.cash, plan }, hist);
     for (const h of [...A.hold, ...A.sells]) if (h.thr) await D.patch(`positions?id=eq.${h.id}`, { m60_thr: h.thr }).catch(() => {});
     await D.upsert('mentor_equity', [{ user_id: u.user_id, d: plan.d, equity: A.equity }]).catch(() => {});

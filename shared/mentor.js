@@ -18,7 +18,8 @@ export function advise({ pos, cash, plan }, hist) {
       below = sma(C, 20, k) < sma(C, 60, k); // 月線跌破季線
       const s59 = C.slice(k - 58, k + 1).reduce((a, b) => a + b, 0), s19 = C.slice(k - 18, k + 1).reduce((a, b) => a + b, 0); thr = (s59 - 3 * s19) / 2 + off; } // 明天收盤低於這個價，月線就會跌破季線
     const shortRule = ['A', 'B', 'P'].includes(p.rule) && p.tp;
-    const why = shortRule ? null : below ? '月線跌破季線' : mkSell ? '大盤跌破 120 日線 3%' : null;
+    const isEtf = p.code === '0050'; // 大盤急跌時買的 0050：站回季線才賣，不照個股規則
+    const why = shortRule ? null : isEtf ? (mk && mk.dipExit ? '大盤站回季線（急跌買大盤的出場）' : null) : below ? '月線跌破季線' : mkSell ? '大盤跌破 120 日線 3%' : null;
     const item = { ...p, last, thr: thr && Math.round(thr * 100) / 100, why };
     if (why) sells.push(item); else hold.push(item);
   }
@@ -29,6 +30,8 @@ export function advise({ pos, cash, plan }, hist) {
   if (mkUp && !mkSell) for (const x of L) { if (hold.length + buys.length >= SLOTS) break; if (held.has(x.code)) continue;
     const amt = Math.min(per, avail); if (amt < per * 0.3) break; const sh = Math.floor(amt / (x.close * (1 + FEE))); if (sh < 1) continue;
     buys.push({ code: x.code, name: x.name, shares: sh, close: x.close, limit: Math.round(x.close * 1.1 * 100) / 100, why: '創 20 日新高、站上季線' }); avail -= sh * x.close * (1 + FEE); }
+  // 大盤急跌買大盤：加權比季線低 10%、手上沒有 0050 → 用空手的錢買 0050（站回季線再賣）
+  if (mk && mk.dipBuy && mk.etf && !held.has('0050') && avail > 0) { const sh = Math.floor(avail / (mk.etf.close * (1 + FEE))); if (sh > 0) { buys.push({ code: '0050', name: mk.etf.name, shares: sh, close: mk.etf.close, limit: Math.round(mk.etf.close * 1.1 * 100) / 100, why: `大盤比季線低 10% 以上（收盤 ${Math.round(mk.close)}，季線 ${Math.round(mk.ma60)}）：用空手的錢買大盤，站回季線再賣。過去 7 次都賺、平均 +7.6%，但樣本少，遇到一路跌的空頭會先虧` }); avail -= sh * mk.etf.close * (1 + FEE); } }
   const spare = L.filter(x => !held.has(x.code) && !buys.some(b => b.code === x.code)).slice(0, 8).map(x => ({ code: x.code, name: x.name, close: x.close }));
   return { spare, d: plan.d, equity: Math.round(equity), cash: Math.round(cash), per: Math.round(per), sells, buys, hold, mkUp, mkSell, ixSellBelow: port.tx120 ? Math.round(port.tx120 * 0.97) : port.ixSellBelow, ixBuyAbove: port.ixBuyAbove };
 }

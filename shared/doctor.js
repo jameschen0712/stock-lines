@@ -339,6 +339,9 @@ export function advise(cards, market, plan, cap = MENTOR_CAP) {
     }
   }
   const MK = plan && plan.strat && plan.strat.mkt;
+  const has50 = C.some(c => c.code === '0050');
+  if (MK && MK.dipExit && has50) items.unshift({ kind: 'dipsell', level: 'yellow', code: '0050', name: '0050', title: '大盤已站回季線', action: '照「急跌買大盤」：0050 明天開盤賣出，資金回到突破新高。', why: '急跌買大盤只抓大跌後的反彈那段，站回季線就收手。', history: '2015 起 7 次都賺、平均 +7.6%（樣本少）。', ifWrong: '' });
+  if (MK && MK.dipBuy && !has50) items.unshift({ kind: 'dipbuy', level: 'yellow', title: `大盤比季線低 10% 以上（約 ${fmt(MK.dipLine)} 以下）`, action: '照「急跌買大盤」：用空手的錢買 0050，等大盤站回季線再賣。', why: '大跌後的反彈常常很快；突破新高這時已經空手，這筆錢先放大盤。', history: '2015 起 7 次都賺、平均每次 +7.6%、平均抱 33 天；但樣本少，遇到一路跌的空頭會先虧（例如今年 11/5 進場的到現在還虧）。', ifWrong: '一路跌的話就照規則抱到站回季線，不另外停損。' });
   if (MK && MK.stop120 && C.length) items.unshift({ kind: 'mkstop', level: 'red', title: `大盤跌破 120 日線（約 ${fmt(Math.round(MK.ma120))}）3%`, action: '照「突破新高」的大盤濾網：持股全部出場、先不買，等大盤站回 120 日線再開始。',
     why: '大盤濾網是這套規則裡唯一能明顯降低回檔的部分（回測最大回檔從 −45% 降到 −37% 左右，報酬還變高）。', history: '', ifWrong: '如果出場後大盤馬上反彈，等站回再進場，少賺一段是為了避開大跌。' });
   if (!items.length) items.push({ kind: 'ok', level: 'green', title: '持股配置目前沒問題', action: '照每檔卡片上的防守價和轉強線操作即可。', why: `沒有單檔超過 ${Math.round(cap * 100)}%，也沒有需要換掉的弱勢股。`, history: '', ifWrong: '' });

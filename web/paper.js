@@ -157,6 +157,8 @@
       if (x.kind === 'switch-wait') return { t: '今天續抱，不換股' };
       if (x.kind === 'brksell') return { t: '月線跌破季線，賣出', sell: p ? [x.code, +p.shares] : null };
       if (x.kind === 'mkstop') return { t: '大盤跌破 120 日線 3%，全部出場' };
+      if (x.kind === 'dipbuy') return { t: '大盤急跌：空手的錢可以買 0050' };
+      if (x.kind === 'dipsell') return { t: '大盤站回季線：0050 賣出', sell: null };
       return { t: '今天不用動' }; };
     // 沒有需要動作的模擬持股也列出來（綠燈）
     const PC = ((S.pulse && S.pulse.cards) || []).filter(c => !c.error && c.hold); const listed = new Set(((A && A.items) || []).map(x => x.code).filter(Boolean)); const totV = PC.reduce((a, c) => a + c.hold.value, 0);

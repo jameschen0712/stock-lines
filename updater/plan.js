@@ -220,7 +220,10 @@ function buildPlan(stocks, rowsByCode, index, chips = {}) {
         mom: { cut: +cut('mom', 'r120').toFixed(4), list: top('r120', 120).map(x => [x.u.code, x.u.name, raw(x.u, x.u.n - 120), x.t.bull ? 1 : 0]) },
         brk: { list: SU.filter(x => { if (x.t.hi) return false; const C = x.u.C, n = x.u.n; let a = 0, b = 0; for (let j = n - 20; j < n; j++) a += C[j]; for (let j = n - 60; j < n; j++) b += C[j]; return a / 20 > b / 60; }).map(x => { const u = x.u, n = u.n; let hh = -Infinity, s59 = 0; for (let j = n - 20; j < n; j++) hh = Math.max(hh, u.C[j]); for (let j = n - 59; j < n; j++) s59 += u.C[j];
           const off = u.R[n - 1].raw.c - u.C[n - 1]; return [u.code, u.name, +(hh + off).toFixed(2), +(s59 / 59 + off).toFixed(2), u.R[n - 1].raw.c, Math.round(u.val20)]; }).filter(z => z[4] >= z[2] * 0.95).sort((a, b) => b[5] - a[5]).slice(0, 120) } }; }
-    strat.mkt = { above60: mk, close: IX[N - 1], ma60: +TX60[N - 1].toFixed(2), exit: IX[N - 1] < TX60[N - 1] * 0.97, ma120: +TX120[N - 1].toFixed(2), stop120 };
+    // 大盤急跌買大盤：加權比季線低 10% → 用空手的錢買 0050；站回季線 → 賣（2015 起 7 次全賺、平均 +7.6%；樣本少）
+    const E50 = rowsByCode['0050']; const etf = E50 && E50.length && E50[E50.length - 1].d === d ? { code: '0050', name: '元大台灣50', close: E50[E50.length - 1].c } : null;
+    strat.mkt = { above60: mk, close: IX[N - 1], ma60: +TX60[N - 1].toFixed(2), exit: IX[N - 1] < TX60[N - 1] * 0.97, ma120: +TX120[N - 1].toFixed(2), stop120,
+      dipBuy: IX[N - 1] < TX60[N - 1] * 0.9, dipExit: IX[N - 1] > TX60[N - 1], dipLine: Math.round(TX60[N - 1] * 0.9), etf };
   }
   const { scan, breadth } = buildScan(UA, days);
   // 2026-12-14 重新回測（含股息、扣成本，和同一天隨便買比）：波段和短線買點的勝率主要來自「大跌後的時機」，

@@ -16,6 +16,9 @@ async function makePlan() {
     const part = await selectAll(`prices?select=code,d,o,h,l,c,v,ref&code=in.(${codes})&d=gte.${from}&order=code,d`);
     for (const r of part) { if (!want.has(r.code) || !days.has(r.d)) continue; (rows[r.code] = rows[r.code] || []).push({ d: r.d, o: +r.o, h: +r.h, l: +r.l, c: +r.c, v: +r.v, ref: r.ref == null ? null : +r.ref, x: r.ref == null }); }
   }
+  // 0050（大盤急跌時用空手的錢買大盤）：也讀進來給模擬持股和導師用
+  try { const E = await selectAll(`prices?select=code,d,o,h,l,c,v,ref&code=eq.0050&d=gte.${from}&order=d`); const L = E.filter(r => days.has(r.d)).map(r => ({ d: r.d, o: +r.o, h: +r.h, l: +r.l, c: +r.c, v: +r.v, ref: r.ref == null ? null : +r.ref }));
+    if (L.length) rows['0050'] = L; console.log('0050', L.length, '天'); } catch (e) { console.log('0050 讀取失敗：', e.message); }
   for (const k in rows) if (rows[k].length) rows[k][0].x = false;
   // 籌碼：最近 5 個交易日的三大法人買賣超（張）
   // 雷達用：最近 25 個交易日每天的籌碼（外資、投信、自營、融資、融券），掛在 stocks 上

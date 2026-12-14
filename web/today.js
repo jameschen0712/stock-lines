@@ -227,6 +227,8 @@
       if (x.kind === 'hold') return '今天不用動，續抱';
       if (x.kind === 'brksell') return '月線跌破季線，明天開盤賣';
       if (x.kind === 'mkstop') return '大盤跌破 120 日線 3%，全部出場';
+      if (x.kind === 'dipbuy') return '大盤急跌：空手的錢可以買 0050';
+      if (x.kind === 'dipsell') return '大盤站回季線：0050 明天賣';
       return '今天不用動'; };
     // 沒有需要動作的持股也列出來（綠燈），讓每一檔都看得到今天要做什麼
     const listed = new Set(A.items.map(x => x.code).filter(Boolean)); const ST4 = ['多頭強', '多頭整理', '空頭反彈', '空頭'];

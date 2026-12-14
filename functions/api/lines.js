@@ -73,6 +73,11 @@ export async function onRequestGet({ request, env }) {
           const last = raw.length ? raw.at(-1).d : '', first = raw.length ? raw[0].d : '9999';
           const v20 = raw.slice(-20).reduce((a, r) => a + r.v, 0) / Math.max(1, Math.min(20, raw.length));
           raw = yb.filter(b => b.d < first).concat(raw, yb.filter(b => b.d > last)).map(r => ({ ...r, v: r.v == null ? v20 : r.v }));
+          // 今天盤中的 K 棒：用即時報價（15 秒快取）蓋過日線（日線快取 30 分鐘，開盤後常常還沒有今天這根）
+          if (q.traded && q.date && q.open && q.high && q.low && q.date > last && (!raw.length || q.date >= raw.at(-1).d)) {
+            const bar = { d: q.date, o: q.open, h: Math.max(q.high, q.price), l: Math.min(q.low, q.price), c: q.price, v: code === 't00' ? v20 : (q.vol || 0) * 1000, ref: null, live: 1 };
+            if (raw.length && raw.at(-1).d === q.date) raw[raw.length - 1] = bar; else raw.push(bar);
+          }
           for (const b of YD.t00 || []) if (!(b.d in IX)) IX[b.d] = b.c; }
       }
       if (raw.length < 30) return json({ error: '資料不足', n: raw.length }, 200);
@@ -107,6 +112,6 @@ export async function onRequestGet({ request, env }) {
     return json({ code, tf, until, ghostFrom: ghostFrom != null ? ghostFrom - s0 : null,
       rows: cut(rows).map(r => ({ d: r.d, o: r2(r.o), h: r2(r.h), l: r2(r.l), c: r2(r.c), v: Math.round(r.v || 0), ro: r2(r.ro), rh: r2(r.rh), rl: r2(r.rl), rc: r2(r.rc), ref: r.ref == null ? null : r2(r.ref), adj: r2(r.adj || 0), ...(r.ghost ? { ghost: 1 } : {}) })),
       L: { trend: cut(L.trend).map(r4), flow: cut(L.flow).map(r4), mom: cut(L.mom).map(r4), state: cut(L.state), sig: cut(L.sig), m26: cut(L.m26).map(r2) },
-      idx: cut(idx), sells, fc, now: { state: L.state[k], mom: r4(L.mom[k]), above } }, 200, until ? 'private, max-age=3600' : 'private, max-age=60');
+      idx: cut(idx), sells, fc, now: { state: L.state[k], mom: r4(L.mom[k]), above } }, 200, until ? 'private, max-age=3600' : 'private, max-age=20');
   } catch (e) { return json({ error: e.message }, 502); }
 }

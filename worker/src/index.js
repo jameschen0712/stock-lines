@@ -437,7 +437,7 @@ async function daily(env, onlyUser) {
       for (const c of P.cards) {
         if (c.error) { L.push(`${esc(c.name || c.code)}：${esc(c.error)}`); continue; }
         const H = c.hold;
-        L.push([`${LIGHT[c.light]} ${nm(c)} ${pxLine(c)}　損益 ${pct(H.pnlPct)}`,
+        L.push([`${LIGHT[c.light]} ${nm(c)} ${pxLine(c)}　損益 ${pct(H.pnlPct)}${H.peakPct != null && H.peakPct > H.pnlPct + 0.005 ? `（買進後最高 ${pct(H.peakPct)}）` : ''}`,
           `→ <b>${esc(c.head)}</b>`,
           c.chips && c.chips.read.length ? '籌碼：' + esc(c.chips.read.join('；')) : '',
           `關鍵價：${esc(keyLv(c))}`,

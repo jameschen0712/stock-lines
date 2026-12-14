@@ -224,8 +224,18 @@
       if (x.kind === 'sellsig') return `出現賣點，今天賣一半（${fmt(x.sh, 0)} 股）`;
       if (x.kind === 'switch') return '今天可以賣出，換到強勢股';
       if (x.kind === 'switch-wait') return '今天續抱，不殺低換股';
+      if (x.kind === 'hold') return '今天不用動，續抱';
       return '今天不用動'; };
-    const it = A.items.map(x => `<div class="adv a-${x.level}">
+    // 沒有需要動作的持股也列出來（綠燈），讓每一檔都看得到今天要做什麼
+    const listed = new Set(A.items.map(x => x.code).filter(Boolean)); const ST4 = ['多頭強', '多頭整理', '空頭反彈', '空頭'];
+    const HC = (P.cards || []).filter(c => !c.error && c.hold); const tot = HC.reduce((a, c) => a + c.hold.value, 0);
+    const extra = HC.filter(c => !listed.has(c.code)).map(c => { const w = tot ? c.hold.value / tot : 0; const lv = k => (c.levels || []).find(l => l.key === k); const lo = lv('lo20'), m20 = lv('m20');
+      const why = [`占持股 ${Math.round(w * 100)}%（上限 ${Math.round(A.cap * 100)}%）`, '沒有出現回測有效的賣點', w < 0.03 ? '比重很小（不到 3%），不需要換股' : c.light === 'red' ? '' : '不算弱勢股'].filter(Boolean).join('，');
+      return { kind: 'hold', level: 'green', code: c.code, name: c.name, title: `${c.name}：今天不用動`,
+        action: `續抱。${lo ? `防守價 ${fmt(lo.price)}（近 20 個交易日低點），收盤跌破再處理。` : ''}${m20 ? `20 日線 ${fmt(m20.price)}。` : ''}`,
+        why: why + (c.ind && c.ind.state != null ? `。K 棒目前是「${ST4[c.ind.state]}」。` : '。') }; });
+    const ITEMS = A.items.filter(x => !(x.kind === 'ok' && extra.length)).concat(extra);
+    const it = ITEMS.map(x => `<div class="adv a-${x.level}">
       <div class="at">${x.level === 'red' ? '🔴' : x.level === 'yellow' ? '🟡' : '🟢'} ${x.name ? esc(x.name) + '：' : ''}<b>${esc(today(x))}</b></div>
       <details><summary>怎麼做、為什麼？</summary>
         <p><b>${esc(x.title)}</b></p><p><b>怎麼做：</b>${esc(x.action)}</p>

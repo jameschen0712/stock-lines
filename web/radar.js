@@ -139,6 +139,7 @@
     return b.length ? `<span class="chips">${b.join('')}</span>` : '';
   }
   function renderList() {
+    { const bx = $('#rview'); if (bx && bx.parentNode === $('#rlist')) $('#rlist').before(bx); } // 先把展開的 K 線圖移出來，重畫名單才不會不見
     LIST = filtered(); $('#lcnt').textContent = `${LIST.length} 檔`;
     const isBrk = false;
     const top10 = new Set(isBrk ? S.filter(r => r[K.brk] === 1).sort((a, b) => b[K.val] - a[K.val]).slice(0, 10).map(r => r[K.code]) : []);
@@ -152,7 +153,7 @@
         <span class="rn">${rk != null ? `前 ${Math.max(1, Math.round(rk * 100))}%` : '—'}</span><span class="rn">${r[K.val] >= 100 ? fmt(r[K.val] / 100, 1) + ' 億' : r[K.val] + ' 百萬'}</span></div>`; }).join('') : '<p class="muted">沒有符合的股票，試著放寬篩選。</p>';
     $('#rmore').classList.toggle('hidden', LIST.length <= SHOW); $('#rmore').textContent = `顯示更多（還有 ${LIST.length - SHOW} 檔）`;
     document.querySelectorAll('.rrow.tap').forEach(x => x.onclick = () => view(x.dataset.code));
-    if (VIEW) posRefresh();
+    if (VIEW) { posRefresh(); const row = document.querySelector(`.rrow.tap[data-code="${VIEW}"]`); if (row) row.after($('#rview')); }
   }
   $('#rmore').onclick = () => { SHOW += 100; renderList(); };
   ['fturn', 'fmk', 'find', 'fval', 'fsort'].forEach(id => $('#' + id).onchange = e => { F[{ fturn: 'turn', fmk: 'mk', find: 'ind', fval: 'val', fsort: 'sort' }[id]] = e.target.value; applyF(); });
@@ -175,7 +176,9 @@
     const m = box.querySelector('.mini'); const old = m.querySelector('canvas'); const cv = old.cloneNode(); old.replaceWith(cv); m.querySelector('.mtitle').textContent = '讀取中…';
     MiniChart(sb, code, m, []); posRefresh(); $('#rvbar').classList.remove('hidden');
     document.querySelectorAll('.rrow.tap').forEach(x => x.classList.toggle('on', x.dataset.code === code));
-    if (!fromNav) box.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    // K 線圖直接展開在點的那一列下面（不用跳到最上面）
+    const row = document.querySelector(`.rrow.tap[data-code="${code}"]`); if (row) row.after(box);
+    if (row) row.scrollIntoView({ behavior: fromNav ? 'auto' : 'smooth', block: 'start' });
   }
   const step = d => { const O = ORDER(); if (!O.length) return; let k = O.indexOf(VIEW); k = k < 0 ? 0 : (k + d + O.length) % O.length; if (k >= SHOW) { SHOW = k + 50; renderList(); } view(O[k], true); };
   document.addEventListener('keydown', e => { if (!VIEW || /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) return; if (e.key === 'ArrowRight') { e.preventDefault(); step(1); } else if (e.key === 'ArrowLeft') { e.preventDefault(); step(-1); } });

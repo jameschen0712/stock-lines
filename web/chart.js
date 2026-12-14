@@ -156,10 +156,14 @@
     const BK = OWN ? this.data.brk : null; if (BK) for (let i = a; i < b; i++) { const d = rows[i].d, x = X(i), sz = Math.max(8, Math.min(12, bw * 0.8));
       const lab = (y, up, t) => { g.beginPath(); if (up) { g.moveTo(x, y); g.lineTo(x - sz, y + sz * 1.6); g.lineTo(x + sz, y + sz * 1.6); } else { g.moveTo(x, y); g.lineTo(x - sz, y - sz * 1.6); g.lineTo(x + sz, y - sz * 1.6); } g.closePath();
         g.fillStyle = up ? '#dc2626' : '#16a34a'; g.strokeStyle = '#fff'; g.lineWidth = 1.2; g.fill(); g.stroke(); g.fillStyle = '#fff'; g.font = `bold ${Math.round(sz * 0.85)}px system-ui`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(t, x, up ? y + sz * 1.05 : y - sz * 1.05); g.textAlign = 'left'; g.textBaseline = 'alphabetic'; };
-      const pr = v => fmt(v, v >= 1000 ? 0 : 2), tag = (txt, x0, y0, col, dir) => { g.font = 'bold 11px system-ui, sans-serif'; const w = g.measureText(txt).width + 8; y0 = place(x0, y0, w, 16, dir || 1); g.fillStyle = col; g.fillRect(x0 - w / 2, y0 - 8, w, 16); g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(txt, x0, y0); g.textAlign = 'left'; g.textBaseline = 'alphabetic'; };
-      const tdn = TURN && TR[i] === 'up' ? 26 : 0, tup = TURN && TR[i] === 'dn' ? 26 : 0;
-      if (BK.b && BK.b[d]) { const y = Y(rows[i].l) + 10 + tdn; lab(y, true, '買'); tag(`買 ${pr(rows[i].rc ?? rows[i].c)}`, x, y + sz * 1.6 + 12, '#dc2626', 1); }
-      if (BK.s && BK.s[d]) { const y = Y(rows[i].h) - 10 - tup - (this.data.sells && this.data.sells[d] ? 22 : 0); lab(y, false, '賣'); tag(`賣 ${pr(rows[i].rc ?? rows[i].c)}`, x, y - sz * 1.6 - 12, '#16a34a', -1); } }
+      const pr = v => fmt(v, v >= 1000 ? 0 : 2);
+      // 買賣點：只畫一個寫著「買／賣＋價格」的方框，用細線指到那根 K 棒（方框會自動避開別的字）
+      const box = (txt, yAnchor, dir, col) => { g.font = 'bold 11px system-ui, sans-serif'; const w = g.measureText(txt).width + 10, hh = 17;
+        const y0 = place(x, yAnchor + dir * (hh / 2 + 10), w, hh, dir);
+        g.strokeStyle = col; g.lineWidth = 1.5; g.beginPath(); g.moveTo(x, yAnchor + dir * 2); g.lineTo(x, y0 - dir * hh / 2); g.stroke();
+        g.fillStyle = col; g.fillRect(x - w / 2, y0 - hh / 2, w, hh); g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(txt, x, y0 + 0.5); g.textAlign = 'left'; g.textBaseline = 'alphabetic'; };
+      if (BK.b && BK.b[d]) box(`買 ${pr(rows[i].rc ?? rows[i].c)}`, Y(rows[i].l), 1, '#dc2626');
+      if (BK.s && BK.s[d]) box(`賣 ${pr(rows[i].rc ?? rows[i].c)}`, Y(rows[i].h), -1, '#16a34a'); }
     // 賣點（回測有效的風險警示）：綠色倒三角＋「賣」，在 K 線上方
     const SL = OWN && !this.data.mini ? this.data.sells : null; /* 風險提醒只在大圖顯示 */ if (SL) for (let i = a; i < b; i++) {
       const t = SL[rows[i].d]; if (!t) continue; const x = X(i), sz = Math.max(7, Math.min(11, bw * 0.7)), y = Y(rows[i].h) - 10 - (TR[i] === 'dn' ? 6 + off : 0);

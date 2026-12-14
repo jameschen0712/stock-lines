@@ -24,8 +24,8 @@
     document.querySelectorAll('[data-stars]').forEach(el => el.innerHTML = starHtml(el.dataset.stars)); }
   // 不重畫整頁，只更新價格、漲跌、星星（備註輸入、展開的圖都不受影響）
   function patchRows() { for (const a of document.querySelectorAll('.buyc[data-code]')) { const c = a.dataset.code, q = Q[c] || {}; const chg = q.price && q.prev ? q.price / q.prev - 1 : NaN;
-      const px = a.querySelector('[data-px]'), ch = a.querySelector('[data-chg]'); if (px) { px.textContent = fmt(q.price); px.className = 'px ' + cls(chg); } if (ch) { ch.textContent = pct(chg, 2); ch.className = cls(chg); } }
-    const st = document.querySelector('#status .muted'); if (st) st.textContent = '行情 ' + (QAT || '—'); }
+      const px = a.querySelector('[data-px]'), ch = a.querySelector('[data-chg]'); const set = (el, t, k) => { if (el && el.textContent !== t) el.textContent = t; if (el && el.className !== k) el.className = k; }; set(px, fmt(q.price), 'px ' + cls(chg)); set(ch, pct(chg, 2), cls(chg)); }
+    const st = document.querySelector('#status .muted'); if (st && st.textContent !== '行情 ' + (QAT || '—')) st.textContent = '行情 ' + (QAT || '—'); }
   let W = [], STOCKS = [], PLANS = [], Q = {}, QAT = '', SORT = (() => { try { return localStorage.getItem('wsort') || 'add'; } catch (e) { return 'add'; } })();
   async function all(q) { const out = []; for (let f = 0; ; f += 1000) { const { data, error } = await q().range(f, f + 999); if (error) throw error; out.push(...data); if (data.length < 1000) break; } return out; }
 
@@ -119,12 +119,23 @@
       const [st, pl] = await Promise.all([cachedStocks(() => all(() => sb.from('stocks').select('code,name,market').order('code'))).catch(() => []), sb.from('daily_plan_public').select('d,swing:data->swing,buys:data->buys').order('d', { ascending: false }).limit(10)]);
       STOCKS = st; PLANS = (pl.data || []); await reload(); await quotes(); render();
       loadStars();
-      // 停在這頁就持續更新：盤中每 15 秒更新價格；每分鐘更新三顆星和展開的 K 線圖（今天這根即時）
+      // 停在這頁就持續更新：盤中每秒向伺服器要一次「價格＋三顆星＋今天這根 K 棒」，三樣同時更新
       const mkt = () => { const t = now(); return t.dow > 0 && t.dow < 6 && t.hm >= '08:59' && t.hm < '13:36'; };
-      let tick = 0;
-      setInterval(async () => { if (document.hidden || !mkt()) return; await quotes(); patchRows();
-        if (++tick % 4 === 0) { await loadStars(); document.querySelectorAll('.buyc.open').forEach(c => MiniChart(sb, c.dataset.code, c.querySelector('.mini'), PLANS, WTF, true)); } }, 15000);
-      document.addEventListener('visibilitychange', async () => { if (!document.hidden && mkt()) { await quotes(); patchRows(); loadStars(); } });
+      let busy = false, tick = 0;
+      async function live() { if (busy || document.hidden || !mkt() || !W.length) return; busy = true;
+        try { const r = await authFetch(sb, '/api/wlive?codes=' + W.map(w => w.code).join(',')); const j = await r.json(); if (!r.ok || j.error) throw new Error(j.error);
+          for (const [c, q] of Object.entries(j.q || {})) Q[c] = { ...(Q[c] || {}), ...q, traded: q.price != null };
+          for (const [c, x] of Object.entries(j.s || {})) STARS[c] = [x.trend, x.flow, x.mom];
+          QAT = j.at ? new Date(j.at).toLocaleTimeString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false }) : QAT;
+          patchRows(); document.querySelectorAll('[data-stars]').forEach(el => { const h = starHtml(el.dataset.stars); if (el._h !== h) { el._h = h; el.innerHTML = h; } });
+          if (WTF === 'd') document.querySelectorAll('.buyc.open').forEach(c => { const code = c.dataset.code, x = (j.s || {})[code]; if (!x) return; const key = JSON.stringify(x);
+            const m = c.querySelector('.mini'); const rc = m.getBoundingClientRect(); const seen = rc.bottom > 0 && rc.top < innerHeight; // 只重畫有變動、而且看得到的圖
+            if (seen && m._last !== key) { m._last = key; MiniChart.live(m, x); } });
+          // 分 K 每分鐘重讀一次（分 K 的棒子要照時間切，交給伺服器）
+          if (WTF !== 'd' && ++tick % 60 === 0) document.querySelectorAll('.buyc.open').forEach(c => MiniChart(sb, c.dataset.code, c.querySelector('.mini'), PLANS, WTF, true));
+        } catch (e) { /* 這一秒失敗就下一秒再試 */ } finally { busy = false; } }
+      setInterval(live, 1000); addEventListener('scroll', () => document.querySelectorAll('.buyc.open .mini').forEach(m => { m._last = ''; }), { passive: true });
+      document.addEventListener('visibilitychange', live);
     } catch (e) { $('#status').innerHTML = `<span class="err">讀取失敗：${esc(e.message || e)}</span>`; }
   }
   boot();

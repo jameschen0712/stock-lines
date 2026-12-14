@@ -17,7 +17,23 @@
       const ST = ['多頭強', '多頭整理', '空頭反彈', '空頭'];
       const ch = new Chart(box.querySelector('canvas'), i => { const x = rows[i]; title.textContent = `${x.d}　收 ${fmt(x.rc)}　${ST[L.state[i]] || ''}　動能 ${(L.mom[i] * 100).toFixed(1)}%${swing[x.d] ? '　▲ 波段買點' : rules[x.d] ? '　△ 短線買點' : ''}`; });
       ch.set(tf === 'd' ? { rows, L, idx: J.idx.map(v => v ?? undefined), rules, swing, sells: J.sells } : { rows, L, idx: J.idx.map(v => v ?? undefined), rules: {}, swing: {}, tf, noCross: true });
+      box._mc = { ch, tf, code };
       return { rows, L, swing, rules };
     } catch (e) { if (quiet) return null; title.textContent = '走勢讀取失敗：' + (e.message || e); return null; }
+  };
+  // 每秒更新：把伺服器算好的今天這根（價格＋三條線＋顏色）接到圖上，不重新讀整張圖、不改使用者正在看的位置
+  G.MiniChart.live = function (box, s) {
+    const M = box && box._mc; if (!M || M.tf !== 'd' || !s || !M.ch.data) return; const ch = M.ch, D = ch.data, R = D.rows, L = D.L; if (!R || !R.length) return;
+    const k0 = R.length - 1; const atEnd = ch.end >= R.length, pickLast = ch.pick === k0;
+    const bar = { d: s.d, o: s.o, h: s.h, l: s.l, c: s.c, v: s.v, ro: s.o, rh: s.h, rl: s.l, rc: s.c, adj: 0 };
+    let k;
+    if (R[k0].d === s.d) { k = k0; R[k] = { ...R[k], ...bar }; }
+    else if (R[k0].d < s.d) { R.push(bar); k = R.length - 1; if (D.idx) D.idx.push(undefined); if (s.g) for (let i = 0; i < k; i++) { const r = R[i]; r.o -= s.g; r.h -= s.g; r.l -= s.g; r.c -= s.g; } }
+    else return;
+    for (const f of ['trend', 'flow', 'mom', 'state', 'm26']) if (L[f]) L[f][k] = s[f];
+    if (L.sig) { const up = x => x === 0 || x === 2; L.sig[k] = k > 0 && L.state[k - 1] != null && s.state != null && up(s.state) !== up(L.state[k - 1]) ? (up(s.state) ? 'buy' : 'sell') : null; }
+    if (!D.noCross) D.X = Chart.crosses(R);
+    if (atEnd) ch.end = R.length; if (pickLast || ch.pick == null) ch.pick = R.length - 1;
+    ch.draw(); if (ch.pick === R.length - 1) ch._emit();
   };
 })(window);

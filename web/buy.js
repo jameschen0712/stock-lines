@@ -34,18 +34,15 @@
     </article>`;
   }
 
-  // 買點類型：前兩種回測有效；其他是常見買點，回測和隨便買差不多，列出來但標明
+  // 買點類型：只留回測有效的兩種（三線翻多、短線翻多、帶量突破、多頭拉回轉強回測和隨便買差不多，已拿掉）
   const TYPES = {
     swing: { name: '波段買點', color: '#ff1f1f', good: true, stat: '13:00 尾盤買、抱 40 個交易日：回測 581 次、85% 賺錢、平均 +23%' },
     short: { name: '短線買點', color: '#fb923c', good: true, stat: '隔天開盤買、漲 3～5% 賣：回測勝率 95～97%，每筆平均 +2～4%' },
-    three: { name: '三線翻多', color: '#64748b', good: false, stat: '回測 20 個交易日平均 +0.4%、46% 賺錢，和隨便買（+0.45%、46%）差不多' },
-    flip: { name: '短線翻多', color: '#64748b', good: false, stat: '回測 20 個交易日平均 +0.3%、46% 賺錢，和隨便買差不多' },
-    breakout: { name: '帶量突破', color: '#64748b', good: false, stat: '回測 40 個交易日平均 +2.7%、46% 賺錢，和隨便買差不多' },
-    pullback: { name: '多頭拉回轉強', color: '#64748b', good: false, stat: '回測 40 個交易日平均 +3.7%、48% 賺錢，和隨便買差不多' },
   };
   const LS = { get: (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (e) { return d; } }, set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
   let F = LS.get('buyFilter', { types: Object.keys(TYPES), a60: false, trend: false, val: false, price: '', sort: 'rank', q: '' });
 
+  F.types = (F.types || []).filter(k => TYPES[k]); if (!F.types.length) F.types = Object.keys(TYPES);
   function items() {
     const t = now(); const open = t.dow > 0 && t.dow < 6 && t.hm >= '09:00' && t.hm < '13:31';
     const todayPlan = PLANS.find(p => p.d === t.date) || null; const P0 = PLANS[0]; PLAN = PLANS.find(p => p.d < t.date) || null;
@@ -65,7 +62,8 @@
     }
     // 現價
     for (const x of Object.values(m)) { const q = Q[x.code]; if (q && q.price && !x.live) { x.price = q.price; x.prev = q.prev; } }
-    return { list: Object.values(m), todayPlan, liveInfo, P0, open, t };
+    const list = Object.values(m); for (const x of list) for (const k of [...x.types]) if (!TYPES[k]) x.types.delete(k);
+    return { list: list.filter(x => x.types.size), todayPlan, liveInfo, P0, open, t };
   }
 
   // ---------- 今日賣點（收盤後的計畫） ----------
@@ -150,10 +148,10 @@
     // 類型篩選
     const cnt = {}; for (const x of list) for (const k of x.types) cnt[k] = (cnt[k] || 0) + 1;
     $('#ftypes').innerHTML = Object.entries(TYPES).map(([k, T]) => `<label class="tchip ${F.types.includes(k) ? 'on' : ''}" style="--c:${T.color}" title="${esc(T.stat)}"><input type="checkbox" data-type="${k}" ${F.types.includes(k) ? 'checked' : ''}>${T.name}<b>${cnt[k] || 0}</b>${T.good ? '<i>回測有效</i>' : ''}</label>`).join('') +
-      `<button class="ghost small" id="tAll">全選</button><button class="ghost small" id="tGood">只看回測有效</button><select id="tMode" class="sel"><option value="any" ${F.mode !== 'all' ? 'selected' : ''}>勾的符合任一種</option><option value="all" ${F.mode === 'all' ? 'selected' : ''}>勾的都要有</option></select>`;
+      `<button class="ghost small" id="tAll">全選</button><select id="tMode" class="sel"><option value="any" ${F.mode !== 'all' ? 'selected' : ''}>勾的符合任一種</option><option value="all" ${F.mode === 'all' ? 'selected' : ''}>勾的都要有</option></select>`;
     document.querySelectorAll('[data-type]').forEach(c => c.onchange = () => { F.types = [...document.querySelectorAll('[data-type]:checked')].map(x => x.dataset.type); save(); });
     $('#tMode').onchange = e => { F.mode = e.target.value; save(); };
-    $('#tAll').onclick = () => { F.types = Object.keys(TYPES); save(); }; $('#tGood').onclick = () => { F.types = ['swing', 'short']; save(); };
+    $('#tAll').onclick = () => { F.types = Object.keys(TYPES); save(); };
     $('#f60').checked = F.a60; $('#ftrend').checked = F.trend; $('#fval').checked = F.val; $('#fprice').value = F.price; $('#fsort').value = F.sort; if (document.activeElement !== $('#fq')) $('#fq').value = F.q;
     // 套用
     const [pLo, pHi] = F.price ? F.price.split('-').map(v => v === '' ? null : +v) : [null, null];

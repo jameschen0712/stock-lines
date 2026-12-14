@@ -34,21 +34,14 @@
     const cards = ((pulse && pulse.cards) || []).filter(c => !c.error && c.hold);
     const KEYS = { m60: '季線（收盤跌破＝祕法賣點）', lo20: '防守價（近 20 日低點）', m20: '20 日線', stop: '停損', cost: '成本' };
     const hold = cards.length ? `<div class="scroll"><table class="tbl"><tr><th>持股</th><th>昨收／現價</th><th>今天要注意的價位</th></tr>${cards.map(c => `<tr><td><a href="pulse.html#${esc(c.code)}">${esc(c.name)} ${esc(c.code)}</a></td><td>${fmt(c.price)}</td><td>${(c.levels || []).filter(l => KEYS[l.key]).map(l => `${KEYS[l.key]} <b>${fmt(l.price)}</b>（${pct(l.dist, 1)}）`).join('<br>') || '—'}</td></tr>`).join('')}</table></div>` : '<p class="muted small">沒有登記持股。</p>';
-    // 3) 盤前觀察名單：昨天剛轉「多頭強」、而且法人有在買
     const S = (plan && plan.scan) || []; const byCode = Object.fromEntries(S.map(r => [r[0], r]));
-    const fresh = S.filter(r => r[6] === 0 && r[7] !== 0);
-    const pick = fresh.filter(r => (r[19] > 0) || r[22] >= 2 || r[20] >= 3 || r[21] >= 3).sort((a, b) => b[15] - a[15]).slice(0, 12);
-    const why = r => [r[22] >= 2 ? `近 5 天土洋合買 ${r[22]} 天` : '', r[20] >= 3 ? `外資連買 ${r[20]} 天` : '', r[21] >= 3 ? `投信連買 ${r[21]} 天` : '', r[19] > 0 ? `法人 20 日買超＝量的 ${Math.round(r[19] * 100)}%` : ''].filter(Boolean).join('、');
-    const list = pick.length ? `<div class="scroll"><table class="tbl"><tr><th>股票</th><th>收盤</th><th>漲跌</th><th>籌碼</th></tr>${pick.map(r => `<tr><td><a href="chart.html#${esc(r[0])}">${esc(r[1])} ${esc(r[0])}</a></td><td>${fmt(r[4])}</td><td class="${cls(r[5])}">${pct(r[5])}</td><td class="small">${esc(why(r))}</td></tr>`).join('')}</table></div>` : '<p class="muted small">昨天沒有剛轉多頭強、又有法人在買的股票。</p>';
     // 4) 自選股昨天的變化
     const chg = wl.map(w => byCode[w.code]).filter(r => r && r[6] !== r[7]);
     const wlh = wl.length ? (chg.length ? chg.map(r => `<div class="prew"><a href="chart.html#${esc(r[0])}">${esc(r[1])} ${esc(r[0])}</a> ${tag(r[7])} → ${tag(r[6])} <span class="${cls(r[5])}">${pct(r[5])}</span></div>`).join('') : '<p class="muted small">自選股昨天都沒有換顏色。</p>') : '<p class="muted small">還沒有自選股。</p>';
     const body = `${mkt}
       <h3>今天的持股功課</h3>${hold}
-      <h3>盤前觀察名單 <span class="muted small">${esc(plan ? plan.d : '')} 收盤剛轉多頭強 ${fresh.length} 檔，其中法人有在買的（成交值大的排前面）</span></h3>${list}
-      <p class="muted small">這是開盤前的觀察名單，<b>不是買點</b>：回測裡「剛轉多頭」加上籌碼條件，都沒有穩定贏過大盤。要買照你自己的策略規則。</p>
       <h3>自選股昨天的變化</h3>${wlh}`;
-    box.innerHTML = pre ? `<h2>🌅 盤前快報 <span class="muted small">${t.hm} 更新</span></h2>${body}` : `<details><summary><b>🌅 盤前快報</b> <span class="muted small">今天早上的夜盤、美股、持股功課、觀察名單</span></summary>${body}</details>`;
+    box.innerHTML = pre ? `<h2>🌅 盤前快報 <span class="muted small">${t.hm} 更新</span></h2>${body}` : `<details><summary><b>🌅 盤前快報</b> <span class="muted small">今天早上的夜盤、美股、持股功課</span></summary>${body}</details>`;
   }
   const run = () => setTimeout(() => go().catch(() => {}), 800);
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', run); else run();

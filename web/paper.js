@@ -179,8 +179,8 @@
   }
 
   // ---- 今日買點（全部，盤中即時；和「今日買點」頁同一套） ----
-  const BT = { swing: ['波段買點', '#ff1f1f', 1], short: ['短線買點', '#fb923c', 1], three: ['三線翻多', '#64748b'], flip: ['短線翻多', '#64748b'], breakout: ['帶量突破', '#64748b'], pullback: ['多頭拉回轉強', '#64748b'] };
-  let BF = (() => { try { return JSON.parse(localStorage.getItem('vtBF')) || Object.keys(BT); } catch (e) { return Object.keys(BT); } })();
+  const BT = { swing: ['波段買點', '#ff1f1f', 1], short: ['短線買點', '#fb923c', 1] }; // 其他四種回測和隨便買差不多，已拿掉
+  let BF = (() => { try { const v = (JSON.parse(localStorage.getItem('vtBF')) || []).filter(k => BT[k]); return v.length ? v : Object.keys(BT); } catch (e) { return Object.keys(BT); } })();
   let PLANS = null, BQ = {}, BQAT = 0, BMORE = 30, BMODE = (() => { try { return localStorage.getItem('vtBMode') || 'any'; } catch (e) { return 'any'; } })();
   let BHTML = '', BINFO = '', BRUN = null;
   const withTimeout = (p, ms, what) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error(what + '逾時')), ms))]);

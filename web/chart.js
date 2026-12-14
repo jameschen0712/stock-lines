@@ -238,9 +238,10 @@
 
   // 圖上要標什麼：轉折（股神式箭頭＋價格）、買賣點（我們回測的波段／短線買點、賣點）；記在這台裝置
   const TF_INTRADAY = d => d.rows && d.rows.length && String(d.rows[0].d).length > 10;
-  Chart.marks = () => { try { return { turn: true, own: false, cross: true, ...JSON.parse(localStorage.getItem('chartMarks') || '{}') }; } catch (e) { return { turn: true, own: false, cross: true }; } };
+  // 轉折箭頭、均線交叉／長期格局：回測和隨便選差不多，已拿掉（固定關閉）
+  Chart.marks = () => { let M = {}; try { M = JSON.parse(localStorage.getItem('chartMarks') || '{}'); } catch (e) {} return { own: false, ...M, turn: false, cross: false }; };
   Chart.markBar = function (onChange) { const box = document.createElement('span'); box.className = 'markbar';
-    const draw = () => { const M = Chart.marks(); box.innerHTML = `<button class="ghost small ${M.turn ? 'on' : ''}" data-mk="turn">轉折</button><button class="ghost small ${M.cross ? 'on' : ''}" data-mk="cross">均線交叉</button><button class="ghost small ${M.own ? 'on' : ''}" data-mk="own">買賣點</button>`; };
+    const draw = () => { const M = Chart.marks(); box.innerHTML = `<button class="ghost small ${M.own ? 'on' : ''}" data-mk="own">買賣點</button>`; };
     draw(); box.onclick = e => { const t = e.target.closest('[data-mk]'); if (!t) return; const M = Chart.marks(); M[t.dataset.mk] = !M[t.dataset.mk]; try { localStorage.setItem('chartMarks', JSON.stringify(M)); } catch (e2) {} draw(); onChange && onChange(); };
     return box; };
   G.Chart = Chart; G.ChartColors = C;

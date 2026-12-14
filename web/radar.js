@@ -35,10 +35,9 @@
     return true; };
   // 常用組合：一鍵套用（使用者可以再自己加減條件）
   const QUICK = [
-    ['強勢股＋融資減少', { rk: '0.05', mb: 'down' }, true], ['土洋合買', { ty: true }], ['投信連買 5 天', { it: '5' }], ['法人買超 ≥ 量 10%', { inst: '0.1' }],
-    ['波動收斂＋接近新高', { sq: true, hi: 'near' }, true], ['軋空潛力', { sbr: true, hi: 'near' }, true], ['外資連賣、跌深', { fi: '-5', hi: 'deep' }],
+    ['強勢股＋融資減少', { rk: '0.05', mb: 'down' }, true], ['波動收斂＋接近新高', { sq: true, hi: 'near' }, true], // 其他籌碼組合回測沒贏大盤，已拿掉
   ];
-  let F = { ...DEF, ...LS.get('radarF', {}) }; F.c = { ...C0, ...(F.c || {}) }; delete F.pre;
+  let F = { ...DEF, ...LS.get('radarF', {}) }; F.c = { ...C0, ...(F.c || {}) }; delete F.pre; for (const k of ['fi', 'it', 'ty', 'inst', 'sbr']) F.c[k] = C0[k]; // 已拿掉的條件不再生效
 
   // ---------- 大盤體質 ----------
   function renderBreadth() {
@@ -95,7 +94,7 @@
     const c = F.c = { ...C0, ...(F.c || {}) };
     $('#fquick').innerHTML = '<span class="muted small">常用組合：</span>' + QUICK.map(([n, v, a60], i) => `<button class="ghost small" data-q="${i}">${n}</button>`).join('') + '<button class="ghost small" data-q="x">清空條件</button>';
     document.querySelectorAll('[data-q]').forEach(b => b.onclick = () => { if (b.dataset.q === 'x') { F.c = { ...C0 }; F.a60 = false; } else { const [, v, a60] = QUICK[+b.dataset.q]; F.c = { ...C0, ...v }; if (a60) F.a60 = true; F.st = [0, 1, 2, 3]; F.turn = ''; } applyF(); });
-    const set = (id, v) => { const e = $('#' + id); if (e.type === 'checkbox') e.checked = !!v; else e.value = v; };
+    const set = (id, v) => { const e = $('#' + id); if (!e) return; if (e.type === 'checkbox') e.checked = !!v; else e.value = v; };
     set('crk', c.rk); set('chi', c.hi); set('csq', c.sq); set('cfi', c.fi); set('cit', c.it); set('cty', c.ty); set('cinst', c.inst); set('cmb', c.mb); set('csbr', c.sbr);
     const on = Object.entries(c).filter(([k, v]) => v && v !== '0').length; $('#ccnt').textContent = on ? `已選 ${on} 個條件` : '';
     $('#fturn').value = F.turn; $('#fmk').value = F.mk; $('#find').value = F.ind; $('#fval').value = F.val; $('#f60').checked = F.a60; $('#fsort').value = F.sort; if (document.activeElement !== $('#fq')) $('#fq').value = F.q;
@@ -126,7 +125,7 @@
   $('#rmore').onclick = () => { SHOW += 100; renderList(); };
   ['fturn', 'fmk', 'find', 'fval', 'fsort'].forEach(id => $('#' + id).onchange = e => { F[{ fturn: 'turn', fmk: 'mk', find: 'ind', fval: 'val', fsort: 'sort' }[id]] = e.target.value; applyF(); });
   $('#f60').onchange = e => { F.a60 = e.target.checked; applyF(); };
-  [['crk', 'rk'], ['chi', 'hi'], ['csq', 'sq'], ['cfi', 'fi'], ['cit', 'it'], ['cty', 'ty'], ['cinst', 'inst'], ['cmb', 'mb'], ['csbr', 'sbr']].forEach(([id, k]) => $('#' + id).onchange = e => { F.c = { ...C0, ...(F.c || {}) }; F.c[k] = e.target.type === 'checkbox' ? e.target.checked : e.target.value; applyF(); });
+  [['crk', 'rk'], ['chi', 'hi'], ['csq', 'sq'], ['cfi', 'fi'], ['cit', 'it'], ['cty', 'ty'], ['cinst', 'inst'], ['cmb', 'mb'], ['csbr', 'sbr']].filter(([id]) => $('#' + id)).forEach(([id, k]) => $('#' + id).onchange = e => { F.c = { ...C0, ...(F.c || {}) }; F.c[k] = e.target.type === 'checkbox' ? e.target.checked : e.target.value; applyF(); });
   let qt = null; $('#fq').oninput = e => { clearTimeout(qt); qt = setTimeout(() => { F.q = e.target.value; applyF(); }, 200); };
   $('#freset').onclick = () => { F = { ...DEF, c: { ...C0 } }; applyF(); };
   const jump = () => $('#listBlock').scrollIntoView({ behavior: 'smooth', block: 'start' });

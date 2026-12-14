@@ -103,7 +103,7 @@
         if (!this.data.blind) g.fillText(px(rows[i].h), x, y - w * 1.4 - 7); }
       g.textAlign = 'left';
     }
-    // 均線交叉：價格圖底部標「月↑季」（紅＝黃金交叉）「月↓季」（綠＝死亡交叉）；左上角六顆星＝多空格局（紅＝短均線在上）
+    // 均線交叉：價格圖底部標「月↑季」（紅＝黃金交叉）「月↓季」（綠＝死亡交叉）；左上角六個小方格＝長期格局（紅＝短均線在上）
     const XD = this.data.X; if (XD && MK.cross !== false && !TF_INTRADAY(this.data)) {
       g.font = '10px system-ui, -apple-system, sans-serif'; g.textAlign = 'center';
       const lane = []; // 每一層標籤目前最右邊的位置：相鄰幾天的交叉不會左右疊在一起，自動往上一層放
@@ -114,7 +114,7 @@
           g.fillStyle = G2.up ? '#f87171' : '#4ade80'; g.fillText(t, x, m1 - 4 - j * 13); }); }
       const si = this.pick != null && this.pick >= a && this.pick < b ? this.pick : b - 1; const S = XD.st[si];
       if (S) { const sc = S.filter(Boolean).length; let x0 = lay.x0 + 6; const y0 = m0 + 12; g.textAlign = 'left'; g.font = 'bold 13px system-ui, sans-serif';
-        S.forEach(up => { g.fillStyle = up ? '#ef4444' : '#22c55e'; g.fillText('★', x0, y0); x0 += 14; }); g.font = '11px system-ui, sans-serif'; g.fillStyle = '#cbd5e1'; g.fillText(`多空格局 ${sc}/6`, x0 + 4, y0 - 1); }
+        S.forEach(up => { g.fillStyle = up ? '#ef4444' : '#22c55e'; g.fillRect(x0, y0 - 9, 8, 8); x0 += 11; }); g.font = '11px system-ui, sans-serif'; g.fillStyle = '#cbd5e1'; g.fillText(`長期格局 ${sc}/6（慢，看長期，不是買賣點）`, x0 + 4, y0 - 1); }
       g.textAlign = 'left';
     }
     // 操作回放的實際買賣（data.trades：[{i, side:'buy'|'sell', px}]）：大一點的「買」「賣」標籤

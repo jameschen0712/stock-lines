@@ -123,7 +123,7 @@ export async function onRequestGet({ request, env }) {
       try { const W = weekly(rows.slice(0, E)), LW = compute(W); const w3 = q => q >= 0 && LW.trend[q] > 0 && LW.flow[q] > 0 && LW.mom[q] > 0;
         const wkOf = d => { const t = new Date(d.slice(0, 10) + 'T00:00:00Z'); return new Date(t - ((t.getUTCDay() + 6) % 7) * 864e5).toISOString().slice(0, 10); };
         const WK = W.map(w => wkOf(w.d)); const idxW = new Map(WK.map((k, q) => [k, q])); brk.wk = {};
-        brk.nw = {}; for (const d of [...Object.keys(brk.b), ...Object.keys(brk.w)]) { const q = idxW.get(wkOf(d)); if (q != null) { brk.wk[d] = w3(q - 1) ? 1 : 0; if (q < 150) brk.nw[d] = 1; } } // 上市不到約 3 年（150 週）的突破：回測每筆平均只有約 3%，標「新股」
+        brk.nw = {}; for (const d of [...Object.keys(brk.b), ...Object.keys(brk.w)]) { const q = idxW.get(wkOf(d)); if (q != null) { brk.wk[d] = w3(q - 1) ? 1 : 0; if (q < 150 && rows[0].d > '2015-02-01') brk.nw[d] = 1; } } // 資料從 2015 年初就有的，是更早上市的老股票 // 上市不到約 3 年（150 週）的突破：回測每筆平均只有約 3%，標「新股」
         { const k = E - 1, off = (rows[k].rc ?? C[k]) - C[k]; let s19 = 0, s59 = 0; for (let q = k - 19; q < k; q++) s19 += C[q]; for (let q = k - 59; q < k; q++) s59 += C[q];
           brk.t2060 = +((s59 - 3 * s19) / 2 + off).toFixed(2); brk.tday = rows[k].d; brk.stl = L.state[k] ?? null; } // 今天收盤要高過這個價，月線才會在季線上
         const L2 = W.length - 1; brk.wnow = { na: !(Number.isFinite(LW.trend[L2 - 1]) && Number.isFinite(LW.mom[L2 - 1])) ? 1 : 0, nw: W.length, done: w3(L2 - 1) ? 1 : 0, cur: w3(L2) ? 1 : 0, t: +(LW.trend[L2 - 1] ?? NaN).toFixed(2), f: +(LW.flow[L2 - 1] ?? NaN).toFixed(3), m: +(LW.mom[L2 - 1] ?? NaN).toFixed(4) }; } catch (e) { }

@@ -36,7 +36,8 @@
     <div id="sbody"></div>
   </section>
 
-  <section class="block">
+<section class="block"><h2>買點</h2><p class="muted">波段買點、短線買點（強勢股急殺、超跌跳空、恐慌反轉日）已經拿掉。2026-12 用 2015–2026 資料重新回測（含股息、扣手續費和證交稅），和「同一天隨便買一檔」比：勝率高主要來自大跌後的時機，選這檔股票本身的好處很小（短線幾乎沒有、波段每筆約多 3%），而且最差一筆 −42%。之後只放回測證明能穩定贏過大盤的規則。</p></section>
+  <section class="block hidden">
     <h2>今日買點 <span class="count" id="cnt"></span></h2>
     <p class="muted small" id="sub"></p>
     <details class="explain" open>
@@ -84,13 +85,13 @@
 
   
 
-  <section class="block">
+  <section class="block hidden">
     <h2>最近 10 個交易日的波段買點</h2>
     <p class="muted small">之前出現過的波段買點和到現在的漲跌，看訊號之後通常怎麼走。已經過了 13:00 尾盤買的時機，不是今天要買。</p>
     <div id="hist"></div>
   </section>
 
-  <footer><p class="muted small">波段買點：強勢股急殺、恐慌反轉日，當天 13:00～13:25 條件仍成立就尾盤買，抱 40 個交易日收盤賣。2015–2026 以收盤價回測 581 次、85% 賺錢、平均 +23%，最差的 10% 虧 6% 以上、最差一筆 −37%；訊號集中在大跌時期。短線買點：隔天開盤買、漲 3～5% 停利、最多 20 個交易日。只含上市普通股。歷史回測不保證未來，不是投資建議。</p></footer>
+  <footer><p class="muted small">買點已拿掉（重新回測：選股本身的好處很小）。這頁保留策略名單和賣點。僅供研究參考，不構成任何投資建議。</p></footer>
 </div>
 <script src="vendor/supabase.js"></script>
 <script src="config.js"></script>

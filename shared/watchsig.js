@@ -4,6 +4,7 @@ const pct = (v, d = 1) => Number.isFinite(v) ? (v >= 0 ? '+' : '') + (v * 100).t
 // 大盤比 60 日線低 10% 以上＝大跌市況，波段（強勢股急殺、恐慌反轉日）暫停
 export function deepGap(PLAN, idx) { const m = PLAN.market || {}; if (idx && m.thrNext) { const ma = (m.thrNext * 59 + idx) / 60; return idx / ma - 1; } return m.close && m.ma60 ? m.close / m.ma60 - 1 : null; }
 export function evalWatch(PLAN, Q) {
+  return { hits: [], panicCount: 0, isPanic: false, watchN: 0, deep: false, gap: null }; // 買點已全部拿掉
   const idx = Q.t00 && Q.t00.price; const hits = []; const panic = []; const gap = deepGap(PLAN, idx); const deep = gap != null && gap < -0.10;
   for (const w of PLAN.watch || []) {
     const q = Q[w.code]; if (!q || !q.traded || !q.price) continue;

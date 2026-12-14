@@ -71,6 +71,7 @@ const heldDays = (cal, buy, today, trading) => cal.filter(d => d > buy && d <= t
 
 // 盤中檢查預備名單（和網頁 evalWatch 相同邏輯）
 function evalWatch(plan, Q) {
+  return { hits: [], panic: [], panicCount: 0, deep: false }; // 買點已全部拿掉（重新回測：選股本身的好處很小），不再盤中檢查、不再自動買
   const idx = Q.t00 && Q.t00.price; const hits = []; const panic = [];
   const M = plan.market || {}; const gap = idx && M.thrNext ? idx / ((M.thrNext * 59 + idx) / 60) - 1 : (M.close && M.ma60 ? M.close / M.ma60 - 1 : null); const deep = gap != null && gap < -0.10; // 大跌市況：波段暫停
   for (const w of plan.watch) {
@@ -440,7 +441,7 @@ async function daily(env, onlyUser) {
     if (plan && plan.d === now.date) {
       const seen = new Set(); const B = [];
       for (const b of plan.buys) { if (seen.has(b.code)) continue; seen.add(b.code); B.push(`・${esc(b.name)} ${b.code}（${RULES[b.rule].name}）昨收 ${fmt(b.close)}，停利 +${RULES[b.rule].tp * 100}%`); if (B.length >= 10) break; }
-      L.push(`<b>明天開盤要買</b>：${B.length ? '\n' + B.join('\n') : '沒有訊號'}` + (plan.market && plan.market.panic ? `\n🚨 今天是恐慌反轉日（${plan.market.panicCount} 檔）` : ''));
+      // 「明天開盤要買」已拿掉（買點全部拿掉）
     }
     L.push(`<a href="${SITE}">打開今日操作</a>｜價位與解讀是參考，不是投資建議。`);
     await sendLong(env, u.tg_chat_id, L.join('\n\n'));

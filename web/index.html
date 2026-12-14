@@ -69,19 +69,20 @@
     <div id="sells" class="cards"></div>
   </section>
 
-  <section class="block" id="buyBlock">
+<section class="block"><h2>買點</h2><p class="muted">波段買點、短線買點（強勢股急殺、超跌跳空、恐慌反轉日）已經拿掉。2026-12 用 2015–2026 資料重新回測（含股息、扣手續費和證交稅），和「同一天隨便買一檔」比：勝率高主要來自大跌後的時機，選這檔股票本身的好處很小（短線幾乎沒有、波段每筆約多 3%），而且最差一筆 −42%。之後只放回測證明能穩定贏過大盤的規則。</p></section>
+  <section class="block hidden" id="buyBlock">
     <h2 id="buyTitle">今天開盤要買 <span class="count" id="buyCount"></span></h2>
     <p class="muted small" id="buySub"></p>
     <div id="buys" class="cards"></div>
   </section>
 
-  <section class="block" id="watchBlock">
+  <section class="block hidden" id="watchBlock">
     <h2>13:00 波段買點（上班族）<span class="count" id="watchCount"></span></h2>
     <p class="muted small">盤中即時檢查。紅框標「波段」的是上班族波段買點（強勢股急殺、恐慌反轉日）：13:00～13:25 條件仍成立就尾盤買，抱 40 個交易日再賣。2015–2026 以收盤價回測共 581 次、85% 賺錢、平均 +23%；但訊號集中在大跌時期，最差的 10% 虧 6% 以上，最差一筆 −37%。盤中成立、收盤前消失的情況沒有回測；超跌跳空只適用短線做法。</p>
     <div id="watch" class="cards"></div>
   </section>
 
-  <section class="block">
+  <section class="block hidden">
     <h2>訊號紀錄（最近 15 個交易日）</h2>
     <div id="recent"></div>
   </section>

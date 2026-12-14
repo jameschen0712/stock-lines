@@ -221,7 +221,9 @@ function buildPlan(stocks, rowsByCode, index, chips = {}) {
     strat.mkt = { above60: mk, close: IX[N - 1], ma60: +TX60[N - 1].toFixed(2), exit: IX[N - 1] < TX60[N - 1] * 0.97 };
   }
   const { scan, breadth } = buildScan(UA, days);
-  return { d, generated: new Date().toISOString(), market, rules: RULES, r20cut: +r20cut.toFixed(4), panicN: PANIC_N, buys, watch, strong, swing, swingPaused, signals, sells, state, crosses, strat, scan, breadth };
+  // 2026-12-14 重新回測（含股息、扣成本，和同一天隨便買比）：波段和短線買點的勝率主要來自「大跌後的時機」，
+  // 選股本身的好處很小（短線 A 幾乎為 0、B/P 約 +0.6%、波段約 +3%），全部拿掉：不再輸出買點、觀察名單
+  return { d, generated: new Date().toISOString(), market, rules: RULES, r20cut: +r20cut.toFixed(4), panicN: PANIC_N, buys: [], watch: [], strong, swing: [], swingPaused: [], signals, sells, state, crosses, strat, scan, breadth };
 }
 
 // 多空雷達：全市場（上市＋上櫃、流動性過濾後）每檔今天的多空狀態與排序用數字；以及近 120 天每天四種狀態的家數

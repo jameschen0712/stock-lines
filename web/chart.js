@@ -25,6 +25,7 @@
       if (ok && i > 0 && MA.every(m => Number.isFinite(m[i - 1]))) XP.forEach(([a, b], k) => { const up = MA[a][i] > MA[b][i], was = MA[a][i - 1] > MA[b][i - 1]; if (up !== was) e.push([k, up]); }); ev.push(e); }
     return { st, ev }; };
   Chart.prototype.set = function (data) { // data: {rows, L, idx}
+    data.rules = {}; data.swing = {}; // 波段／短線買點已拿掉，圖上不再標
     if (!data.X && data.rows && !data.noCross) data.X = Chart.crosses(data.rows);
     this.data = data; this.end = data.rows.length; this.n = Math.min(this.cv.clientWidth < 640 ? 60 : 120, data.rows.length); this.pick = data.rows.length - 1; this.draw(); this._emit();
   };

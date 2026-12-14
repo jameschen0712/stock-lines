@@ -172,10 +172,8 @@
       <p class="muted small">系統規則：下午 1 點左右進場，抱 40 個交易日。每筆約總資產 10%（最多 10 萬），最多同時 10 檔。回測勝率約 85%，但也出現過單筆 −37%。</p>` : `<p class="muted small">${TD ? `${esc(TD.d)} 收盤沒有波段買點。` : '計畫還沒產生。'}沒有買點時，照回測把閒置資金放在大盤（例如 0050）表現最好。</p>`;
     return `<section class="block vttoday" id="vttoday"><h2>今天建議的操作 <span class="muted small">${TD ? `大盤${TD.bull ? '在季線上（多頭）' : TD.bull === false ? '在季線下（空頭）' : ''}` : ''}</span></h2>
       ${P.length ? `<h3>模擬持股怎麼調整</h3><p class="muted small">燈號是這檔持股今天要你注意的程度（不是漲跌）：🔴 紅燈＝風險高，今天要處理；🟡 黃燈＝要留意，照建議的條件做；🟢 綠燈＝今天不用動。</p>${S.pulse ? adv : '<p class="muted small">導師建議計算中…</p>'}${dueH}${perHold()}` : ''}
-      <h3>今天的波段買點</h3>${sw}
-      <h3>今日買點（全部） <span class="muted small" id="blInfo"></span></h3>
-      <div class="bltypes"><select id="bMode" class="sel"><option value="any" ${BMODE !== 'all' ? 'selected' : ''}>勾的符合任一種</option><option value="all" ${BMODE === 'all' ? 'selected' : ''}>勾的都要有</option></select>${Object.entries(BT).map(([k, t]) => `<label class="tchip ${BF.includes(k) ? 'on' : ''}" style="--c:${t[1]}"><input type="checkbox" data-bt="${k}" ${BF.includes(k) ? 'checked' : ''}>${t[0]}${t[2] ? '<i>回測有效</i>' : ''}</label>`).join('')}</div>
-      <div id="buyList"><p class="muted small">讀取中…</p></div></section>`;
+      <p class="muted small">波段／短線買點已拿掉：重新回測後，選股本身的好處很小（勝率高主要是大跌後的時機）。</p>
+      <div id="buyList" class="hidden"></div></section>`;
   }
 
   // ---- 今日買點（全部，盤中即時；和「今日買點」頁同一套） ----

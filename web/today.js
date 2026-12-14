@@ -245,7 +245,7 @@
     const st = S.length ? `<details class="strong"><summary>強勢股觀察名單（換股候選，${esc((P.plan && P.plan.d) || '')} 收盤）</summary>
       <div class="scroll"><table class="tbl"><tr><th>股票</th><th>收盤</th><th>半年漲幅</th><th>近 20 個交易日</th><th>20 日線</th></tr>${S.map(s => `<tr><td><a href="pulse.html#${esc(s.code)}">${esc(s.name)} ${esc(s.code)}</a></td><td>${fmt(s.close)}</td><td class="upc">${pct(s.r120, 0)}</td><td class="${cls(s.r20)}">${pct(s.r20)}</td><td>${fmt(s.m20)}</td></tr>`).join('')}</table></div>
       <p class="muted small">條件：半年漲幅最強、長線趨勢向上、在季線上、還沒過熱。<b>這不是買進訊號</b>：回測中這類股票平均報酬高，但一半以上 20 個交易日後是跌的，20 個交易日內跌逾 20% 的機率約 9%。換進去要設防守價（20 日線或近 20 個交易日低點），買點建議等拉回 20 日線附近。</p></details>` : '<p class="muted small">強勢股觀察名單：等收盤更新程式跑完後出現。</p>';
-    return `<div class="mentor"><h3>導師建議 <span class="muted small">大盤${A.bull === false ? '在季線下（空頭）' : A.bull ? '在季線上（多頭）' : ''}｜單檔上限 ${Math.round(A.cap * 100)}%</span></h3>${it}${st}</div>`;
+    return `<div class="mentor"><h3>導師建議 <span class="muted small">大盤${A.bull === false ? '在季線下（空頭）' : A.bull ? '在季線上（多頭）' : ''}｜單檔上限 ${Math.round(A.cap * 100)}%</span></h3><p class="muted small advlegend">燈號是這檔持股今天要你注意的程度（不是漲跌）：🔴 <b>紅燈</b>＝風險高，今天要處理（一檔占持股超過 50%，或出現回測證明危險的賣點）；🟡 <b>黃燈</b>＝要留意，照建議裡的條件做（比重超過上限、一般賣點、偏弱股）；🟢 <b>綠燈</b>＝今天不用動，照防守價續抱。點「怎麼做、為什麼？」看價位和原因。</p>${it}${st}</div>`;
   }
 
   async function loadPulse(force) {

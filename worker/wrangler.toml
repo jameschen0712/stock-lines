@@ -4,7 +4,7 @@ compatibility_date = "2026-11-01"
 
 # 盤前＋盤中（台北 08:00–13:59，週一到週五）每 2 分鐘檢查（08:30 起盤前快報、試撮跳空；09:00 起盤中提醒）；17:40 傳盤後報告；08:45 導師開盤前提醒、21:45 導師補送（共用一個排程，免費方案最多 5 個）（時間是 UTC）
 [triggers]
-crons = ["*/2 0-5 * * MON-FRI", "10 1 * * MON-FRI", "0 5 * * MON-FRI", "40 9 * * MON-FRI", "45 0,13 * * MON-FRI"]
+crons = ["*/2 0-5 * * MON-FRI", "45 8,10 * * MON-FRI", "40 9 * * MON-FRI", "45 0,13 * * MON-FRI"]
 
 [vars]
 SUPABASE_URL = "https://diifvlgkysbikxqkvnxc.supabase.co"
@@ -12,3 +12,4 @@ SUPABASE_URL = "https://diifvlgkysbikxqkvnxc.supabase.co"
 # 密鑰（使用者自己在 Cloudflare → Workers → stock-lines-alerts → Settings → Variables and Secrets 新增）：
 #   SUPABASE_SERVICE_KEY  Supabase 的 service_role key
 #   TELEGRAM_BOT_TOKEN    BotFather 給的機器人 token
+#   GH_TOKEN              GitHub 權杖（只給 stock-lines 的 Actions 讀寫），16:45、18:45 準時觸發每日更新

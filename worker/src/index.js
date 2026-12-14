@@ -98,6 +98,16 @@ async function sendLong(env, chat, text) {
   if (cur) parts.push(cur); for (const p of parts) await send(env, chat, p);
 }
 
+// ---------- 準時觸發 GitHub 的每日更新（GitHub 自己的排程常常晚好幾個小時） ----------
+// 需要使用者在 Cloudflare 設定密鑰 GH_TOKEN（只給 stock-lines 這個 repo 的 Actions 讀寫權限）
+async function kickUpdate(env) {
+  if (!env.GH_TOKEN) return 'no GH_TOKEN';
+  const r = await fetch('https://api.github.com/repos/jameschen0712/stock-lines/actions/workflows/daily.yml/dispatches', { method: 'POST',
+    headers: { Authorization: `Bearer ${env.GH_TOKEN}`, Accept: 'application/vnd.github+json', 'User-Agent': 'stock-lines-alerts', 'X-GitHub-Api-Version': '2022-11-28', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ref: 'main' }) });
+  return r.status === 204 ? 'update triggered' : `trigger failed ${r.status} ${(await r.text()).slice(0, 120)}`;
+}
+
 // ---------- 盤前（08:30–09:00）：快報＋持股功課、試撮跳空提醒 ----------
 // 研究（2024/11–2026/12，488 天）：台指期夜盤漲跌超過 0.5% 時，加權開盤 98% 同方向，開盤點位≈昨收×(1＋夜盤漲跌×1.02)，誤差中位 0.2%；
 // 但「開盤之後」會漲還是跌，跟夜盤無關（同向只有 46%）。費半漲跌超過 1% 時開盤同向 86%，比夜盤差（夜盤已經反映美股）。
@@ -491,9 +501,13 @@ export default {
     return new Response('股脈提醒服務運作中', { headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
   },
   async scheduled(event, env, ctx) {
+    // （排程只有 5 個：09:10 開盤摘要、13:00 尾盤判斷併進每 2 分鐘的排程；空出來的排程用來 16:45、18:15 準時觸發 GitHub 每日更新）
     const now = tpe();
     const all = arr => Promise.allSettled(arr).then(r => r.map(x => x.status === 'fulfilled' ? x.value : 'ERR ' + (x.reason && x.reason.message)).join(' | '));
-    const job = event.cron.startsWith('*/2 ') && now.hm < '09:00' ? preMarket(env) : event.cron.startsWith('45 0,13 ') ? all([now.hm < '12:00' ? mentorMorning(env) : mentorPlan(env)]) : event.cron.startsWith('40 9 ') ? Promise.allSettled([daily(env), vtDaily(env), mentorPlan(env)]).then(r => r.map(x => x.status === 'fulfilled' ? x.value : 'ERR ' + (x.reason && x.reason.message)).join(' | ')) : event.cron.startsWith('10 1 ') ? openBrief(env) : event.cron.startsWith('0 5 ') ? Promise.allSettled([closeJudge(env)]).then(r => r.map(x => x.status === 'fulfilled' ? x.value : 'ERR ' + (x.reason && x.reason.message)).join(' | ')) : all([intraday(env), mentorOpen(env).then(r => mentorApply(env).then(r2 => r + ' / ' + r2)), mentorIntraday(env)]);
+    const job = event.cron.startsWith('*/2 ') && now.hm < '09:00' ? preMarket(env)
+      : event.cron.startsWith('*/2 ') && now.hm === '09:10' ? all([intraday(env), mentorOpen(env).then(r => mentorApply(env).then(r2 => r + ' / ' + r2)), mentorIntraday(env), openBrief(env)])
+      : event.cron.startsWith('*/2 ') && now.hm === '13:00' ? all([intraday(env), mentorOpen(env).then(r => mentorApply(env).then(r2 => r + ' / ' + r2)), mentorIntraday(env), closeJudge(env)])
+      : event.cron.startsWith('45 8,10 ') ? kickUpdate(env) : event.cron.startsWith('45 0,13 ') ? all([now.hm < '12:00' ? mentorMorning(env) : mentorPlan(env)]) : event.cron.startsWith('40 9 ') ? Promise.allSettled([daily(env), vtDaily(env), mentorPlan(env)]).then(r => r.map(x => x.status === 'fulfilled' ? x.value : 'ERR ' + (x.reason && x.reason.message)).join(' | ')) : event.cron.startsWith('10 1 ') ? openBrief(env) : event.cron.startsWith('0 5 ') ? Promise.allSettled([closeJudge(env)]).then(r => r.map(x => x.status === 'fulfilled' ? x.value : 'ERR ' + (x.reason && x.reason.message)).join(' | ')) : all([intraday(env), mentorOpen(env).then(r => mentorApply(env).then(r2 => r + ' / ' + r2)), mentorIntraday(env)]);
     ctx.waitUntil(job.then(r => console.log(event.cron, r)).catch(e => console.error(event.cron, e)));
     void now;
   },

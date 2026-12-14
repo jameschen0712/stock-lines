@@ -110,16 +110,13 @@ export async function onRequestGet({ request, env }) {
     let brk = null; if (tf === 'd' && code !== 't00' && code !== 'o00') { brk = { b: {}, s: {} }; const C = rows.map(r => r.c), E = ghostFrom ?? rows.length;
       const ma = (A, n, i) => { if (i < n - 1) return NaN; let t = 0; for (let k = i - n + 1; k <= i; k++) { if (!Number.isFinite(A[k])) return NaN; t += A[k]; } return t / n; };
       const IXv = idx.map(v => Number.isFinite(v) ? v : NaN); let holding = false, b0 = -1, pk = -Infinity;
-      for (let i = 61; i < E; i++) { const m60 = ma(C, 60, i), m20 = ma(C, 20, i), p20 = ma(C, 20, i - 1), p60 = ma(C, 60, i - 1); const ix = IXv[i], ok = ix > ma(IXv, 60, i) && !(ix < ma(IXv, 120, i) * 0.97), stop = ix < ma(IXv, 120, i) * 0.97;
+      for (let i = 61; i < E; i++) { const m60 = ma(C, 60, i), m20 = ma(C, 20, i), p20 = ma(C, 20, i - 1), p60 = ma(C, 60, i - 1); const ok = true, stop = false; // 圖上買賣點只看個股自己的 K 線（大盤濾網由使用者自己判斷，今日操作／雷達另外提醒）
         const hi = k => { let h = -Infinity; for (let q = k - 20; q < k; q++) h = Math.max(h, C[q]); return C[k] > h && C[k] > ma(C, 60, k) && ma(C, 20, k) > ma(C, 60, k); };
         if (!holding && ok && hi(i)) { brk.b[rows[i].d] = 1; holding = true; b0 = i; pk = C[i]; }
         else if (holding) { pk = Math.max(pk, C[i]); const big = (pk - C[b0]) / (rows[b0].rc ?? C[b0]) >= 0.5 && ma(C, 10, i) < m20; // 賺過 50% 後：10 日線跌破月線就賣
           if (m20 < m60 || stop || big) { brk.s[rows[i].d] = 1; holding = false; } } }
-      // 最後一根：個股條件成立但大盤濾網擋住 → 標「突破（大盤擋住）」；盤中成立 → 標「盤中突破，收盤確認」
-      { const i = E - 1, d = rows[i].d; if (i > 61) { const hiL = (() => { let h = -Infinity; for (let q = i - 20; q < i; q++) h = Math.max(h, C[q]); return C[i] > h && C[i] > ma(C, 60, i) && ma(C, 20, i) > ma(C, 60, i); })();
-        const ix = IXv[i], stop = ix < ma(IXv, 120, i) * 0.97, up = ix > ma(IXv, 60, i);
-        if (hiL && !brk.b[d] && !holding) brk.pend = { d, live: !!rows[i].live, why: stop ? '大盤跌破 120 日線 3%' : !up ? '大盤在季線下' : '' };
-        else if (brk.b[d] && rows[i].live) brk.pend = { d, live: true, why: '', buy: true }; } }
+      // 最後一根是盤中的 K 棒：買點要等收盤確認
+      { const d = rows[E - 1].d; if (rows[E - 1].live && brk.b[d]) brk.pend = { d, live: true, why: '', buy: true }; }
       // 這檔照規則的歷史成績（用收盤價估、扣手續費和證交稅；實際只同時抱 10 檔，不一定每次都買得到）
       // 報酬用「還原價差 ÷ 當時實際股價」算（含股息）；還原價是減法還原，早年可能很小甚至負，不能直接相除
       const RT = (i0, i1) => (1 + (C[i1] - C[i0]) / (rows[i0].rc ?? C[i0])) * (1 - 0.00585) - 1;

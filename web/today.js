@@ -225,6 +225,8 @@
       if (x.kind === 'switch') return '今天可以賣出，換到強勢股';
       if (x.kind === 'switch-wait') return '今天續抱，不殺低換股';
       if (x.kind === 'hold') return '今天不用動，續抱';
+      if (x.kind === 'brksell') return '月線跌破季線，明天開盤賣';
+      if (x.kind === 'mkstop') return '大盤跌破 120 日線 3%，全部出場';
       return '今天不用動'; };
     // 沒有需要動作的持股也列出來（綠燈），讓每一檔都看得到今天要做什麼
     const listed = new Set(A.items.map(x => x.code).filter(Boolean)); const ST4 = ['多頭強', '多頭整理', '空頭反彈', '空頭'];
@@ -241,7 +243,7 @@
         <p><b>${esc(x.title)}</b></p><p><b>怎麼做：</b>${esc(x.action)}</p>
         <p><b>白話：</b>${esc(x.why)}</p>${x.history ? `<p><b>歷史上：</b>${esc(x.history)}</p>` : ''}${x.ifWrong ? `<p><b>如果判斷錯：</b>${esc(x.ifWrong)}</p>` : ''}
       </details></div>`).join('');
-    const S = A.strong || [];
+    const S = []; // 強勢股觀察名單（換股候選）沒有回測證明，已拿掉
     const st = S.length ? `<details class="strong"><summary>強勢股觀察名單（換股候選，${esc((P.plan && P.plan.d) || '')} 收盤）</summary>
       <div class="scroll"><table class="tbl"><tr><th>股票</th><th>收盤</th><th>半年漲幅</th><th>近 20 個交易日</th><th>20 日線</th></tr>${S.map(s => `<tr><td><a href="pulse.html#${esc(s.code)}">${esc(s.name)} ${esc(s.code)}</a></td><td>${fmt(s.close)}</td><td class="upc">${pct(s.r120, 0)}</td><td class="${cls(s.r20)}">${pct(s.r20)}</td><td>${fmt(s.m20)}</td></tr>`).join('')}</table></div>
       <p class="muted small">條件：半年漲幅最強、長線趨勢向上、在季線上、還沒過熱。<b>這不是買進訊號</b>：回測中這類股票平均報酬高，但一半以上 20 個交易日後是跌的，20 個交易日內跌逾 20% 的機率約 9%。換進去要設防守價（20 日線或近 20 個交易日低點），買點建議等拉回 20 日線附近。</p></details>` : '<p class="muted small">強勢股觀察名單：等收盤更新程式跑完後出現。</p>';

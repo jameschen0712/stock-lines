@@ -136,12 +136,12 @@ async function preMarket(env) {
       hold = (P ? P.cards : []).filter(c => !c.error).map(c => { const q = Q[c.code]; const pre = q && q.ymd === now.ymd && q.hm < '09:00' && q.price ? `，試撮 ${fmt(q.price)}（${pct(ch(q), 2)}）` : '';
         return `• ${nm(c)} 昨收 ${fmt(c.price)}${pre}\n  ${keyLv(c) || '—'}`; }).join('\n'); }
     items.push(['pre-brief', `🌅 <b>盤前快報 ${now.date.slice(5).replace('-', '/')}</b>\n\n台指期夜盤 ${fmt(fut.price, 0)}（${pct(night, 2)}）→ ${dir}${estOpen ? `，加權約 ${fmt(estOpen, 0)}` : ''}。\n昨晚美股：${us}${fx ? `；美元兌台幣 ${fx.toFixed(3)}` : ''}。\n\n<i>過去兩年：夜盤漲跌超過 0.5% 時，開盤 98% 同方向，開盤點位誤差約 0.2%。但開盤之後會漲還是跌，跟夜盤無關（約一半一半）——開高不代表會收高，不要因為開高就追。</i>` +
-      (hold ? `\n\n<b>今天的持股功課（要注意的價位）</b>\n${hold}\n<i>收盤跌破季線＝股脈祕法的賣點；防守價＝近 20 個交易日低點。</i>` : '')]);
-    // 2) 試撮跳空：持股和自選股預估開盤漲跌超過 6%（祕法不追高的門檻）
+      (hold ? `\n\n<b>今天的持股功課（要注意的價位）</b>\n${hold}\n<i>季線、20 日線是參考；突破新高的賣點是「月線跌破季線」。</i>` : '')]);
+    // 2) 試撮跳空：持股和自選股預估開盤漲跌超過 6%
     if (now.hm >= '08:32') for (const code of new Set([...u.pos.map(p => p.code), ...wl.filter(w => w.user_id === u.user_id).map(w => w.code)])) {
       const q = Q[code]; if (!q || q.ymd !== now.ymd || !(q.hm < '09:00') || !q.price || !q.prev) continue; const g = ch(q);
       if (Math.abs(g) >= 0.06) { const held = u.pos.some(p => p.code === code);
-        items.push([`pre-gap-${code}`, `⚡ <b>試撮跳空</b>：${esc(q.name || code)} ${code} 預估開盤 ${fmt(q.price)}（${pct(g, 2)}）${Math.abs(g) >= 0.095 ? '，接近漲跌停' : ''}。\n${g > 0 ? (held ? '持股開高：照計畫的停利／防守價處理就好。' : '開盤漲超過 6%：照股脈祕法不追高，今天先不買。') : (held ? '持股開低超過 6%：開盤前先想好跌破防守價要不要賣，不要一開盤就慌。' : '自選股開低超過 6%，先觀察，不急著撿。')}\n<i>試撮價 09:00 前會一直變，以實際開盤為準。</i>`]); }
+        items.push([`pre-gap-${code}`, `⚡ <b>試撮跳空</b>：${esc(q.name || code)} ${code} 預估開盤 ${fmt(q.price)}（${pct(g, 2)}）${Math.abs(g) >= 0.095 ? '，接近漲跌停' : ''}。\n${g > 0 ? (held ? '持股開高：照計畫的停利／防守價處理就好。' : '開盤大漲超過 6%：開盤價會比昨收貴很多，要買的話心裡有數。') : (held ? '持股開低超過 6%：開盤前先想好跌破防守價要不要賣，不要一開盤就慌。' : '自選股開低超過 6%，先觀察，不急著撿。')}\n<i>試撮價 09:00 前會一直變，以實際開盤為準。</i>`]); }
     }
     if (!items.length) continue;
     const fresh = await D.insert('alerts_sent', items.map(([key, msg]) => ({ user_id: u.user_id, key, d: now.date, msg })));
@@ -201,7 +201,7 @@ async function intraday(env) {
   return `sent ${sent}`;
 }
 
-// ---------- 導師模式（股脈祕法）----------
+// ---------- 導師模式（突破新高＋大盤濾網）----------
 async function loadMentors(D, onlyUser) {
   const users = await D.get(`settings?select=user_id,tg_chat_id,cash,capital,notify,mentor&mentor=eq.true&tg_chat_id=not.is.null${onlyUser ? `&user_id=eq.${onlyUser}` : ''}`);
   const pos = users.length ? await D.get(`positions?select=*&sell_date=is.null&user_id=in.(${users.map(u => u.user_id).join(',')})`) : [];
@@ -210,7 +210,7 @@ async function loadMentors(D, onlyUser) {
 const btn = a => [[{ text: a.kind === 'buy' ? '✅ 買到了（開盤價）' : '✅ 賣掉了（開盤價）', callback_data: `m:${a.id}:y` }], [{ text: '✏️ 成交在別的價格', callback_data: `m:${a.id}:p` }, { text: a.kind === 'buy' ? '❌ 沒買到' : '❌ 沒賣', callback_data: `m:${a.id}:n` }]];
 // 收盤後：排出明天開盤要賣、要買的（每份計畫只送一次）
 async function mentorPlan(env, onlyUser) {
-  const D = db(env); const plan = await latestPlan(D); if (!plan || !plan.strat || !plan.strat.gm) return 'no plan';
+  const D = db(env); const plan = await latestPlan(D); if (!plan || !plan.strat || !plan.strat.brk) return 'no plan';
   const users = await loadMentors(D, onlyUser); let n = 0;
   for (const u of users) {
     if (!onlyUser && (await D.get(`alerts_sent?select=key&user_id=eq.${u.user_id}&key=eq.mentor-${plan.d}`)).length) continue;
@@ -223,11 +223,11 @@ async function mentorPlan(env, onlyUser) {
     const rows = [...A.sells.map(p => ({ user_id: u.user_id, plan_d: plan.d, kind: 'sell', code: p.code, name: p.name, shares: p.shares, pos_id: p.id, why: p.why })),
       ...A.buys.map(b => ({ user_id: u.user_id, plan_d: plan.d, kind: 'buy', code: b.code, name: b.name, shares: b.shares, why: b.why, price: b.close, limit_price: b.limit }))];
     const saved = rows.length ? await D.insert('mentor_actions', rows) : [];
-    const head = [`<b>🧭 導師（股脈祕法）${plan.d.slice(5).replace('-', '/')} 收盤後</b>`, `總資產約 ${fmt(A.equity)}（現金 ${fmt(A.cash)}），每檔 ${fmt(A.per)} 元。`,
-      A.mkSell ? '⚠ 大盤跌破季線 3%，祕法全部出場，等大盤回到季線上再進場。' : A.mkUp ? '大盤在季線上，照名單補滿 10 檔。' : `大盤在季線下，先不買。收盤要站上 ${fmt(A.ixBuyAbove)} 才會有新買點。`];
-    if (!saved.length) head.push('明天開盤<b>不用動作</b>。' + (A.hold.length ? `\n持股 ${A.hold.length} 檔續抱，收盤跌破季線價才賣：\n` + A.hold.filter(h => h.thr).map(h => `· ${esc(h.name)} ${h.code}：${fmt(h.thr)}`).join('\n') : ''));
+    const head = [`<b>🧭 導師（突破新高）${plan.d.slice(5).replace('-', '/')} 收盤後</b>`, `總資產約 ${fmt(A.equity)}（現金 ${fmt(A.cash)}），每檔 ${fmt(A.per)} 元。`,
+      A.mkSell ? '⚠ 大盤跌破 120 日線 3%，全部出場，等大盤站回再進場。' : A.mkUp ? `大盤在季線上，照突破新高名單補滿 10 檔。${A.ixSellBelow ? `大盤收盤跌破 ${fmt(A.ixSellBelow)} 就全部出場。` : ''}` : `大盤在季線下，先不買。收盤要站上 ${fmt(A.ixBuyAbove)} 才會有新買點。`];
+    if (!saved.length) head.push('明天開盤<b>不用動作</b>。' + (A.hold.length ? `\n持股 ${A.hold.length} 檔續抱；收盤低於下面的價，月線就會跌破季線（賣點）：\n` + A.hold.filter(h => h.thr).map(h => `· ${esc(h.name)} ${h.code}：${fmt(h.thr)}`).join('\n') : ''));
     await send(env, u.tg_chat_id, head.join('\n'));
-    for (const a of saved) await tg(env, 'sendMessage', { chat_id: u.tg_chat_id, parse_mode: 'HTML', text: a.kind === 'sell' ? `🔻 明天開盤<b>賣</b> ${esc(a.name)} ${a.code} ${mlot(a.shares)}\n原因：${esc(a.why)}` : `🔺 明天開盤<b>買</b> ${esc(a.name)} ${a.code} ${mlot(a.shares)}（昨收 ${fmt(a.price)}，約 ${fmt(a.shares * a.price)} 元）\n原因：${esc(a.why)}\n<b>不追高</b>：用<b>限價 ${fmt(a.limit_price)}</b> 掛單（昨收 +6%）；開盤超過就不會成交，導師會換下一檔。`, reply_markup: { inline_keyboard: btn(a) } });
+    for (const a of saved) await tg(env, 'sendMessage', { chat_id: u.tg_chat_id, parse_mode: 'HTML', text: a.kind === 'sell' ? `🔻 明天開盤<b>賣</b> ${esc(a.name)} ${a.code} ${mlot(a.shares)}\n原因：${esc(a.why)}` : `🔺 明天開盤<b>買</b> ${esc(a.name)} ${a.code} ${mlot(a.shares)}（昨收 ${fmt(a.price)}，約 ${fmt(a.shares * a.price)} 元）\n原因：${esc(a.why)}\n開盤買：可以掛<b>限價 ${fmt(a.limit_price)}</b>（約漲停價，等於開盤價成交）。`, reply_markup: { inline_keyboard: btn(a) } });
     // 每週報告（週五）
     if (new Date(plan.d + 'T00:00:00Z').getUTCDay() === 5) { const E = await D.get(`mentor_equity?select=d,equity&user_id=eq.${u.user_id}&order=d.desc&limit=6`); const I = await D.get(`index_daily?select=d,c&order=d.desc&limit=6`);
       if (E.length >= 2) { const e0 = +E[E.length - 1].equity, e1 = +E[0].equity, i0 = +I[Math.min(I.length, E.length) - 1].c, i1 = +I[0].c; await send(env, u.tg_chat_id, `<b>📅 這週成績</b>\n總資產 ${fmt(e0)} → ${fmt(e1)}（${pct(e1 / e0 - 1, 2)}）\n同期大盤 ${pct(i1 / i0 - 1, 2)}`); } }
@@ -251,7 +251,7 @@ async function mentorApply(env, onlyId) {
   const Q = await quotes(['t00', ...new Set(A.map(a => a.code))]); if (!A.every(a => a.fill_price) && (!Q.t00 || Q.t00.ymd !== now.ymd)) return 'market closed';
   for (const a of A) { const q = Q[a.code]; const px = a.fill_price ? +a.fill_price : q && q.open; if (!px) continue; const st = (await D.get(`settings?select=cash,capital&user_id=eq.${a.user_id}`))[0] || {}; let cash = st.cash == null ? +st.capital || 0 : +st.cash;
     if (a.kind === 'buy') { const cost = px * a.shares; cash -= cost + Math.max(1, Math.round(cost * 0.001425));
-      await D.insert('positions', [{ user_id: a.user_id, code: a.code, name: a.name, rule: 'X', buy_date: now.date, buy_price: px, shares: a.shares, note: '導師（股脈祕法）' }]); }
+      await D.insert('positions', [{ user_id: a.user_id, code: a.code, name: a.name, rule: 'X', buy_date: now.date, buy_price: px, shares: a.shares, note: '導師（突破新高）' }]); }
     else { const amt = px * a.shares; cash += amt - Math.max(1, Math.round(amt * 0.001425)) - Math.round(amt * 0.003); if (a.pos_id) await D.patch(`positions?id=eq.${a.pos_id}`, { sell_date: now.date, sell_price: px }); }
     await D.patch(`settings?user_id=eq.${a.user_id}`, { cash: Math.round(cash) }); await D.patch(`mentor_actions?id=eq.${a.id}`, { applied: true, price: px }); }
   return `applied ${A.length}`;
@@ -262,15 +262,15 @@ async function mentorOpen(env) {
   const users = await loadMentors(D); if (!users.length) return 'no mentors'; const plan = await latestPlan(D); let n = 0;
   for (const u of users) {
     const A = await D.get(`mentor_actions?select=*&user_id=eq.${u.user_id}&plan_d=lt.${now.date}&status=in.(pending,done)&applied=eq.false&opened=eq.false`); if (!A.length) continue;
-    const Q = await quotes(['t00', ...new Set([...A.map(a => a.code), ...((plan && plan.strat && plan.strat.gm) || []).slice(0, 40).map(x => x.code)])]); if (!Q.t00 || Q.t00.ymd !== now.ymd) return 'closed';
+    const Q = await quotes(['t00', ...new Set([...A.map(a => a.code), ...((plan && plan.strat && plan.strat.brk) || []).slice(0, 40).map(x => x.code)])]); if (!Q.t00 || Q.t00.ymd !== now.ymd) return 'closed';
     if ((await D.insert('alerts_sent', [{ user_id: u.user_id, key: `mopen-${now.date}`, d: now.date, msg: 'open' }])).length === 0) continue;
     const lines = [], extra = []; const held = new Set([...u.pos.map(p => p.code), ...A.map(a => a.code)]);
     for (const a of A) { const q = Q[a.code]; const o = q && q.open; await D.patch(`mentor_actions?id=eq.${a.id}`, { opened: true });
       if (!o) { lines.push(`· ${esc(a.name)} ${a.code}：還沒開出價格`); continue; }
       if (a.kind === 'buy' && a.limit_price && o > +a.limit_price) {
-        await D.patch(`mentor_actions?id=eq.${a.id}`, { status: 'nochase' }); lines.push(`⏭ ${esc(a.name)} ${a.code} 開盤 ${fmt(o)}，比昨收高 ${pct(o / a.price - 1)}，<b>超過 6% 不追</b>。`);
+        await D.patch(`mentor_actions?id=eq.${a.id}`, { status: 'nochase' }); lines.push(`⏭ ${esc(a.name)} ${a.code} 開盤 ${fmt(o)}，比昨收高 ${pct(o / a.price - 1)}，<b>超過漲停價附近，不追</b>。`);
         // 換下一檔：名單裡還沒持有、開盤沒跳太多的
-        const nx = ((plan && plan.strat && plan.strat.gm) || []).find(x => !held.has(x.code) && Q[x.code] && Q[x.code].open && Q[x.code].open <= x.close * 1.06);
+        const nx = ((plan && plan.strat && plan.strat.brk) || []).find(x => !held.has(x.code) && Q[x.code] && Q[x.code].open && Q[x.code].open <= x.close * 1.095);
         if (nx) { held.add(nx.code); const sh = Math.floor((a.shares * a.price) / (Q[nx.code].open * 1.001425)); if (sh > 0) { const r = await D.insert('mentor_actions', [{ user_id: u.user_id, plan_d: a.plan_d, kind: 'buy', code: nx.code, name: nx.name, shares: sh, why: `遞補（${esc(a.name)} 跳空不追）`, price: nx.close, limit_price: Math.round(nx.close * 106) / 100, opened: true }]); if (r[0]) extra.push(r[0]); } }
         continue; }
       lines.push(`${a.kind === 'buy' ? '🔺 買' : '🔻 賣'} ${esc(a.name)} ${a.code}：開盤 ${fmt(o)}${a.kind === 'buy' ? `（上限 ${fmt(a.limit_price)} 以內，可以買）` : ''}${a.status === 'done' ? '，你已經回覆照做' : ''}`); }
@@ -280,13 +280,13 @@ async function mentorOpen(env) {
   }
   return `mentor open ${n}`;
 }
-// 盤中：照祕法的持股跌破季線價
+// 盤中：持股快要「月線跌破季線」的價
 async function mentorIntraday(env) {
   const D = db(env); const now = tpe(); const users = await loadMentors(D); if (!users.length) return 'no mentors';
   const Q = await quotes(['t00', ...new Set(users.flatMap(u => u.pos.map(p => p.code)))]); if (!Q.t00 || Q.t00.ymd !== now.ymd) return 'closed'; let n = 0;
   for (const u of users) { const items = [];
     for (const p of u.pos) { const q = Q[p.code]; if (!q || !q.price || !p.m60_thr || ['A', 'B', 'P'].includes(p.rule)) continue;
-      if (q.price < +p.m60_thr) items.push([`m60-${p.id}`, `⚠️ ${esc(p.name || q.name)} ${p.code} 現價 ${fmt(q.price)}，已低於季線賣點 ${fmt(p.m60_thr)}。<b>先不要盤中賣</b>：回測顯示盤中一碰到就賣，成績會差很多。收盤如果還在下面，明天開盤賣（收盤後導師會通知）。`]); }
+      if (q.price < +p.m60_thr) items.push([`m60-${p.id}`, `⚠️ ${esc(p.name || q.name)} ${p.code} 現價 ${fmt(q.price)}，已低於賣點價 ${fmt(p.m60_thr)}（收盤還在這以下，月線就會跌破季線）。<b>先不要盤中賣</b>：回測顯示盤中一碰到就賣，成績會差很多。收盤如果還在下面，明天開盤賣（收盤後導師會通知）。`]); }
     if (!items.length) continue; const fresh = await D.insert('alerts_sent', items.map(([key, msg]) => ({ user_id: u.user_id, key, d: now.date, msg }))); const keys = new Set(fresh.map(r => r.key));
     const msgs = items.filter(([k]) => keys.has(k)).map(([, m]) => m); if (msgs.length) { await sendLong(env, u.tg_chat_id, `<b>🧭 導師盤中提醒 ${now.hm}</b>\n\n${msgs.join('\n\n')}`); n++; } }
   return `mentor intraday ${n}`;

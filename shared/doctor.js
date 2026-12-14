@@ -329,24 +329,18 @@ export function advise(cards, market, plan, cap = MENTOR_CAP) {
         ifWrong: `如果之後它大漲，你少賺的只有超出 ${Math.round(cap * 100)}% 的那部分；如果大跌，損失會小很多。`,
         sh, price: belowM20 ? rnd(m20) : c.price });
     }
-    if (weak && w >= 0.03) {
-      if (bull === false) {
-        items.push({ kind: 'switch-wait', level: 'yellow', code: c.code, name: c.name,
-          title: `${c.name} 偏弱，但現在不建議殺低換股`,
-          action: `先續抱，守 ${fmt((c.levels.find(l => l.key === 'lo20') || {}).price)}（跌破才處理）。等兩件事其中一件發生再換：①大盤站回季線 ${fmt(Math.round(market.t00.m60))}；②這檔反彈到 ${fmt(rnd(m20))}（20 日線）。到時候換到 ${strongTxt}。`,
-          why: deep ? '大盤在季線下時，像這樣從高點跌超過 4 成的股票，歷史上常在大跌後出現強力反彈；這時殺低去追強勢股，常常剛好賣在低點。' : '大盤在季線下時，弱勢股和強勢股的差距不明顯，強勢股反而更容易急跌；換股時機不對，等於多付一次手續費和稅。',
-          history: deep ? '回測：大盤在季線下的深套股，之後 60 個交易日平均 +12.8%、69% 上漲（主要來自 2018 年底、2020 年 3 月、2025 年 4 月幾次大跌後的反彈；2022 年連續幾個月是負的）。同期強勢股平均 +5.2%，但一半以上是跌的。' : '回測：大盤在季線下，弱勢股之後 60 個交易日平均 +3.9%，強勢股 +5.2% 但中位數是 -2.3%。',
-          ifWrong: '如果繼續破底（跌破防守價），就不要再等反彈，照防守價處理。' });
-      } else {
-        items.push({ kind: 'switch', level: 'yellow', code: c.code, name: c.name,
-          title: `${c.name} 偏弱，建議換到強勢股`,
-          action: `${sellAt}，換到 ${strongTxt}。換進去的股票一樣設好防守價。`,
-          why: '大盤在季線上（多頭）時，弱勢股常常是「別人在漲它不漲」，資金卡在這裡等於浪費時間；換到趨勢向上的股票，比較跟得上大盤。',
-          history: `回測：大盤在季線上時，弱勢股之後 60 個交易日平均 +1.5%（全部股票 +3.1%），深套股 -2.3%、只有 39% 上漲。強勢股平均 +8.1%，但中位數是 -1.6%，20 個交易日內跌逾 20% 的機率約 9%——所以換進去後一定要設防守價。`,
-          ifWrong: '如果剛換掉它就反彈，不要追回來；換股是看整體機率，不是看單一次。' });
-      }
+    // 突破新高的賣點：20 日線（月線）跌破 60 日線（季線）→ 明天開盤賣（2026-12 重測：這套買賣法含股息年化 25.7%，大盤 19.1%）
+    if (Number.isFinite(I.m20) && Number.isFinite(I.m60) && I.m20 < I.m60 && !items.some(x => x.code === c.code && x.kind === 'sellsig')) {
+      items.push({ kind: 'brksell', level: 'red', code: c.code, name: c.name, sh: H.shares, price: c.price,
+        title: `${c.name} 月線（${fmt(rnd(I.m20))}）已經在季線（${fmt(rnd(I.m60))}）下面`,
+        action: `照「突破新高」的賣法：明天開盤賣出 ${lotsTxt(H.shares)}。`,
+        why: '月線跌破季線代表這一段漲勢結束。這套規則不設買價停損，只看這個條件出場；回測（2016–2026，含股息、扣成本）年化 25.7%，同期大盤 19.1%。',
+        history: '單看一次出場不一定賣在好位置（月線跌破季線比較慢，常已從高點回落一段），但整套規則長期比抱大盤好。', ifWrong: '如果賣了又漲，等它重新創 20 日新高、站上季線再買回來。' });
     }
   }
+  const MK = plan && plan.strat && plan.strat.mkt;
+  if (MK && MK.stop120 && C.length) items.unshift({ kind: 'mkstop', level: 'red', title: `大盤跌破 120 日線（約 ${fmt(Math.round(MK.ma120))}）3%`, action: '照「突破新高」的大盤濾網：持股全部出場、先不買，等大盤站回 120 日線再開始。',
+    why: '大盤濾網是這套規則裡唯一能明顯降低回檔的部分（回測最大回檔從 −45% 降到 −36%，報酬還變高）。', history: '', ifWrong: '如果出場後大盤馬上反彈，等站回再進場，少賺一段是為了避開大跌。' });
   if (!items.length) items.push({ kind: 'ok', level: 'green', title: '持股配置目前沒問題', action: '照每檔卡片上的防守價和轉強線操作即可。', why: `沒有單檔超過 ${Math.round(cap * 100)}%，也沒有需要換掉的弱勢股。`, history: '', ifWrong: '' });
   return { items, strong, bull, cap };
 }

@@ -71,15 +71,16 @@ const heldDays = (cal, buy, today, trading) => cal.filter(d => d > buy && d <= t
 // 盤中檢查預備名單（和網頁 evalWatch 相同邏輯）
 function evalWatch(plan, Q) {
   const idx = Q.t00 && Q.t00.price; const hits = []; const panic = [];
+  const M = plan.market || {}; const gap = idx && M.thrNext ? idx / ((M.thrNext * 59 + idx) / 60) - 1 : (M.close && M.ma60 ? M.close / M.ma60 - 1 : null); const deep = gap != null && gap < -0.10; // 大跌市況：波段暫停
   for (const w of plan.watch) {
     const q = Q[w.code]; if (!q || !q.price) continue; const p = q.price;
     if (!(p < w.pMom)) continue;
     const S25 = w.pMom * 25.1 / 0.9, mom = p / ((S25 + p) / 26) - 1, r20 = p / w.base20 - 1;
-    if (r20 >= plan.r20cut && !w.todayA) hits.push({ w, rule: 'A', p, mom });
+    if (!deep && r20 >= plan.r20cut && !w.todayA) hits.push({ w, rule: 'A', p, mom });
     if (idx && idx < plan.market.thrNext && q.low > w.prevHigh && !w.todayB) hits.push({ w, rule: 'B', p, mom });
-    if (q.open && p / q.open - 1 > 0.04 && p > w.prevClose && !w.todayP) panic.push({ w, rule: 'P', p, mom });
+    if (!deep && q.open && p / q.open - 1 > 0.04 && p > w.prevClose && !w.todayP) panic.push({ w, rule: 'P', p, mom });
   }
-  return { hits, panic, panicCount: panic.length };
+  return { hits, panic, panicCount: panic.length, deep };
 }
 
 // ---------- 把脈資料 ----------

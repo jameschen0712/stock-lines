@@ -396,6 +396,7 @@
     if (demo || !sb) return; const ph = phase(taipeiNow()); if (!(ph.k === 'open' || ph.k === 'post')) return;
     try { const r = await authFetch(sb, '/api/live'); const j = await r.json(); if (r.ok && j.watch) { LIVEW = j; LIVEN = j.watchN || 0; } } catch (e) {}
   }
+  const DEEPTXT = g => `⏸ <b>大跌市況，波段買點暫停</b>：加權指數比季線（60 日線）低 ${(-g * 100).toFixed(1)}%（超過 10% 就暫停）。回測：大盤比季線低 10% 以上時，「強勢股急殺」抱 40 天 107 筆、勝率 88%、中位數 +14%、最差一筆 −30%，但只來自 7 次大跌；低 14% 以上的 77 筆只來自 2015/08、2020/03、2025/04 三次 V 型反彈，平均比大盤還少賺 1.2%，等於在押大盤反彈。如果這次是一路跌好幾個月的空頭，歷史沒有樣本。所以下面只列出來觀察，不照規則買。`;
   function renderWatch(live, ph, role) {
     const el = $('#watch');
     if (!live) { $('#watchCount').textContent = ''; el.innerHTML = `<p class="muted">${role === 'tomorrow' ? '今天已收盤，明天盤中會在這裡即時檢查。' : ph.k === 'pre' ? '開盤後開始即時檢查（' + (LIVEN || '') + (LIVEN ? ' 檔在觀察名單內' : '') + '）。' : ph.k === 'closed' ? '今天休市。' : '等待即時行情…'}</p>`; return; }
@@ -403,9 +404,12 @@
     const seen = {}; const list = [];
     for (const h of live.hits.sort((a, b) => PRIORITY[a.rule] - PRIORITY[b.rule] || b.w.val20 - a.w.val20)) { if (seen[h.w.code]) { seen[h.w.code].also.push(h); continue; } const x = { ...h, also: [] }; seen[h.w.code] = x; list.push(x); }
     $('#watchCount').textContent = list.length ? `${list.length} 檔` : '';
+    const deepBanner = live.deep ? `<p class="act deepnote">${DEEPTXT(live.gap)}</p>` : '';
     el.innerHTML = list.length ? list.map(h => {
       const rule = RULE(h.rule); const qty = lotsFor(h.p); const target = roundUp(h.p * (1 + rule.tp));
-      const swing = [h, ...h.also].some(x => x.rule === 'A' || x.rule === 'P');
+      const paused = [h, ...h.also].some(x => x.paused) && ![h, ...h.also].some(x => x.rule === 'B');
+      const swing = !paused && [h, ...h.also].some(x => (x.rule === 'A' || x.rule === 'P') && !x.paused);
+      if (paused) return `<article class="card2 dim"><div class="row1"><a class="nm" href="chart.html${demo ? '?demo' : ''}#${esc(h.w.code)}">${esc(h.w.name)} <span class="cd">${esc(h.w.code)}</span></a>${[h, ...h.also].map(x => `<span class="tag r${x.rule}">${esc(RULE(x.rule).name)}</span>`).join('')}<span class="tag">⏸ 暫停</span><span class="px ${cls(h.p - h.w.prevClose)}">${fmt(h.p)}</span><span class="${cls(h.p - h.w.prevClose)}">${pct(h.p / h.w.prevClose - 1, 2)}</span></div><p class="act">大跌市況暫停：只列出觀察，不照規則買。</p><p class="why"><b>目前條件：</b>${esc(h.why)}</p></article>`;
       return `<article class="card2 ${swing ? 'lvl3' : 'lvl1'}">
         <div class="row1"><a class="nm" href="chart.html${demo ? '?demo' : ''}#${esc(h.w.code)}">${esc(h.w.name)} <span class="cd">${esc(h.w.code)}</span></a>
           ${[h, ...h.also].map(x => `<span class="tag r${x.rule}">${esc(RULE(x.rule).name)}</span>`).join('')}${swing ? '<span class="tag" style="background:#ff1f1f;color:#fff">波段</span>' : '<span class="tag warn">尾盤買入未回測</span>'}
@@ -413,9 +417,10 @@
         ${swing ? `<p class="act swingact">🔺 <b>波段買點（上班族）</b>：13:00～13:25 條件仍成立就尾盤買 ${qtyText(qty)}（約 ${fmt(qty.cost, 0)} 元），<b>抱 40 個交易日</b>（約到 ${addTradingDays(taipeiNow().date, 40)}）收盤賣，中間不用盯盤、不掛停利。</p>` : ''}
         <p class="act">${held.has(h.w.code) ? '已持有。' : h.repeat && !h.also.some(x => x.rule !== 'A') ? '（短線規則昨天已出過訊號，只適用波段買法）' : `${swing ? '短線做法：' : ''}若 13:25 前條件仍成立：以現價附近買 ${qtyText(qty)}（約 ${fmt(qty.cost, 0)} 元），停利單掛 <b>${fmt(target)}</b>（+${rule.tp * 100}%）。不想冒險就等收盤確認、明天開盤買。`}</p>
         <p class="why"><b>目前條件：</b>${esc(h.why)}${h.also.map(x => ' ' + esc(x.why)).join('')}</p>
-        <p class="muted small">${esc(rule.how)}。${esc(rule.stats)}。</p>
+        <p class="muted small">${esc(rule.how)}。${swing ? '波段做法（13:00 尾盤買、抱 40 個交易日）回測勝率約 85%，最差一筆 −37%；' + esc(rule.stats).replace('回測', '短線做法（停利 +' + rule.tp * 100 + '%、最多 ' + rule.maxDays + ' 天）回測') : esc(rule.stats)}。</p>
       </article>`;
     }).join('') : `<p class="muted">目前沒有股票符合（觀察 ${live.watchN || LIVEN} 檔，恐慌計數 ${live.panicCount} / ${PLAN.panicN}）。</p>`;
+    if (deepBanner) el.innerHTML = deepBanner + el.innerHTML;
   }
 
   function renderClosed() {

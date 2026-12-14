@@ -18,7 +18,7 @@ export async function onRequestGet({ request, env, waitUntil }) {
     const Q = await Y.quotes([...new Set(['t00', ...Object.keys(P.state), ...(P.watch || []).map(w => w.code)])]);
     const live = Q.t00 && String(Q.t00.date).replace(/-/g, '') === now.date.replace(/-/g, '') && now.hm >= '09:00';
     const L = live ? globalThis.LiveSig.liveSignals(P, Q, now.hm > '13:30' ? '13:30' : now.hm, Q.t00.price) : { list: [] };
-    const body = JSON.stringify({ date: now.date, hm: now.hm, live, plan: P.d, list: L.list.map(x => ({ ...x, types: [...x.types] })), panicCount: L.panicCount, isPanic: L.isPanic, watch: live ? evalWatch(P, Q) : null, watchN: (P.watch || []).length });
+    const body = JSON.stringify({ date: now.date, hm: now.hm, live, plan: P.d, list: L.list.map(x => ({ ...x, types: [...x.types] })), panicCount: L.panicCount, isPanic: L.isPanic, deep: L.deep, gap: L.gap, watch: live ? evalWatch(P, Q) : null, watchN: (P.watch || []).length });
     const res = new Response(body, { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'public, max-age=60' } });
     const w = caches.default.put(ck, res.clone()); if (waitUntil) waitUntil(w);
     return new Response(body, { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'private, max-age=30' } });

@@ -6,6 +6,7 @@
   // plan：前一天的計畫；Q：{code:{price,open,high,low,vol(張),prev}}；hm：現在時間；ixPrice：加權現價
   function liveSignals(plan, Q, hm, ixPrice) {
     const out = []; const panic = []; const S = plan.state || {}; const f = frac(hm);
+    const M = plan.market || {}; const gap = ixPrice && M.thrNext ? ixPrice / ((M.thrNext * 59 + ixPrice) / 60) - 1 : (M.close && M.ma60 ? M.close / M.ma60 - 1 : null); const deep = gap != null && gap < -0.10;
     for (const [code, st] of Object.entries(S)) {
       const q = Q[code]; if (!q || !q.price) continue;
       const [name, c1, s25, s19, s59, s71, xAgo, hh55, v20, g0, q0, p3prev, bull0, all30, touched, base20, val20, prevHigh] = st;
@@ -18,7 +19,7 @@
       const bull = mom > 0 || (trend > 0 && flow > 0), all3 = trend > 0 && flow > 0 && mom > 0;
       const projVol = f ? vol / f : vol;
       const types = []; const whys = [];
-      if (mom < -0.10 && r20 >= plan.r20cut) { types.push('swing'); whys.push(`比 26 日均線低 ${(-mom * 100).toFixed(1)}%，近 20 天漲跌 ${(r20 * 100).toFixed(1)}% 仍在前 20%（強勢股急殺）。`); }
+      if (!deep && mom < -0.10 && r20 >= plan.r20cut) { types.push('swing'); whys.push(`比 26 日均線低 ${(-mom * 100).toFixed(1)}%，近 20 天漲跌 ${(r20 * 100).toFixed(1)}% 仍在前 20%（強勢股急殺）。`); }
       if (mom < -0.10 && ixPrice && ixPrice < plan.market.thrNext && lo > prevHigh) { types.push('short'); whys.push(`比 26 日均線低 ${(-mom * 100).toFixed(1)}%，大盤在季線下，今天最低仍高於昨天最高（超跌跳空）。`); }
       if (mom < -0.10 && q.open && p / q.open - 1 > 0.04 && p > c1) panic.push({ code, name, val20, mom });
       if (all3 && !all30) types.push('three');
@@ -28,8 +29,8 @@
       if (types.length) out.push({ code, name, price: p, prev: c1, val20, mom, above60: p > m60, trendUp: trend > 0, types, whys });
     }
     const isPanic = panic.length >= (plan.panicN || 30);
-    if (isPanic) for (const x of panic.sort((a, b) => b.val20 - a.val20).slice(0, 10)) { let o = out.find(y => y.code === x.code); if (!o) { const q = Q[x.code]; o = { code: x.code, name: x.name, price: q.price, prev: S[x.code][1], val20: x.val20, mom: x.mom, types: [], whys: [] }; out.push(o); } if (!o.types.includes('swing')) o.types.push('swing'); o.whys.unshift(`全市場已有 ${panic.length} 檔超跌後拉長紅（恐慌反轉日）。`); }
-    return { list: out, panicCount: panic.length, isPanic };
+    if (isPanic && !deep) for (const x of panic.sort((a, b) => b.val20 - a.val20).slice(0, 10)) { let o = out.find(y => y.code === x.code); if (!o) { const q = Q[x.code]; o = { code: x.code, name: x.name, price: q.price, prev: S[x.code][1], val20: x.val20, mom: x.mom, types: [], whys: [] }; out.push(o); } if (!o.types.includes('swing')) o.types.push('swing'); o.whys.unshift(`全市場已有 ${panic.length} 檔超跌後拉長紅（恐慌反轉日）。`); }
+    return { list: out, panicCount: panic.length, isPanic, deep, gap };
   }
   G.LiveSig = { liveSignals, frac };
   if (typeof module !== 'undefined') module.exports = { liveSignals };

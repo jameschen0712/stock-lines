@@ -142,6 +142,9 @@
     const { list, todayPlan, liveInfo, P0, open, t } = items(); PLAN = PLANS.find(p => p.d < t.date) || null;
     $('#status').innerHTML = `<span><b>${t.date.slice(5).replace('-', '/')} ${t.hm}</b> <span class="tag ph-${open ? 'open' : 'closed'}">${open ? '盤中' : '非盤中'}</span></span><span class="muted small">收盤資料 ${P0 ? P0.d : '—'}｜行情 ${QAT || '—'}</span><button id="rf" class="ghost small">更新</button>`;
     $('#rf').onclick = () => load(true);
+    { const g = LIVE && LIVE.deep ? LIVE.gap : (P0 && P0.market && P0.market.deep ? P0.market.gap60 : null);
+      let dn = document.getElementById('deepnote'); if (g != null) { if (!dn) { dn = document.createElement('p'); dn.id = 'deepnote'; dn.className = 'act deepnote'; $('#sub').before(dn); }
+        dn.innerHTML = `⏸ <b>大跌市況，波段買點暫停</b>：加權比季線低 ${(-g * 100).toFixed(1)}%（超過 10% 就暫停）。大盤低於季線 14% 以上的歷史樣本只有 2015/08、2020/03、2025/04 三次 V 型反彈，強勢股急殺在那時候平均還比大盤少賺 1.2%，等於押大盤反彈；一路跌的空頭沒有樣本。`; } else if (dn) dn.remove(); }
     $('#sub').innerHTML = todayPlan ? `今天（${todayPlan.d}）收盤確認的買點。波段買點的尾盤時機已過；短線買點明天開盤買。` :
       liveInfo ? `用即時股價隨時更新（每分鐘），把現價當成今天收盤來算。條件到收盤前可能改變：波段買點 ${t.hm < '13:00' ? '13:00 前先觀察，13:00～13:25 仍成立才尾盤買' : '13:00～13:25 仍成立就尾盤買'}。恐慌計數 ${liveInfo.panicCount} / ${PLAN ? PLAN.panicN : 30}。` : `${P0 ? P0.d : ''} 收盤出現的買點。`;
     // 類型篩選

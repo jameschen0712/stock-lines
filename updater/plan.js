@@ -120,6 +120,9 @@ function buildPlan(stocks, rowsByCode, index, chips = {}) {
       why: (p ? `恐慌反轉日（${market.panicCount} 檔同時超跌後拉長紅），成交值前 10 大。` : '') + (a ? `比 26 日均線低 ${pct(-u.mom0)}，但近 20 天漲跌 ${pct(u.r20)} 仍在上市股前 20%（強勢股急殺）。` : '') });
   }
   swing.sort((a, b) => b.rules.length - a.rules.length || b.val20 - a.val20);
+  // 大跌市況（加權比 60 日線低 10% 以上）：波段買點暫停，只留在 swingPaused 給網頁顯示「觀察」
+  market.gap60 = +(IX[N - 1] / TX60[N - 1] - 1).toFixed(4); market.deep = market.gap60 < -0.10;
+  const swingPaused = market.deep ? swing.splice(0) : [];
 
   // 全部買點（給「今日買點」頁篩選）：回測有效的（波段、短線）＋常見但回測和隨便買差不多的（列出來但標明）
   const ema = (a, n) => { const k = 2 / (n + 1); const o = []; let e = a[0]; for (let i = 0; i < a.length; i++) { e = i ? a[i] * k + e * (1 - k) : a[i]; o.push(e); } return o; };
@@ -218,7 +221,7 @@ function buildPlan(stocks, rowsByCode, index, chips = {}) {
     strat.mkt = { above60: mk, close: IX[N - 1], ma60: +TX60[N - 1].toFixed(2), exit: IX[N - 1] < TX60[N - 1] * 0.97 };
   }
   const { scan, breadth } = buildScan(UA, days);
-  return { d, generated: new Date().toISOString(), market, rules: RULES, r20cut: +r20cut.toFixed(4), panicN: PANIC_N, buys, watch, strong, swing, signals, sells, state, crosses, strat, scan, breadth };
+  return { d, generated: new Date().toISOString(), market, rules: RULES, r20cut: +r20cut.toFixed(4), panicN: PANIC_N, buys, watch, strong, swing, swingPaused, signals, sells, state, crosses, strat, scan, breadth };
 }
 
 // 多空雷達：全市場（上市＋上櫃、流動性過濾後）每檔今天的多空狀態與排序用數字；以及近 120 天每天四種狀態的家數

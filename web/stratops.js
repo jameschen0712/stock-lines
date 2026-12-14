@@ -8,9 +8,9 @@
   const pct = (v, d = 1) => Number.isFinite(v) ? (v >= 0 ? '+' : '') + (v * 100).toFixed(d) + '%' : '—';
   const cls = v => v > 0 ? 'upc' : v < 0 ? 'dnc' : '';
   const LS = { get: (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } }, set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
-  const NAME = { gm: '股脈祕法', safe: '撿便宜', mom: '強勢順勢', brk: '突破新高' };
-  const WHY = { ma60: '收盤跌破季線', mk: '大盤跌破季線 3%', m2060: '月線跌破季線', hold40: '抱滿 40 個交易日' };
-  let SK = LS.get('opsStrat', 'gm'); let CAP = LS.get('opsCap', 1000000); let P = null, Q = {}, QAT = '', sb = null, timer = null;
+  const NAME = { brk: '突破新高' }; // 其他策略重測沒有穩定贏大盤，已拿掉
+  const WHY = { ma60: '收盤跌破季線', mk: '大盤跌破季線 3%', m2060: '月線跌破季線', mk120: '大盤跌破 120 日線 3%', hold40: '抱滿 40 個交易日' };
+  let SK = LS.get('opsStrat', 'brk'); if (!NAME[SK]) SK = 'brk'; let CAP = LS.get('opsCap', 1000000); let P = null, Q = {}, QAT = '', sb = null, timer = null;
   const lot = sh => sh >= 1000 ? `${Math.floor(sh / 1000)} 張${sh % 1000 ? ` ${sh % 1000} 股` : ''}` : `${sh} 股（零股）`;
   const now = () => { const t = new Date(Date.now() + 8 * 3600e3); return { hm: t.toISOString().slice(11, 16), wd: t.getUTCDay(), date: t.toISOString().slice(0, 10) }; };
   const open = () => { const t = now(); return t.wd >= 1 && t.wd <= 5 && t.hm >= '08:55' && t.hm <= '13:35'; };
@@ -40,7 +40,7 @@
     // 盤中大盤狀態
     let mk = '';
     if (SK !== 'safe') { const x = ix || p.ix; const tag = ix ? `盤中 ${fmt(ix, 0)}` : `昨收 ${fmt(p.ix, 0)}`;
-      mk = `<p class="small">${tag}｜季線約 ${fmt(p.tx60, 0)}。${x < p.ixSellBelow && SK !== 'brk' && st.hold.length ? `<b class="dnc">⚠ 低於 ${fmt(p.ixSellBelow, 0)}：今天收盤如果還在這以下，明天開盤全部賣。</b>` : ''}${x < p.ixBuyAbove ? `<b class="dnc">收盤要站上 ${fmt(p.ixBuyAbove, 0)} 才會出現新買點。</b>` : '大盤在季線上，有新買點就買。'}</p>`; }
+      mk = `<p class="small">${tag}｜季線約 ${fmt(p.tx60, 0)}。${SK === 'brk' && p.tx120 ? (p.stop120 ? '<b class="dnc">大盤已跌破 120 日線 3%：全部出場、暫停買進，等站回再開始。</b>' : `120 日線約 ${fmt(p.tx120, 0)}，大盤收盤跌破 ${fmt(p.tx120 * 0.97, 0)} 就全部出場。`) : ''}${x < p.ixSellBelow && SK !== 'brk' && st.hold.length ? `<b class="dnc">⚠ 低於 ${fmt(p.ixSellBelow, 0)}：今天收盤如果還在這以下，明天開盤全部賣。</b>` : ''}${x < p.ixBuyAbove ? `<b class="dnc">收盤要站上 ${fmt(p.ixBuyAbove, 0)} 才會出現新買點。</b>` : '大盤在季線上，有新買點就買。'}</p>`; }
     // 今天開盤要做的事
     const A = st.act || { sell: [], buy: [], slots: 0 };
     const sells = A.sell.map(s => `<li><b>${esc(s.name)} ${esc(s.code)}</b>：${esc(WHY[s.why] || s.why)} → <b class="dnc">開盤賣</b>（系統持有 ${fmt(s.sh, 0)} 股）</li>`).join('');

@@ -34,7 +34,7 @@
   const monthsAgo = m => { const t = new Date(Date.now() + 8 * 3600e3); t.setUTCMonth(t.getUTCMonth() - m); return t.toISOString().slice(0, 10); };
   function init() {
     const [code0, st0] = decodeURIComponent(location.hash.slice(1) || '').split(':');
-    $('#pbStrat').value = STRATS[st0] ? st0 : (STRATS[localStorage.getItem('pbStrat')] ? localStorage.getItem('pbStrat') : 'safe');
+    $('#pbStrat').value = STRATS[st0] ? st0 : (STRATS[localStorage.getItem('pbStrat')] ? localStorage.getItem('pbStrat') : 'brk');
     $('#pbCode').value = code0 || localStorage.getItem('pbCode') || '2454'; $('#pbFrom').value = localStorage.getItem('pbFrom') || monthsAgo(6); $('#pbTo').value = localStorage.getItem('pbTo') || today();
     // 改期間：快速鍵或日期一改，已經在播的就直接用新期間重新開始
     const rerun = () => { localStorage.setItem('pbFrom', $('#pbFrom').value); localStorage.setItem('pbTo', $('#pbTo').value); if (D || PF) (MODE === 'pf' ? startPF() : start()); };

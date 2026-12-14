@@ -13,6 +13,7 @@ function step(prevPlan, plan, rowsByCode, index) {
   const d = plan.d, days = index.map(r => r.d), n = days.length, IX = index.map(r => +r.c);
   const ix = IX[n - 1], ixPrev = IX[n - 2], tx60 = sma(IX, 60, n - 1), s59ix = IX.slice(n - 59).reduce((a, b) => a + b, 0);
   const mkUp = ix > tx60;
+  const tx120 = IX.length >= 120 ? sma(IX, 120, n - 1) : NaN, stop120 = ix < tx120 * 0.97; // 突破新高的大盤濾網：跌破 120 日線 3% 全部出場
   // 個股資料（原始價、還原價、缺口）只在需要時算
   const cacheS = {};
   const S = code => { if (code in cacheS) return cacheS[code]; const raw = rowsByCode[code]; if (!raw || !raw.length) return (cacheS[code] = null);
@@ -22,7 +23,7 @@ function step(prevPlan, plan, rowsByCode, index) {
     const o = { R, k, C, off, today, prev, gap, name: null }; return (cacheS[code] = o); };
   const names = {}; for (const L of [plan.buys || [], plan.swing || [], ...Object.values(plan.strat || {}).filter(Array.isArray)]) for (const x of L) if (x.code) names[x.code] = x.name;
   const prevPort = (prevPlan && prevPlan.port) || {};
-  const out = { d, mkUp, ix: r2(ix), tx60: r2(tx60), ixSellBelow: r2(0.97 * s59ix / (60 - 0.97)), ixBuyAbove: r2(s59ix / 59) };
+  const out = { d, mkUp, tx120: r2(tx120), stop120, ix: r2(ix), tx60: r2(tx60), ixSellBelow: r2(0.97 * s59ix / (60 - 0.97)), ixBuyAbove: r2(s59ix / 59) };
   for (const key of KEYS) {
     const P = prevPort[key] ? JSON.parse(JSON.stringify(prevPort[key])) : null;
     if (!P || !prevPlan || prevPlan.d >= d) { out[key] = plan_(key, { start: d, cash: CAP, park: 0, hold: [], done: [], eq: [[d, CAP]], ev: [] }); continue; }
@@ -70,7 +71,7 @@ function step(prevPlan, plan, rowsByCode, index) {
   function plan_(key, st) {
     for (const h of st.hold) { const s = S(h.code); h.exit = null; h.px = s ? s.R[s.k].raw.c : h.ep; if (!s) continue; const { C, k, off } = s; h.name = h.name || names[h.code] || h.code;
       if (key === 'safe') { const i0 = days.indexOf(h.d); h.left = i0 >= 0 ? 40 - (n - 1 - i0) : null; continue; }
-      if (key === 'brk') { const m20 = sma(C, 20, k), m60 = sma(C, 60, k); if (m20 < m60) h.exit = 'm2060';
+      if (key === 'brk') { const m20 = sma(C, 20, k), m60 = sma(C, 60, k); if (m20 < m60) h.exit = 'm2060'; else if (stop120) h.exit = 'mk120';
         const s59 = C.slice(k - 58, k + 1).reduce((a, b) => a + b, 0), s19 = C.slice(k - 18, k + 1).reduce((a, b) => a + b, 0); h.thr = r2((s59 - 3 * s19) / 2 + off); h.thrWhy = '月線跌破季線'; }
       else { if (C[k] < sma(C, 60, k)) h.exit = 'ma60'; else if (ix < tx60 * 0.97) h.exit = 'mk';
         const s59 = C.slice(k - 58, k + 1).reduce((a, b) => a + b, 0); h.thr = r2(s59 / 59 + off); h.thrWhy = '跌破季線'; } }

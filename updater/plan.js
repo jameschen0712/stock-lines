@@ -202,12 +202,14 @@ function buildPlan(stocks, rowsByCode, index, chips = {}) {
     rank('t'); rank('y');
     const rank60 = key => { const a = SU.slice().sort((p, q) => q[key].r60 - p[key].r60); a.forEach((x, i) => x[key].rk60 = i / a.length); }; rank60('t'); rank60('y');
     const mk = IX[N - 1] > TX60[N - 1], mkY = IX[N - 2] > TX60[N - 2];
+    const TX120 = sma(IX, 120), stop120 = IX[N - 1] < TX120[N - 1] * 0.97; // 突破新高的大盤濾網：跌破 120 日線 3% 不買、全部出場
     const item = x => ({ code: x.u.code, name: x.u.name, close: x.u.R[x.u.n - 1].raw.c, chg: +(x.u.R[x.u.n - 1].raw.c / x.u.R[x.u.n - 2].raw.c - 1).toFixed(4), r120: +x.t.r120.toFixed(4), rk: +x.t.rk.toFixed(4), val20: Math.round(x.u.val20), otc: !x.u.tw, ch: chips[x.u.code] || null });
     for (const x of SU) {
       if (mk && x.u.tw && x.t.rk < 0.05 && x.t.bull) strat.mom.push({ ...item(x), new: !(mkY && x.y.rk < 0.05 && x.y.bull) });
       if (mk && x.t.rk60 < 0.05) strat.gm.push({ ...item(x), r60: +x.t.r60.toFixed(4), rk60: +x.t.rk60.toFixed(4), new: !(mkY && x.y.rk60 < 0.05) });
       if (x.t.pull) strat.pull.push({ ...item(x), new: !x.y.pull });
-      if (mk && x.t.hi && !x.y.hi) strat.brk.push({ ...item(x), new: true });
+      // 突破新高（2026-12 重測過的版本）：每天只要「收盤高於前 20 天最高、站在季線上」就列入（不限第一天），成交值大的排前面
+      if (mk && !stop120 && x.t.hi) strat.brk.push({ ...item(x), new: !x.y.hi });
     }
     strat.mom.sort((a, b) => a.rk - b.rk); strat.pull.sort((a, b) => a.rk - b.rk); strat.brk.sort((a, b) => b.val20 - a.val20); strat.gm.sort((a, b) => a.rk60 - b.rk60);
     // 盤中預覽：明天的名單（用即時價當作明天收盤）要的基準價（已換成原始價）
@@ -218,7 +220,7 @@ function buildPlan(stocks, rowsByCode, index, chips = {}) {
         mom: { cut: +cut('mom', 'r120').toFixed(4), list: top('r120', 120).map(x => [x.u.code, x.u.name, raw(x.u, x.u.n - 120), x.t.bull ? 1 : 0]) },
         brk: { list: SU.filter(x => !x.t.hi).map(x => { const u = x.u, n = u.n; let hh = -Infinity, s59 = 0; for (let j = n - 20; j < n; j++) hh = Math.max(hh, u.C[j]); for (let j = n - 59; j < n; j++) s59 += u.C[j];
           const off = u.R[n - 1].raw.c - u.C[n - 1]; return [u.code, u.name, +(hh + off).toFixed(2), +(s59 / 59 + off).toFixed(2), u.R[n - 1].raw.c, Math.round(u.val20)]; }).filter(z => z[4] >= z[2] * 0.95).sort((a, b) => b[5] - a[5]).slice(0, 120) } }; }
-    strat.mkt = { above60: mk, close: IX[N - 1], ma60: +TX60[N - 1].toFixed(2), exit: IX[N - 1] < TX60[N - 1] * 0.97 };
+    strat.mkt = { above60: mk, close: IX[N - 1], ma60: +TX60[N - 1].toFixed(2), exit: IX[N - 1] < TX60[N - 1] * 0.97, ma120: +TX120[N - 1].toFixed(2), stop120 };
   }
   const { scan, breadth } = buildScan(UA, days);
   // 2026-12-14 重新回測（含股息、扣成本，和同一天隨便買比）：波段和短線買點的勝率主要來自「大跌後的時機」，

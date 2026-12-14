@@ -45,7 +45,7 @@
       <div class="adv ${MK && !/dnc/.test(mk) ? 'a-green' : 'a-yellow'}">${mk || '大盤資料讀取中'}</div>
       <details class="small"><summary class="muted">怎麼看？</summary><p class="muted">條件：價格高過前 20 天最高收盤（突破價）、站上季線、月線在季線上。<b>以收盤為準</b>，盤中成立的收盤前可能掉下去，接近收盤（13:20 後）再看最準。成交值大的先買，最多 10 檔（★）；大盤濾網沒過就不買。<b>週三線✓</b>＝上週收完的週 K 三線都翻多（回測：突破新高＋週三線翻多，變成大波段的機率是隨便一天的 1.36 倍，單獨突破是 1.25 倍；週線還沒翻多時日線翻多反而比隨便一天差），排在前面。點股票可以看 K 線。不是投資建議；回測賺不代表以後一定賺。</p></details>
       <h3>現在成立 <span class="count">${hit.length} 檔</span>${nPend ? ` <span class="muted small">（還在檢查 ${nPend} 檔）</span>` : ''}</h3>${hit.length ? head + hit.map((x, i) => row(x, i, top10.has(x.z[0]))).join('') : '<p class="muted small">目前沒有股票成立。</p>'}
-      ${near.length ? `<h3>差一點（離突破價 3% 以內，或已突破但月線還在季線下）</h3>${head}${near.map(x => row(x, 0, false)).join('')}` : ''}`;
+`;
   }
   const C0 = { brk: false, rk: '', hi: '', sq: false, fi: '0', it: '0', ty: false, inst: '0', mb: '', sbr: false };
   const DEF = { st: [0, 1, 2, 3], turn: '', mk: '', ind: '', val: '0', a60: false, sort: 'rk', q: '', c: { ...C0 } };

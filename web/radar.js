@@ -31,7 +31,7 @@
   function brkView() {
     const C = bCands(); if (!C.length) return '<p class="muted small">今日買點的基準價會在下一次收盤更新後出現。</p>';
     const anyLive = C.some(z => lp(z[0])); const ixp = lp('t00');
-    const L = C.map(z => { const p = lp(z[0]) ?? z[5]; const t2 = z[4] != null ? z[4] : T2060[z[0]]; const ok = p > z[2] && p > z[3] && Number.isFinite(t2) && p > t2; const pend = p > z[2] && p > z[3] && t2 === undefined; /* 月線在季線上的價位還在讀 */ return { z, p, ok, pend, chg: z[5] ? p / z[5] - 1 : null, gap: p / z[2] - 1 }; });
+    const L = C.map(z => { const p = lp(z[0]) ?? z[5]; const t2 = z[4] != null ? z[4] : T2060[z[0]]; const ok = p > z[2] && p > z[3] && Number.isFinite(t2) && p > t2 && !(STL[z[0]] === 2) && !(STL[z[0]] == null && z[7] === 1); /* K 棒還在空頭反彈的不算 */ const pend = p > z[2] && p > z[3] && t2 === undefined; /* 月線在季線上的價位還在讀 */ return { z, p, ok, pend, chg: z[5] ? p / z[5] - 1 : null, gap: p / z[2] - 1 }; });
     const hit = L.filter(x => x.ok).sort((a, b) => b.z[6] - a.z[6]); const top10 = new Set(hit.slice(0, 10).map(x => x.z[0])); /* ★ 照策略：成交值前 10 */
     const wkv = c => WK3[c] === 1 ? 0 : WK3[c] === 0 ? 2 : 1; hit.sort((a, b) => wkv(a.z[0]) - wkv(b.z[0]) || b.z[6] - a.z[6]); /* 週三線翻多的排前面 */ PENDC = L.filter(x => x.pend || (x.p > x.z[2] && x.p > x.z[3])).map(x => x.z[0]); const nPend = L.filter(x => x.pend).length;
     const near = L.filter(x => !x.ok && !x.pend && x.gap > -0.03 && x.p > x.z[3]).sort((a, b) => b.gap - a.gap).slice(0, 15);
@@ -43,7 +43,7 @@
     const head = `<div class="brow rhead muted small"><span>股票</span><span class="rn">${anyLive ? '現價' : '收盤'}</span><span class="rn">今日</span><span class="rn">比突破價</span></div>`;
     return `<div class="bhead small"><span>${anyLive ? `即時價 ${esc(BQAT)}｜每分鐘更新` : BLOAD ? '讀取即時價中…' : '用最近收盤價'}</span></div>
       <div class="adv ${MK && !/dnc/.test(mk) ? 'a-green' : 'a-yellow'}">${mk || '大盤資料讀取中'}</div>
-      <details class="small"><summary class="muted">怎麼看？</summary><p class="muted">條件：價格高過前 20 天最高收盤（突破價）、站上季線、月線在季線上。<b>以收盤為準</b>，盤中成立的收盤前可能掉下去，接近收盤（13:20 後）再看最準。成交值大的先買，最多 10 檔（★）；大盤濾網沒過就不買。<b>週三線✓</b>＝上週收完的週 K 三線都翻多（回測：突破新高＋週三線翻多，變成大波段的機率是隨便一天的 1.36 倍，單獨突破是 1.25 倍；週線還沒翻多時日線翻多反而比隨便一天差），排在前面。點股票可以看 K 線。不是投資建議；回測賺不代表以後一定賺。</p></details>
+      <details class="small"><summary class="muted">怎麼看？</summary><p class="muted">條件：價格高過前 20 天最高收盤（突破價）、站上季線、月線在季線上，而且 K 棒不是空頭反彈（紫色）。<b>以收盤為準</b>，盤中成立的收盤前可能掉下去，接近收盤（13:20 後）再看最準。成交值大的先買，最多 10 檔（★）；大盤濾網沒過就不買。<b>週三線✓</b>＝上週收完的週 K 三線都翻多（回測：突破新高＋週三線翻多，變成大波段的機率是隨便一天的 1.36 倍，單獨突破是 1.25 倍；週線還沒翻多時日線翻多反而比隨便一天差），排在前面。點股票可以看 K 線。不是投資建議；回測賺不代表以後一定賺。</p></details>
       <h3>現在成立 <span class="count">${hit.length} 檔</span>${nPend ? ` <span class="muted small">（還在檢查 ${nPend} 檔）</span>` : ''}</h3>${hit.length ? head + hit.map((x, i) => row(x, i, top10.has(x.z[0]))).join('') : '<p class="muted small">目前沒有股票成立。</p>'}
 `;
   }
@@ -191,9 +191,9 @@
   let TAB = LS.get('radarTab', 'buy');
   const OPENB = new Set();
   // 週線三線（上週收完的週 K）：從 K 線 API 讀，同一檔一天只讀一次
-  const WK3 = {}, T2060 = {}; let wkBusy = false, PENDC = [];
+  const WK3 = {}, T2060 = {}, STL = {}; let wkBusy = false, PENDC = [];
   async function loadWk(codes) { if (wkBusy) return; const todo = codes.filter(c => !(c in WK3)); if (!todo.length) return; wkBusy = true;
-    for (let i = 0; i < todo.length; i += 6) await Promise.all(todo.slice(i, i + 6).map(async c => { try { const J = await LinesAPI(sb, c, { tf: 'd', n: 5 }); WK3[c] = J.brk && J.brk.wnow ? (J.brk.wnow.na ? 'na' : J.brk.wnow.done) : null; T2060[c] = J.brk && J.brk.t2060 != null ? J.brk.t2060 : NaN; } catch (e) { WK3[c] = null; T2060[c] = NaN; } }));
+    for (let i = 0; i < todo.length; i += 6) await Promise.all(todo.slice(i, i + 6).map(async c => { try { const J = await LinesAPI(sb, c, { tf: 'd', n: 5 }); WK3[c] = J.brk && J.brk.wnow ? (J.brk.wnow.na ? 'na' : J.brk.wnow.done) : null; T2060[c] = J.brk && J.brk.t2060 != null ? J.brk.t2060 : NaN; STL[c] = J.brk ? J.brk.stl : null; } catch (e) { WK3[c] = null; T2060[c] = NaN; } }));
     wkBusy = false; if (TAB === 'buy') renderBuy(); }
   function openMini(w, code) { const m = w.querySelector('.bmini'); m.classList.remove('hidden'); MiniChart(sb, code, m.querySelector('.mini'), null, 'd'); }
   function renderBuy() { const el = $('#brkNote'); if (!el) return; el.innerHTML = brkView(); loadWk([...new Set([...PENDC, ...[...el.querySelectorAll('.bwrap')].map(w => w.dataset.bw)])]);

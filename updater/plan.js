@@ -196,7 +196,7 @@ function buildPlan(stocks, rowsByCode, index, chips = {}) {
       const X = C.map((c, i) => c - m72[i]); const P3 = u.R.map(r => (r.h + r.l + r.c) / 3);
       const G = ema(P3.map((x, i) => i ? Math.max(x - P3[i - 1], 0) * V[i] : 0), 8), Qd = ema(P3.map((x, i) => i ? Math.max(P3[i - 1] - x, 0) * V[i] : 0), 8);
       const at = k => { const tr = X[k] - X[k - 72], mo = C[k] / m26[k] - 1, fl = (q => Number.isFinite(q) ? q : 0)(G[k] / (G[k] + Qd[k]) - 0.5);
-        return { r120: C[k] / C[k - 120] - 1, r60: C[k] / C[k - 60] - 1, bull: mo > 0 || (tr > 0 && fl > 0), pull: tr > 0 && (mo > 0 || (tr > 0 && fl > 0)) && C[k] < m10[k] && C[k] > m60[k] && m20[k] > m60[k], hi: C[k] > Math.max(...C.slice(k - 20, k)) && C[k] > m60[k] && m20[k] > m60[k] }; }; // 突破新高：買的時候月線也要在季線上（和賣點一致，避免買了隔天就賣）
+        return { r120: C[k] / C[k - 120] - 1, r60: C[k] / C[k - 60] - 1, bull: mo > 0 || (tr > 0 && fl > 0), pull: tr > 0 && (mo > 0 || (tr > 0 && fl > 0)) && C[k] < m10[k] && C[k] > m60[k] && m20[k] > m60[k], hi: C[k] > Math.max(...C.slice(k - 20, k)) && C[k] > m60[k] && m20[k] > m60[k] && !(tr <= 0 && mo > 0) }; }; // 突破新高（K 棒還在空頭反彈的不算：2026-12 回測年化 36.6% → 40.8%）：買的時候月線也要在季線上（和賣點一致，避免買了隔天就賣）
       SU.push({ u, t: at(n - 1), y: at(n - 2) }); }
     const rank = key => { const a = SU.slice().sort((p, q) => q[key].r120 - p[key].r120); a.forEach((x, i) => x[key].rk = i / a.length); };
     rank('t'); rank('y');
@@ -222,7 +222,8 @@ function buildPlan(stocks, rowsByCode, index, chips = {}) {
           const off = u.R[n - 1].raw.c - u.C[n - 1]; return [u.code, u.name, +(hh + off).toFixed(2), +(s59 / 59 + off).toFixed(2), u.R[n - 1].raw.c, Math.round(u.val20)]; }).filter(z => z[4] >= z[2] * 0.95).sort((a, b) => b[5] - a[5]).slice(0, 120) },
         // 雷達「今日買點」盤中判斷：[代號, 名稱, 前 20 日最高收盤, 站上季線要的價, 月線在季線上要的價, 昨收, 20 日均成交值]（都已換成原始價）
         brkAll: SU.filter(x => x.u.val20 >= 5e7).map(x => { const u = x.u, n = u.n; let hh = -Infinity, s59 = 0, s19 = 0; for (let j = n - 20; j < n; j++) hh = Math.max(hh, u.C[j]); for (let j = n - 59; j < n; j++) s59 += u.C[j]; for (let j = n - 19; j < n; j++) s19 += u.C[j];
-          const off = u.R[n - 1].raw.c - u.C[n - 1]; return [u.code, u.name, +(hh + off).toFixed(2), +(s59 / 59 + off).toFixed(2), +((s59 - 3 * s19) / 2 + off).toFixed(2), u.R[n - 1].raw.c, Math.round(u.val20)]; }).filter(z => z[5] >= z[2] * 0.9).sort((a, b) => b[6] - a[6]).slice(0, 300) }; }
+          const off = u.R[n - 1].raw.c - u.C[n - 1]; const m72a = sma(u.C, 72), m26a = sma(u.C, 26); const trk = (u.C[n - 1] - m72a[n - 1]) - (u.C[n - 73] - m72a[n - 73]), mok = u.C[n - 1] / m26a[n - 1] - 1;
+          return [u.code, u.name, +(hh + off).toFixed(2), +(s59 / 59 + off).toFixed(2), +((s59 - 3 * s19) / 2 + off).toFixed(2), u.R[n - 1].raw.c, Math.round(u.val20), trk <= 0 && mok > 0 ? 1 : 0]; }).filter(z => z[5] >= z[2] * 0.9).sort((a, b) => b[6] - a[6]).slice(0, 300) }; }
     // 大盤急跌買大盤：加權比季線低 10% → 用空手的錢買 0050；站回季線 → 賣（2015 起 7 次全賺、平均 +7.6%；樣本少）
     const E50 = rowsByCode['0050']; const etf = E50 && E50.length && E50[E50.length - 1].d === d ? { code: '0050', name: '元大台灣50', close: E50[E50.length - 1].c } : null;
     // 急跌時要買的：成交值前 10 大的普通股（2026-12 研究：急跌改買這 10 檔，全期比買 0050 多約 3 個百分點；樣本只有 6 次）

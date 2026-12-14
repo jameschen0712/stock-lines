@@ -111,7 +111,7 @@ export async function onRequestGet({ request, env }) {
       const ma = (A, n, i) => { if (i < n - 1) return NaN; let t = 0; for (let k = i - n + 1; k <= i; k++) { if (!Number.isFinite(A[k])) return NaN; t += A[k]; } return t / n; };
       const IXv = idx.map(v => Number.isFinite(v) ? v : NaN); let holding = false, b0 = -1, pk = -Infinity;
       for (let i = 61; i < E; i++) { const m60 = ma(C, 60, i), m20 = ma(C, 20, i), p20 = ma(C, 20, i - 1), p60 = ma(C, 60, i - 1); const ok = true, stop = false; // 圖上買賣點只看個股自己的 K 線（大盤濾網由使用者自己判斷，今日操作／雷達另外提醒）
-        const hi = k => { let h = -Infinity; for (let q = k - 20; q < k; q++) h = Math.max(h, C[q]); return C[k] > h && C[k] > ma(C, 60, k) && ma(C, 20, k) > ma(C, 60, k); };
+        const hi = k => { let h = -Infinity; for (let q = k - 20; q < k; q++) h = Math.max(h, C[q]); return C[k] > h && C[k] > ma(C, 60, k) && ma(C, 20, k) > ma(C, 60, k) && L.state[k] !== 2; }; // K 棒還在空頭反彈的突破不算買點
         if (!holding && ok && hi(i)) { brk.b[rows[i].d] = 1; holding = true; b0 = i; pk = C[i]; }
         else if (holding) { pk = Math.max(pk, C[i]); const big = (pk - C[b0]) / (rows[b0].rc ?? C[b0]) >= 0.5 && ma(C, 10, i) < m20; // 賺過 50% 後：10 日線跌破月線就賣
           if (m20 < m60 || stop || big) { brk.s[rows[i].d] = 1; holding = false; } } }
@@ -125,7 +125,7 @@ export async function onRequestGet({ request, env }) {
         const WK = W.map(w => wkOf(w.d)); const idxW = new Map(WK.map((k, q) => [k, q])); brk.wk = {};
         for (const d of [...Object.keys(brk.b), ...Object.keys(brk.w)]) { const q = idxW.get(wkOf(d)); if (q != null) brk.wk[d] = w3(q - 1) ? 1 : 0; }
         { const k = E - 1, off = (rows[k].rc ?? C[k]) - C[k]; let s19 = 0, s59 = 0; for (let q = k - 19; q < k; q++) s19 += C[q]; for (let q = k - 59; q < k; q++) s59 += C[q];
-          brk.t2060 = +((s59 - 3 * s19) / 2 + off).toFixed(2); brk.tday = rows[k].d; } // 今天收盤要高過這個價，月線才會在季線上
+          brk.t2060 = +((s59 - 3 * s19) / 2 + off).toFixed(2); brk.tday = rows[k].d; brk.stl = L.state[k] ?? null; } // 今天收盤要高過這個價，月線才會在季線上
         const L2 = W.length - 1; brk.wnow = { na: !(Number.isFinite(LW.trend[L2 - 1]) && Number.isFinite(LW.mom[L2 - 1])) ? 1 : 0, nw: W.length, done: w3(L2 - 1) ? 1 : 0, cur: w3(L2) ? 1 : 0, t: +(LW.trend[L2 - 1] ?? NaN).toFixed(2), f: +(LW.flow[L2 - 1] ?? NaN).toFixed(3), m: +(LW.mom[L2 - 1] ?? NaN).toFixed(4) }; } catch (e) { }
       // 最後一根是盤中的 K 棒：買點要等收盤確認
       { const d = rows[E - 1].d; if (rows[E - 1].live && brk.b[d]) brk.pend = { d, live: true, why: '', buy: true }; }

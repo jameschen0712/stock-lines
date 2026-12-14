@@ -278,3 +278,13 @@ tr.warnrow td{background:rgba(245,158,11,.12)}#stratOps h4{margin:12px 0 4px}#st
 #preBlock .prem{font-size:16px;line-height:1.7}#preBlock .preus span{margin-right:12px;white-space:nowrap}#preBlock h3{margin:14px 0 6px}#preBlock .prew{margin:4px 0}#preBlock summary{cursor:pointer}
 .drawbar .uline{display:inline-flex;align-items:center;gap:2px;background:#1e293b;border-radius:6px;padding:0 4px;margin:0 2px;font-size:12px}.drawbar .uline button{padding:0 4px}
 .brkst{margin:6px 0;line-height:1.6}
+
+/* 雷達分頁 */
+.rtabs{display:flex;gap:6px;margin:8px 0;padding:6px 0}
+.rtabs button{flex:1;background:transparent;border:1px solid #2a3a4d;color:#9fb0c3;border-radius:10px;padding:9px 4px;font-weight:600}
+.rtabs button.on{background:#13343a;border-color:#2dd4bf;color:#5eead4}
+.rtab.hidden{display:none}
+.fbox{border:1px solid #2a3a4d;border-radius:10px;padding:8px 10px;margin:6px 0 10px}.fbox>summary{cursor:pointer}
+.bhead{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;margin:2px 0 8px}
+.brow{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,.9fr) minmax(0,.9fr) minmax(0,1fr);gap:6px;align-items:center;padding:8px 4px;border-bottom:1px solid #1d2a3a}
+.brow.rhead{padding:4px}.brow .rn{text-align:right}.brow .sub{display:block;font-size:12px;color:#8aa0b5}

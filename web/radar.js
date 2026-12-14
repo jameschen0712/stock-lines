@@ -26,8 +26,8 @@
   const lp = code => { const q = BQ[code]; return q && q.price && q.date === tnow().date.replace(/-/g, '') ? q.price : null; };
   async function bQuotes() { const L = ['t00', ...bCands().map(z => z[0])]; const out = {}; BLOAD = true;
     for (let i = 0; i < L.length; i += 80) { try { const r = await authFetch(sb, '/api/quotes?codes=' + L.slice(i, i + 80).join(',')); if (r.ok) Object.assign(out, (await r.json()).quotes || {}); } catch (e) {} }
-    BQ = out; BQAT = tnow().hm; BLOAD = false; if (F.c && F.c.brk) renderList(); }
-  function bStart() { if (BT) return; bQuotes(); BT = setInterval(() => { if (F.c && F.c.brk && mOpen() && !document.hidden) bQuotes(); }, 60000); }
+    BQ = out; BQAT = tnow().hm; BLOAD = false; if (TAB === 'buy') renderBuy(); }
+  function bStart() { if (BT) return; bQuotes(); BT = setInterval(() => { if (TAB === 'buy' && mOpen() && !document.hidden) bQuotes(); }, 60000); }
   function brkView() {
     const C = bCands(); if (!C.length) return '<p class="muted small">今日買點的基準價會在下一次收盤更新後出現。</p>';
     const anyLive = C.some(z => lp(z[0])); const ixp = lp('t00');
@@ -36,10 +36,12 @@
     let mk = ''; if (MK) { const ix = ixp || MK.close; const stop = ix < MK.ma120 * 0.97, up = ix > MK.ma60;
       mk = stop ? `<b class="dnc">大盤濾網：加權 ${fmt(ix, 0)} 在 120 日線 3% 以下（約 ${fmt(MK.ma120 * 0.97, 0)}），收盤如果還在下面，今天不買，名單只供觀察。</b>` : !up ? `<b class="dnc">大盤濾網：加權 ${fmt(ix, 0)} 在季線（約 ${fmt(MK.ma60, 0)}）下，收盤如果還在下面，今天不買。</b>` : `<b class="upc">大盤濾網通過（加權 ${fmt(ix, 0)}）：收盤還成立的話，照規則明天開盤買 ★ 的股票。</b>`;
       if (ix < MK.ma60 * 0.9) mk += '<br>急跌買大盤：加權比季線低 10% 以上，收盤還在下面的話，空手的錢可以買 0050。'; }
-    const row = (x, i, star) => `<div class="rrow tap" data-chart="${esc(x.z[0])}"><span class="rnm">${star ? '<b class="upc">★</b> ' : ''}<b>${esc(x.z[1])}</b> <span class="cd">${esc(x.z[0])}</span></span><span class="rn">${fmt(x.p)}</span><span class="rn ${cls(x.chg)}">${pct(x.chg, 2)}</span><span class="rn">${fmt(x.z[2])}</span><span class="rn ${cls(x.gap)}">${pct(x.gap, 1)}</span><span class="rn">${x.z[6] >= 1e8 ? fmt(x.z[6] / 1e8, 1) + ' 億' : Math.round(x.z[6] / 1e6) + ' 百萬'}</span></div>`;
-    const head = `<div class="rrow rhead muted small"><span>股票</span><span class="rn">${anyLive ? '現價' : '收盤'}</span><span class="rn">今日</span><span class="rn">突破價</span><span class="rn">離突破價</span><span class="rn">成交值</span></div>`;
-    return `<div class="adv ${MK && !/dnc/.test(mk) ? 'a-green' : 'a-yellow'}"><b>今日買點（突破新高）</b>｜${anyLive ? `盤中即時價（${esc(BQAT)} 更新，每分鐘重算）` : BLOAD ? '讀取即時價中…' : '用最近收盤價'}<br>
-      條件：價格高過前 20 天最高收盤（突破價）、站上季線、月線在季線上。<b>以收盤為準</b>，盤中成立的收盤前可能掉下去。成交值大的先買，最多 10 檔（★）。<br>${mk}<br><span class="muted small">不是投資建議；回測賺不代表以後一定賺。</span></div>
+    const vv = v => v >= 1e8 ? fmt(v / 1e8, 1) + ' 億' : Math.round(v / 1e6) + ' 百萬';
+    const row = (x, i, star) => `<div class="brow tap" data-chart="${esc(x.z[0])}"><span>${star ? '<b class="upc">★</b> ' : ''}<b>${esc(x.z[1])}</b> <span class="cd">${esc(x.z[0])}</span><span class="sub">突破價 ${fmt(x.z[2])}｜成交值 ${vv(x.z[6])}</span></span><span class="rn">${fmt(x.p)}</span><span class="rn ${cls(x.chg)}">${pct(x.chg, 2)}</span><span class="rn ${cls(x.gap)}">${pct(x.gap, 1)}</span></div>`;
+    const head = `<div class="brow rhead muted small"><span>股票</span><span class="rn">${anyLive ? '現價' : '收盤'}</span><span class="rn">今日</span><span class="rn">比突破價</span></div>`;
+    return `<div class="bhead small"><span>${anyLive ? `即時價 ${esc(BQAT)}｜每分鐘更新` : BLOAD ? '讀取即時價中…' : '用最近收盤價'}</span></div>
+      <div class="adv ${MK && !/dnc/.test(mk) ? 'a-green' : 'a-yellow'}">${mk || '大盤資料讀取中'}</div>
+      <details class="small"><summary class="muted">怎麼看？</summary><p class="muted">條件：價格高過前 20 天最高收盤（突破價）、站上季線、月線在季線上。<b>以收盤為準</b>，盤中成立的收盤前可能掉下去，接近收盤（13:20 後）再看最準。成交值大的先買，最多 10 檔（★）；大盤濾網沒過就不買。點股票可以看 K 線。不是投資建議；回測賺不代表以後一定賺。</p></details>
       <h3>現在成立 <span class="count">${hit.length} 檔</span></h3>${hit.length ? head + hit.map((x, i) => row(x, i, i < 10)).join('') : '<p class="muted small">目前沒有股票成立。</p>'}
       ${near.length ? `<h3>差一點（離突破價 3% 以內）</h3>${head}${near.map(x => row(x, 0, false)).join('')}` : ''}`;
   }
@@ -60,10 +62,9 @@
     return true; };
   // 常用組合：一鍵套用（使用者可以再自己加減條件）
   const QUICK = [
-    ['今日買點（突破新高）', { brk: true }, false],
     ['強勢股＋融資減少', { rk: '0.05', mb: 'down' }, true], ['波動收斂＋接近新高', { sq: true, hi: 'near' }, true], // 其他籌碼組合回測沒贏大盤，已拿掉
   ];
-  let F = { ...DEF, ...LS.get('radarF', {}) }; F.c = { ...C0, ...(F.c || {}) }; delete F.pre; for (const k of ['fi', 'it', 'ty', 'inst', 'sbr']) F.c[k] = C0[k]; // 已拿掉的條件不再生效
+  let F = { ...DEF, ...LS.get('radarF', {}) }; F.c = { ...C0, ...(F.c || {}) }; delete F.pre; F.c.brk = false; for (const k of ['fi', 'it', 'ty', 'inst', 'sbr']) F.c[k] = C0[k]; // 已拿掉的條件不再生效
 
   // ---------- 大盤體質 ----------
   function renderBreadth() {
@@ -123,6 +124,7 @@
     const set = (id, v) => { const e = $('#' + id); if (!e) return; if (e.type === 'checkbox') e.checked = !!v; else e.value = v; };
     set('crk', c.rk); set('chi', c.hi); set('csq', c.sq); set('cfi', c.fi); set('cit', c.it); set('cty', c.ty); set('cinst', c.inst); set('cmb', c.mb); set('csbr', c.sbr);
     const on = Object.entries(c).filter(([k, v]) => v && v !== '0').length; $('#ccnt').textContent = on ? `已選 ${on} 個條件` : '';
+    { const s = []; if (on) s.push(`${on} 個選股條件`); if (F.st.length < 4) s.push(F.st.map(i => ST[i][0]).join('、')); if (F.turn) s.push({ up: '今天剛轉多', down: '今天剛轉空', fresh: '5 天內轉換' }[F.turn]); if (F.mk) s.push(F.mk === '1' ? '上市' : '上櫃'); if (F.ind) s.push(indName(F.ind)); if (+F.val) s.push(`成交值 ${+F.val >= 100 ? F.val / 100 + ' 億' : F.val + ' 百萬'}以上`); if (F.a60) s.push('站上季線'); if (F.q) s.push(`搜尋「${F.q}」`); const fs = $('#fsum'); if (fs) fs.textContent = s.length ? '目前：' + s.join('、') : '目前：全部（點這裡展開）'; }
     $('#fturn').value = F.turn; $('#fmk').value = F.mk; $('#find').value = F.ind; $('#fval').value = F.val; $('#f60').checked = F.a60; $('#fsort').value = F.sort; if (document.activeElement !== $('#fq')) $('#fq').value = F.q;
   }
   function chipLine(r) {
@@ -138,9 +140,9 @@
   }
   function renderList() {
     LIST = filtered(); $('#lcnt').textContent = `${LIST.length} 檔`;
-    const isBrk = F.c && F.c.brk; if (isBrk) { bStart(); $('#brkNote').innerHTML = brkView(); $('#rlist').innerHTML = ''; $('#lcnt').textContent = ''; $('#rmore').classList.add('hidden'); document.querySelectorAll('[data-chart]').forEach(x => x.onclick = () => { location.href = 'chart.html#' + x.dataset.chart; }); return; }
+    const isBrk = false;
     const top10 = new Set(isBrk ? S.filter(r => r[K.brk] === 1).sort((a, b) => b[K.val] - a[K.val]).slice(0, 10).map(r => r[K.code]) : []);
-    const bn = $('#brkNote'); if (bn) bn.innerHTML = !isBrk ? '' : 0 ? '' : S.length && S[0].length <= K.brk ? '<p class="muted small">「今日買點」名單會在下一次收盤更新（約 17:00）後出現。</p>'
+    const bn = null; if (bn) bn.innerHTML = !isBrk ? '' : 0 ? '' : S.length && S[0].length <= K.brk ? '<p class="muted small">「今日買點」名單會在下一次收盤更新（約 17:00）後出現。</p>'
       : `<div class="adv ${MK && MK.above60 && !MK.stop120 ? 'a-green' : 'a-yellow'}"><b>突破新高的今日買點</b>（${esc(D.slice(5).replace('-', '/'))} 收盤）：創 20 日新高、站上季線、月線在季線上，成交值大的先買，最多 10 檔（標 ★ 的就是照規則會買的）。<br>${MK ? (MK.stop120 ? '<b class="dnc">大盤濾網：加權跌破 120 日線 3%，今天不買，名單只供觀察。</b>' : !MK.above60 ? '<b class="dnc">大盤濾網：加權在季線下，今天不買，名單只供觀察。</b>' : '<b class="upc">大盤濾網通過：照規則明天開盤買 ★ 的股票。</b>') : ''}${MK && MK.dipBuy ? '<br>急跌買大盤：加權比季線低 10% 以上，空手的錢可以買 0050。' : ''}<br><span class="muted small">不是投資建議；回測賺不代表以後一定賺。</span></div>`;
     $('#rlist').innerHTML = LIST.length ? `<div class="rrow rhead muted small"><span>股票</span><span>狀態</span><span class="rn">收盤</span><span class="rn">今日</span><span class="rn">近三月</span><span class="rn">強度</span><span class="rn">成交值</span></div>` + LIST.slice(0, SHOW).map(r => {
       const s = ST[r[K.st]]; const rk = r[K.rk60];
@@ -158,7 +160,7 @@
   [['crk', 'rk'], ['chi', 'hi'], ['csq', 'sq'], ['cfi', 'fi'], ['cit', 'it'], ['cty', 'ty'], ['cinst', 'inst'], ['cmb', 'mb'], ['csbr', 'sbr']].filter(([id]) => $('#' + id)).forEach(([id, k]) => $('#' + id).onchange = e => { F.c = { ...C0, ...(F.c || {}) }; F.c[k] = e.target.type === 'checkbox' ? e.target.checked : e.target.value; applyF(); });
   let qt = null; $('#fq').oninput = e => { clearTimeout(qt); qt = setTimeout(() => { F.q = e.target.value; applyF(); }, 200); };
   $('#freset').onclick = () => { F = { ...DEF, c: { ...C0 } }; applyF(); };
-  const jump = () => $('#listBlock').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  const jump = () => { showTab('list'); window.scrollTo(0, 0); };
 
   // ---------- 快速翻圖 ----------
   const ORDER = () => LIST.map(r => r[K.code]);
@@ -180,6 +182,12 @@
   $('#rvprev').onclick = () => step(-1); $('#rvnext').onclick = () => step(1); $('#rvbp').onclick = () => step(-1); $('#rvbn').onclick = () => step(1);
   $('#rvclose').onclick = () => { VIEW = null; $('#rview').classList.add('hidden'); $('#rvbar').classList.add('hidden'); renderList(); };
 
+  let TAB = LS.get('radarTab', 'buy');
+  function renderBuy() { const el = $('#brkNote'); if (!el) return; el.innerHTML = brkView(); el.querySelectorAll('[data-chart]').forEach(x => x.onclick = () => { location.href = 'chart.html#' + x.dataset.chart; }); }
+  function showTab(k) { TAB = k; LS.set('radarTab', k); document.querySelectorAll('#rtabs [data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === k));
+    $('#tabBuy').classList.toggle('hidden', k !== 'buy'); $('#tabMkt').classList.toggle('hidden', k !== 'mkt'); $('#listBlock').classList.toggle('hidden', k !== 'list');
+    if (k === 'buy') { renderBuy(); bStart(); } if (k === 'mkt') setTimeout(drawBreadth, 0); }
+  document.querySelectorAll('#rtabs [data-tab]').forEach(b => b.onclick = () => { showTab(b.dataset.tab); window.scrollTo(0, 0); });
   async function start() {
     $('#status').innerHTML = '<span class="muted">讀取中…</span>';
     try {
@@ -191,7 +199,7 @@
       $('#status').innerHTML = `<span><b>${D.slice(5).replace('-', '/')} 收盤後的狀態</b></span><span class="muted small">共 ${S.length} 檔｜每個交易日收盤後更新</span>`;
       const inds = [...new Set(S.map(r => r[K.ind] || ''))].sort((a, b) => indName(a).localeCompare(indName(b), 'zh-Hant'));
       $('#find').innerHTML = '<option value="">全部產業</option>' + inds.map(k => `<option value="${esc(k)}">${esc(indName(k))}</option>`).join('');
-      renderBreadth(); syncUI(); renderInds(); renderList();
+      renderBreadth(); syncUI(); renderInds(); renderList(); showTab(TAB);
       new ResizeObserver(() => drawBreadth()).observe($('#bchart'));
       const h = location.hash.slice(1); if (h && S.some(r => r[K.code] === h)) view(h);
     } catch (e) { $('#status').innerHTML = `<span class="err">讀取失敗：${esc(e.message || e)}</span>`; }

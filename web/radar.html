@@ -29,6 +29,13 @@
   </header>
   <section id="status" class="status"></section>
 
+  <div class="rtabs" id="rtabs"><button data-tab="buy">今日買點</button><button data-tab="list">選股篩選</button><button data-tab="mkt">大盤體質</button></div>
+
+  <section class="block rtab" id="tabBuy">
+    <div id="brkNote"></div>
+  </section>
+
+  <div class="rtab" id="tabMkt">
   <section class="block">
     <h2>大盤體質 <span class="count" id="bdate"></span></h2>
     <p class="muted small">上市櫃有一定成交量的股票，各在哪一種多空狀態（和 K 棒顏色同一套）。加權指數還在跌、但多頭家數開始增加，常是盤勢要轉的前兆。</p>
@@ -40,12 +47,15 @@
 
   <section class="block">
     <h2>族群多空 <span class="count" id="icnt"></span></h2>
-    <p class="muted small">每個產業裡四種狀態的比例，依多頭比例排序。點一個產業，下面的名單就只看那個產業。</p>
+    <p class="muted small">每個產業裡四種狀態的比例，依多頭比例排序。點一個產業，會跳到「選股篩選」只看那個產業。</p>
     <div id="inds" class="rinds"></div>
   </section>
 
-  <section class="block" id="listBlock">
+  </div>
+
+  <section class="block rtab" id="listBlock">
     <h2>全市場名單 <span class="count" id="lcnt"></span></h2>
+    <details class="fbox" id="fbox"><summary><b>篩選條件</b> <span class="muted small" id="fsum"></span></summary>
     <div class="rpre">
       <div class="fl"><b>選股條件</b><span class="count" id="ccnt"></span><span class="muted small">全部條件同時符合才會列出，可以自由組合</span></div>
       <div class="fl" id="fquick"></div>
@@ -76,13 +86,13 @@
         <button id="freset" class="ghost small">清除篩選</button>
       </div>
     </div>
+    </details>
     <div id="rview" class="wview hidden">
       <div class="wvhead"><span id="rvname"></span><span class="knav"><button id="rvprev" class="ghost small">◀ 上一檔</button><span id="rvpos" class="muted small"></span><button id="rvnext" class="small">下一檔 ▶</button><button id="rvclose" class="ghost small">收起</button></span></div>
       <div class="mini"><div class="mtitle muted small"></div><canvas></canvas></div>
       <div class="btns" id="rvbtns"></div>
       <p class="muted small">照目前的篩選與排序一檔一檔看；電腦上也可以按鍵盤 ← →。</p>
     </div>
-    <div id="brkNote"></div>
     <div id="rlist" class="rlist"></div>
     <p class="center"><button id="rmore" class="ghost hidden">顯示更多</button></p>
   </section>

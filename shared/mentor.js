@@ -13,14 +13,17 @@ export function advise({ pos, cash, plan }, hist) {
   const mkSell = !!(mk && mk.stop120), mkUp = !!(mk && mk.above60);
   const hold = [], sells = [];
   for (const p of pos) {
-    const H = hist[p.code]; let last = null, thr = null, below = false;
+    const H = hist[p.code]; let last = null, thr = null, below = false, big = false, peak = null, thrBig = null;
     if (H && H.length >= 61) { const R = adjust(H); const C = R.map(r => r.c), k = C.length - 1; const off = R[k].rc - C[k]; last = R[k].rc;
       below = sma(C, 20, k) < sma(C, 60, k); // 月線跌破季線
+      // 賺過 50% 後改用比較緊的賣法：10 日線跌破月線（只看近 80 天內的最高價；買價用 buy_price）
+      const bp = +p.buy_price; if (bp > 0) { const i0 = p.buy_date ? Math.max(0, R.findIndex(r => r.d >= p.buy_date)) : 0; let pk = -Infinity; for (let q = i0; q <= k; q++) pk = Math.max(pk, R[q].rc); peak = pk / bp - 1;
+        if (peak >= 0.5) { big = sma(C, 10, k) < sma(C, 20, k); const s9 = C.slice(k - 8, k + 1).reduce((a, b) => a + b, 0), s19b = C.slice(k - 18, k + 1).reduce((a, b) => a + b, 0); thrBig = s19b - 2 * s9 + off; } }
       const s59 = C.slice(k - 58, k + 1).reduce((a, b) => a + b, 0), s19 = C.slice(k - 18, k + 1).reduce((a, b) => a + b, 0); thr = (s59 - 3 * s19) / 2 + off; } // 明天收盤低於這個價，月線就會跌破季線
     const shortRule = ['A', 'B', 'P'].includes(p.rule) && p.tp;
     const isEtf = p.code === '0050'; // 大盤急跌時買的 0050：站回季線才賣，不照個股規則
-    const why = shortRule ? null : isEtf ? (mk && mk.dipExit ? '大盤站回季線（急跌買大盤的出場）' : null) : below ? '月線跌破季線' : mkSell ? '大盤跌破 120 日線 3%' : null;
-    const item = { ...p, last, thr: thr && Math.round(thr * 100) / 100, why };
+    const why = shortRule ? null : isEtf ? (mk && mk.dipExit ? '大盤站回季線（急跌買大盤的出場）' : null) : below ? '月線跌破季線' : big ? `賺過 50%（最高 +${Math.round(peak * 100)}%）後 10 日線跌破月線` : mkSell ? '大盤跌破 120 日線 3%' : null;
+    const item = { ...p, last, thr: thr && Math.round((thrBig && thrBig > thr ? thrBig : thr) * 100) / 100, thrWhy: thrBig && thrBig > thr ? '10 日線跌破月線（賺過 50% 後的賣法）' : '月線跌破季線', peak, why };
     if (why) sells.push(item); else hold.push(item);
   }
   const value = [...hold, ...sells].reduce((a, p) => a + (p.last || +p.buy_price) * p.shares, 0);

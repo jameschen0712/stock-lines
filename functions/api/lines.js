@@ -109,11 +109,12 @@ export async function onRequestGet({ request, env }) {
     // 突破新高策略的買賣點：大盤在季線上且沒跌破 120 日線 3% 時，收盤創 20 日新高、站上季線、月線在季線上 → 買；月線跌破季線、或大盤跌破 120 日線 3% → 出
     let brk = null; if (tf === 'd' && code !== 't00' && code !== 'o00') { brk = { b: {}, s: {} }; const C = rows.map(r => r.c), E = ghostFrom ?? rows.length;
       const ma = (A, n, i) => { if (i < n - 1) return NaN; let t = 0; for (let k = i - n + 1; k <= i; k++) { if (!Number.isFinite(A[k])) return NaN; t += A[k]; } return t / n; };
-      const IXv = idx.map(v => Number.isFinite(v) ? v : NaN); let holding = false;
+      const IXv = idx.map(v => Number.isFinite(v) ? v : NaN); let holding = false, b0 = -1, pk = -Infinity;
       for (let i = 61; i < E; i++) { const m60 = ma(C, 60, i), m20 = ma(C, 20, i), p20 = ma(C, 20, i - 1), p60 = ma(C, 60, i - 1); const ix = IXv[i], ok = ix > ma(IXv, 60, i) && !(ix < ma(IXv, 120, i) * 0.97), stop = ix < ma(IXv, 120, i) * 0.97;
         const hi = k => { let h = -Infinity; for (let q = k - 20; q < k; q++) h = Math.max(h, C[q]); return C[k] > h && C[k] > ma(C, 60, k) && ma(C, 20, k) > ma(C, 60, k); };
-        if (!holding && ok && hi(i)) { brk.b[rows[i].d] = 1; holding = true; }
-        else if (holding && ((m20 < m60 && p20 >= p60) || m20 < m60 || stop)) { brk.s[rows[i].d] = 1; holding = false; } }
+        if (!holding && ok && hi(i)) { brk.b[rows[i].d] = 1; holding = true; b0 = i; pk = C[i]; }
+        else if (holding) { pk = Math.max(pk, C[i]); const big = (pk - C[b0]) / (rows[b0].rc ?? C[b0]) >= 0.5 && ma(C, 10, i) < m20; // 賺過 50% 後：10 日線跌破月線就賣
+          if (m20 < m60 || stop || big) { brk.s[rows[i].d] = 1; holding = false; } } }
       // 這檔照規則的歷史成績（用收盤價估、扣手續費和證交稅；實際只同時抱 10 檔，不一定每次都買得到）
       // 報酬用「還原價差 ÷ 當時實際股價」算（含股息）；還原價是減法還原，早年可能很小甚至負，不能直接相除
       const RT = (i0, i1) => (1 + (C[i1] - C[i0]) / (rows[i0].rc ?? C[i0])) * (1 - 0.00585) - 1;

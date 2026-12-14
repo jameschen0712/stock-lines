@@ -225,7 +225,7 @@ async function mentorPlan(env, onlyUser) {
     const saved = rows.length ? await D.insert('mentor_actions', rows) : [];
     const head = [`<b>🧭 導師（突破新高）${plan.d.slice(5).replace('-', '/')} 收盤後</b>`, `總資產約 ${fmt(A.equity)}（現金 ${fmt(A.cash)}），每檔 ${fmt(A.per)} 元。`,
       A.mkSell ? '⚠ 大盤跌破 120 日線 3%，全部出場，等大盤站回再進場。' : A.mkUp ? `大盤在季線上，照突破新高名單補滿 10 檔。${A.ixSellBelow ? `大盤收盤跌破 ${fmt(A.ixSellBelow)} 就全部出場。` : ''}` : `大盤在季線下，先不買。收盤要站上 ${fmt(A.ixBuyAbove)} 才會有新買點。`];
-    if (!saved.length) head.push('明天開盤<b>不用動作</b>。' + (A.hold.length ? `\n持股 ${A.hold.length} 檔續抱；收盤低於下面的價，月線就會跌破季線（賣點）：\n` + A.hold.filter(h => h.thr).map(h => `· ${esc(h.name)} ${h.code}：${fmt(h.thr)}`).join('\n') : ''));
+    if (!saved.length) head.push('明天開盤<b>不用動作</b>。' + (A.hold.length ? `\n持股 ${A.hold.length} 檔續抱；收盤低於下面的價就是賣點：\n` + A.hold.filter(h => h.thr).map(h => `· ${esc(h.name)} ${h.code}：${fmt(h.thr)}（${esc(h.thrWhy || '月線跌破季線')}）`).join('\n') : ''));
     await send(env, u.tg_chat_id, head.join('\n'));
     for (const a of saved) await tg(env, 'sendMessage', { chat_id: u.tg_chat_id, parse_mode: 'HTML', text: a.kind === 'sell' ? `🔻 明天開盤<b>賣</b> ${esc(a.name)} ${a.code} ${mlot(a.shares)}\n原因：${esc(a.why)}` : `🔺 明天開盤<b>買</b> ${esc(a.name)} ${a.code} ${mlot(a.shares)}（昨收 ${fmt(a.price)}，約 ${fmt(a.shares * a.price)} 元）\n原因：${esc(a.why)}\n開盤買：可以掛<b>限價 ${fmt(a.limit_price)}</b>（約漲停價，等於開盤價成交）。`, reply_markup: { inline_keyboard: btn(a) } });
     // 每週報告（週五）
@@ -286,7 +286,7 @@ async function mentorIntraday(env) {
   const Q = await quotes(['t00', ...new Set(users.flatMap(u => u.pos.map(p => p.code)))]); if (!Q.t00 || Q.t00.ymd !== now.ymd) return 'closed'; let n = 0;
   for (const u of users) { const items = [];
     for (const p of u.pos) { const q = Q[p.code]; if (!q || !q.price || !p.m60_thr || ['A', 'B', 'P'].includes(p.rule)) continue;
-      if (q.price < +p.m60_thr) items.push([`m60-${p.id}`, `⚠️ ${esc(p.name || q.name)} ${p.code} 現價 ${fmt(q.price)}，已低於賣點價 ${fmt(p.m60_thr)}（收盤還在這以下，月線就會跌破季線）。<b>先不要盤中賣</b>：回測顯示盤中一碰到就賣，成績會差很多。收盤如果還在下面，明天開盤賣（收盤後導師會通知）。`]); }
+      if (q.price < +p.m60_thr) items.push([`m60-${p.id}`, `⚠️ ${esc(p.name || q.name)} ${p.code} 現價 ${fmt(q.price)}，已低於賣點價 ${fmt(p.m60_thr)}（收盤還在這以下就是賣點）。<b>先不要盤中賣</b>：回測顯示盤中一碰到就賣，成績會差很多。收盤如果還在下面，明天開盤賣（收盤後導師會通知）。`]); }
     if (!items.length) continue; const fresh = await D.insert('alerts_sent', items.map(([key, msg]) => ({ user_id: u.user_id, key, d: now.date, msg }))); const keys = new Set(fresh.map(r => r.key));
     const msgs = items.filter(([k]) => keys.has(k)).map(([, m]) => m); if (msgs.length) { await sendLong(env, u.tg_chat_id, `<b>🧭 導師盤中提醒 ${now.hm}</b>\n\n${msgs.join('\n\n')}`); n++; } }
   return `mentor intraday ${n}`;

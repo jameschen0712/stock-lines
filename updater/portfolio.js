@@ -77,7 +77,8 @@ function step(prevPlan, plan, rowsByCode, index) {
   function plan_(key, st) {
     for (const h of st.hold) { const s = S(h.code); h.exit = null; h.px = s ? s.R[s.k].raw.c : h.ep; if (!s) continue; const { C, k, off } = s; h.name = h.name || names[h.code] || h.code;
       if (key === 'safe') { const i0 = days.indexOf(h.d); h.left = i0 >= 0 ? 40 - (n - 1 - i0) : null; continue; }
-      if (key === 'brk') { const m20 = sma(C, 20, k), m60 = sma(C, 60, k); if (m20 < m60) h.exit = 'm2060'; else if (stop120) h.exit = 'mk120';
+      if (key === 'brk') { const m20 = sma(C, 20, k), m60 = sma(C, 60, k); const i0 = s.R.findIndex(r => r.d >= h.d); let pk = -Infinity; if (i0 >= 0) for (let q = i0; q <= k; q++) pk = Math.max(pk, C[q]); const g = i0 >= 0 ? (pk - C[i0]) / s.R[i0].raw.c : 0; h.pk = +g.toFixed(4);
+        if (m20 < m60) h.exit = 'm2060'; else if (g >= 0.5 && sma(C, 10, k) < m20) h.exit = 'big1020'; else if (stop120) h.exit = 'mk120';
         const s59 = C.slice(k - 58, k + 1).reduce((a, b) => a + b, 0), s19 = C.slice(k - 18, k + 1).reduce((a, b) => a + b, 0); h.thr = r2((s59 - 3 * s19) / 2 + off); h.thrWhy = '月線跌破季線'; }
       else { if (C[k] < sma(C, 60, k)) h.exit = 'ma60'; else if (ix < tx60 * 0.97) h.exit = 'mk';
         const s59 = C.slice(k - 58, k + 1).reduce((a, b) => a + b, 0); h.thr = r2(s59 / 59 + off); h.thrWhy = '跌破季線'; } }

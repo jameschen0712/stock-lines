@@ -156,7 +156,12 @@
       if (x.kind === 'switch') return { t: `今天賣出${p ? ` ${fmt(+p.shares, 0)} 股` : ''}，錢換到強勢股`, sell: p ? [x.code, +p.shares] : null };
       if (x.kind === 'switch-wait') return { t: '今天續抱，不換股' };
       return { t: '今天不用動' }; };
-    const adv = A && A.items && A.items.length ? A.items.map(x => { const d = todayAct(x);
+    // 沒有需要動作的模擬持股也列出來（綠燈）
+    const PC = ((S.pulse && S.pulse.cards) || []).filter(c => !c.error && c.hold); const listed = new Set(((A && A.items) || []).map(x => x.code).filter(Boolean)); const totV = PC.reduce((a, c) => a + c.hold.value, 0);
+    const extra = PC.filter(c => !listed.has(c.code)).map(c => { const lo = (c.levels || []).find(l => l.key === 'lo20'); const w = totV ? c.hold.value / totV : 0;
+      return { kind: 'hold', level: 'green', code: c.code, name: c.name, title: `${c.name}：今天不用動`, why: `占持股 ${Math.round(w * 100)}%，沒有出現回測有效的賣點${w < 0.03 ? '，比重很小不需要換股' : ''}。${lo ? `防守價 ${fmt(lo.price)}（近 20 個交易日低點），收盤跌破再處理。` : ''}` }; });
+    const AI = A && A.items ? A.items.filter(x => !(x.kind === 'ok' && extra.length)).concat(extra) : extra;
+    const adv = AI.length ? AI.map(x => { const d = x.kind === 'hold' ? { t: '今天不用動，續抱' } : todayAct(x);
       return `<div class="adv a-${x.level}"><div class="at">${x.level === 'red' ? '🔴' : x.level === 'yellow' ? '🟡' : '🟢'} ${esc(x.name || '')}${x.name ? '：' : ''}<b>${esc(d.t)}</b>${d.sell ? ` <button class="small" data-qsell="${esc(d.sell[0])}" data-sh="${d.sell[1]}">帶入賣出</button>` : ''}</div><details><summary>為什麼？</summary><p>${esc(x.title)}。${esc(x.why)}</p>${x.history ? `<p class="small muted">${esc(x.history)}</p>` : ''}</details></div>`; }).join('') : (P.length ? '<p class="muted small">模擬持股今天不用動。</p>' : '');
     // 波段持有到期提醒（波段買點抱 40 個交易日，約 8 週）
     // 抱了幾個交易日：用加權指數有交易的日子來數（含國定假日、颱風假），不是日曆天

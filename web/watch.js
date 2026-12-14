@@ -46,6 +46,8 @@
     return out;
   };
   // 上方的走勢檢視：照目前排序上一檔／下一檔
+  let OPEN = new Set((() => { try { return JSON.parse(localStorage.getItem('wopen') || '[]'); } catch (e) { return []; } })());
+  const saveOpen = () => { try { localStorage.setItem('wopen', JSON.stringify([...OPEN])); } catch (e) {} };
   let ORDER = [], VIEW = null, WTF = (() => { try { return localStorage.getItem('wtf') || 'd'; } catch (e) { return 'd'; } })();
   function posRefresh() { const k = ORDER.indexOf(VIEW); $('#wvpos').textContent = $('#wvbpos').textContent = ORDER.length ? `${k + 1} / ${ORDER.length}` : ''; const w = W.find(x => x.code === VIEW); $('#wvbname').textContent = w ? `${w.name || ''} ${w.code}` : ''; document.querySelectorAll('.buyc').forEach(c => c.classList.toggle('open', c.dataset.code === VIEW)); }
   function view(code, fromNav) {
@@ -67,7 +69,7 @@
 
   function render() {
     const t = now();
-    $('#status').innerHTML = `<span><b>${t.date.slice(5).replace('-', '/')} ${t.hm}</b></span><span class="muted small">行情 ${QAT || '—'}</span><button id="rf" class="ghost small">更新</button>`; $('#rf').onclick = async () => { await quotes(); render(); if (VIEW) view(VIEW, true); };
+    $('#status').innerHTML = `<span><b>${t.date.slice(5).replace('-', '/')} ${t.hm}</b></span><span class="muted small">行情 ${QAT || '—'}</span><button id="rf" class="ghost small">更新</button>`; $('#rf').onclick = async () => { await quotes(); render(); };
     document.querySelectorAll('[data-sort]').forEach(b => { b.classList.toggle('on', b.dataset.sort === SORT); b.onclick = () => { SORT = b.dataset.sort; try { localStorage.setItem('wsort', SORT); } catch (e) {} render(); }; });
     $('#wCount').textContent = W.length ? `${W.length} 檔` : '';
     const items = W.map(w => { const q = Q[w.code] || {}; const chg = q.price && q.prev ? q.price / q.prev - 1 : NaN; return { w, q, chg, sig: sigOf(w.code) }; });
@@ -75,20 +77,26 @@
     else if (SORT === 'sig') items.sort((a, b) => b.sig.length - a.sig.length);
     $('#wl').innerHTML = items.length ? items.map(({ w, q, chg, sig }) => {
       const badges = sig.slice(0, 3).map(s => `<span class="tag" style="background:${s.kind === 'swing' ? '#ff1f1f' : '#fb923c'};color:#fff">${s.kind === 'swing' ? '波段' : '短線'} ${esc(s.d.slice(5).replace('-', '/'))}</span>`).join('');
-      return `<article class="buyc ${sig.some(s => s.kind === 'swing') ? 'swing' : 'plain'}" data-code="${esc(w.code)}">
+      return `<article class="buyc ${sig.some(s => s.kind === 'swing') ? 'swing' : 'plain'} ${OPEN.has(w.code) ? 'open' : ''}" data-code="${esc(w.code)}">
         <div class="row1 tap"><span class="nm">${esc(w.name || q.name || '')} <span class="cd">${esc(w.code)}</span></span>${badges}
-          <span class="px ${cls(chg)}">${fmt(q.price)}</span><span class="${cls(chg)}">${pct(chg, 2)}</span><span class="chev">▾</span></div>
+          <span class="px ${cls(chg)}">${fmt(q.price)}</span><span class="${cls(chg)}">${pct(chg, 2)}</span><button class="ghost small wdel" data-del="${w.id}" title="從自選股移除">✕</button><span class="chev">▾</span></div>
         <div class="wnote"><input data-note="${w.id}" value="${esc(w.note || '')}" placeholder="備註（例如：等回到 20 日線再看）" maxlength="200"></div>
-        <div class="mini hidden"><div class="mtitle muted small">讀取中…</div><canvas></canvas>
+        <div class="mini ${OPEN.has(w.code) ? '' : 'hidden'}"><div class="mtitle muted small">讀取中…</div><canvas></canvas>
           <div class="btns"><a class="btnlink" href="chart.html#${esc(w.code)}">完整走勢</a><a class="btnlink ghostlink" href="pulse.html#${esc(w.code)}">把脈</a><a class="btnlink vtlink" href="paper.html?buy=${esc(w.code)}">模擬買進</a><button class="ghost small" data-del="${w.id}">移除</button></div></div>
       </article>`;
     }).join('') : '<p class="muted">還沒有自選股。在上面輸入代號或名稱加入，例如 2330。</p>';
     ORDER = items.map(x => x.w.code);
-    document.querySelectorAll('.buyc .tap').forEach(row => row.onclick = () => view(row.closest('.buyc').dataset.code));
+    document.querySelectorAll('.buyc .tap').forEach(row => row.onclick = e => { if (e.target.closest('[data-del]')) return; const c = row.closest('.buyc'), code = c.dataset.code, m = c.querySelector('.mini');
+      if (OPEN.has(code)) { OPEN.delete(code); m.classList.add('hidden'); c.classList.remove('open'); } else { OPEN.add(code); m.classList.remove('hidden'); c.classList.add('open'); MiniChart(sb, code, m, PLANS, WTF); } saveOpen(); });
+    document.querySelectorAll('.buyc.open').forEach(c => MiniChart(sb, c.dataset.code, c.querySelector('.mini'), PLANS, WTF));
+    $('#wopenall').onclick = () => { OPEN = new Set(W.map(w => w.code)); saveOpen(); render(); };
+    $('#wcloseall').onclick = () => { OPEN.clear(); saveOpen(); render(); };
+    $('#wtfall').innerHTML = '<span class="muted small">K 線：</span>' + [['d', '日'], ['w', '週'], ['60m', '60分'], ['30m', '30分'], ['15m', '15分'], ['5m', '5分'], ['1m', '1分']].map(([k, t]) => `<button class="ghost small ${WTF === k ? 'on' : ''}" data-wtf="${k}">${t}</button>`).join('');
+    $('#wtfall').querySelectorAll('[data-wtf]').forEach(b => b.onclick = () => { WTF = b.dataset.wtf; try { localStorage.setItem('wtf', WTF); } catch (e) {} render(); });
     if (VIEW && ORDER.includes(VIEW)) posRefresh();
     if (0) document.querySelectorAll('.buyc .tap').forEach(row => row.onclick = () => { const c = row.closest('.buyc'); const m = c.querySelector('.mini'); const opening = m.classList.contains('hidden'); m.classList.toggle('hidden'); c.classList.toggle('open', opening); if (opening && !m.dataset.done) { m.dataset.done = '1'; MiniChart(sb, c.dataset.code, m, PLANS); } });
     document.querySelectorAll('[data-note]').forEach(inp => inp.onchange = async () => { const { error } = await sb.from('watchlist').update({ note: inp.value.trim() || null }).eq('id', +inp.dataset.note); $('#wmsg').textContent = error ? '備註儲存失敗：' + error.message : '備註已儲存'; const w = W.find(x => x.id === +inp.dataset.note); if (w && !error) w.note = inp.value.trim(); });
-    document.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => { if (b.dataset.confirm !== '1') { b.dataset.confirm = '1'; b.textContent = '確定移除？'; return; } const { error } = await sb.from('watchlist').delete().eq('id', +b.dataset.del); if (error) { $('#wmsg').textContent = '移除失敗：' + error.message; return; } await reload(); render(); });
+    document.querySelectorAll('[data-del]').forEach(b => b.onclick = async e => { e.stopPropagation(); if (b.dataset.confirm !== '1') { b.dataset.confirm = '1'; b.textContent = '確定移除？'; b.classList.add('warnbtn'); setTimeout(() => { if (b.isConnected) { b.dataset.confirm = ''; b.textContent = b.classList.contains('wdel') ? '✕' : '移除'; b.classList.remove('warnbtn'); } }, 4000); return; } const { error } = await sb.from('watchlist').delete().eq('id', +b.dataset.del); if (error) { $('#wmsg').textContent = '移除失敗：' + error.message; return; } await reload(); render(); });
   }
 
   async function reload() { const { data, error } = await sb.from('watchlist').select('*').order('created_at'); if (error) throw error; W = data || []; }
@@ -97,7 +105,7 @@
     try {
       const [st, pl] = await Promise.all([cachedStocks(() => all(() => sb.from('stocks').select('code,name,market').order('code'))).catch(() => []), sb.from('daily_plan_public').select('d,swing:data->swing,buys:data->buys').order('d', { ascending: false }).limit(10)]);
       STOCKS = st; PLANS = (pl.data || []); await reload(); await quotes(); render();
-      setInterval(async () => { const t = now(); if (!document.hidden && t.dow > 0 && t.dow < 6 && t.hm >= '09:00' && t.hm < '13:31') { await quotes(); render(); if (VIEW) view(VIEW, true); } }, 60000);
+      setInterval(async () => { const t = now(); if (!document.hidden && t.dow > 0 && t.dow < 6 && t.hm >= '09:00' && t.hm < '13:31') { await quotes(); render(); } }, 60000);
     } catch (e) { $('#status').innerHTML = `<span class="err">讀取失敗：${esc(e.message || e)}</span>`; }
   }
   boot();

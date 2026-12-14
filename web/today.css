@@ -271,3 +271,5 @@ tr.warnrow td{background:rgba(245,158,11,.12)}#stratOps h4{margin:12px 0 4px}#st
 .chips{display:flex;flex-wrap:wrap;gap:3px;margin-top:2px}.chips i{font-style:normal;font-size:11px;padding:0 6px;border-radius:99px;border:1px solid var(--line);white-space:nowrap}
 .chips .cu{color:#fca5a5;border-color:#7f1d1d}.chips .cd2{color:#86efac;border-color:#14532d}.chips .cn{color:#cbd5e1}
 #rvname .chips{display:inline-flex;margin-right:6px}
+
+.wtools .wsp{flex:1}.buyc .wdel{padding:2px 8px;margin-left:6px;opacity:.6}.buyc .wdel:hover{opacity:1}.buyc .warnbtn{background:#b91c1c!important;color:#fff!important;opacity:1}

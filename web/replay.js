@@ -304,7 +304,7 @@
     const b50 = $('#b0050'); if (b50) b50.onclick = () => { $('#q').value = '0050'; searchBuy(Math.max(10000, R.cash * 0.8)); };
     $('#next').onclick = nextDay; const ra = $('#reask'); if (ra) ra.onclick = e => { e.preventDefault(); R.skipNextAsk = false; save(); renderDay(); }; const e = $('#end'); if (e) e.onclick = async () => { if (await ask('提前結算？', '<p>會用今天的收盤價結算成績，這段練習就結束了。</p>', '結算')) settle(); };
     $('#quit').onclick = async () => { if (await ask('放棄這段練習？', '<p>這段練習不會留下紀錄。</p>', '放棄', true)) { if (R.srvId) apiPost({ action: 'replay_abandon', id: R.srvId }).catch(() => {}); localStorage.removeItem('rp:cur'); R = null; renderSetup(); } };
-    document.querySelectorAll('[data-sf]').forEach(c => c.onchange = () => { SFX = [...document.querySelectorAll('[data-sf]:checked')].map(x => x.dataset.sf); LS.set('rp:sellf', SFX); renderDay(); });
+    document.querySelectorAll('[data-sf]').forEach(c => c.onchange = () => { SFX = [...document.querySelectorAll('[data-sf]:checked')].map(x => x.dataset.sf); LS.set('rp:sellf2', SFX); renderDay(); });
     if (!BASIC()) document.querySelectorAll('[data-bt]').forEach(c => c.onchange = () => { BF = [...document.querySelectorAll('[data-bt]:checked')].map(x => x.dataset.bt); LS.set('rp:filter', BF); c.closest('label').classList.toggle('on', c.checked); MORE = 30; renderList(per); });
     if (!BASIC()) $('#oSort').onchange = e => { SORT = e.target.value; LS.set('rp:sort', SORT); MORE = 30; renderList(per); };
     if (!BASIC()) $('#oMode').onchange = e => { BMODE = e.target.value; LS.set('rp:bmode', BMODE); MORE = 30; renderList(per); };
@@ -334,7 +334,7 @@
       return `<tr><td><a href="#" data-k="${esc(c)}">${esc(p.name)}</a></td><td class="${cls(g)}">${pct(g)}</td><td>${Math.round(w * 100)}%</td><td>${held} 個交易日</td><td class="${cl}"><b>${esc(act)}</b></td><td>${a && a.sell ? `<button class="small" data-sell="${esc(c)}" data-sh="${a.sell}">賣出</button>` : ''}</td></tr>`; });
     return `<h3 class="rph3">每一檔今天怎麼做</h3><div class="scroll"><table class="tbl mct"><tr><th>股票</th><th>損益</th><th>占總資產</th><th>抱了</th><th>今天</th><th></th></tr>${rows.join('')}</table></div>`;
   }
-  let SFX = LS.get('rp:sellf', ['top', 'fade', 'hot']);
+  let SFX = LS.get('rp:sellf2', ['top']);
   function sellHtml(d, M) {
     if (!window.SellSig) return ''; const T = SellSig.TYPES; const L = ((M.x || {})[d] || []).map(x => ({ c: x[0], close: x[1], chg: x[2], t: [...x[3]].map(k => SLET[k]) }));
     const cnt = {}; for (const x of L) for (const t of x.t) cnt[t] = (cnt[t] || 0) + 1;

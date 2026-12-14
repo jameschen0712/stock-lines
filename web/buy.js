@@ -69,7 +69,7 @@
   }
 
   // ---------- 今日賣點（收盤後的計畫） ----------
-  let SF = LS.get('sellFilter', ['top', 'fade', 'hot']);
+  let SF = LS.get('sellFilter2', ['top']);
   function renderSells() {
     const P0 = PLANS[0]; const box = $('#slist'); if (!box) return; const T = window.SellSig ? SellSig.TYPES : {};
     const L = (P0 && P0.sells) || [];
@@ -81,7 +81,7 @@
     box.innerHTML = F.length ? `<div class="scroll"><table class="tbl"><tr><th>股票</th><th>賣點</th><th>收盤</th><th>漲跌</th><th>現價</th><th>20日均成交值</th><th></th></tr>${F.map(x => { const q = Q[x.code] || {}; const chg = q.price && q.prev ? q.price / q.prev - 1 : NaN;
       return `<tr><td><a href="chart.html#${esc(x.code)}">${esc(x.name)} ${esc(x.code)}</a></td><td>${x.types.map(t => `<span class="tag ${T[t] && T[t].good ? 'sgood' : 'sgray'}" title="${esc(T[t] ? T[t].stat : '')}">▼ ${esc(T[t] ? T[t].name : t)}</span>`).join(' ')}</td><td>${fmt(x.close)}</td><td class="${cls(x.chg)}">${pct(x.chg, 2)}</td><td class="${cls(chg)}">${q.price ? `${fmt(q.price)}（${pct(chg, 2)}）` : '—'}</td><td>${(x.val20 / 1e8).toFixed(1)} 億</td><td><a class="btnlink ghostlink" href="pulse.html#${esc(x.code)}">把脈</a></td></tr>`; }).join('')}</table></div>`
       : `<p class="muted">${P0 && !P0.sells ? '賣點從下一次收盤更新後開始有資料。' : '目前選的賣點類型今天沒有股票。'}</p>`;
-    document.querySelectorAll('[data-st]').forEach(c => c.onchange = () => { SF = [...document.querySelectorAll('[data-st]:checked')].map(x => x.dataset.st); LS.set('sellFilter', SF); renderSells(); });
+    document.querySelectorAll('[data-st]').forEach(c => c.onchange = () => { SF = [...document.querySelectorAll('[data-st]:checked')].map(x => x.dataset.st); LS.set('sellFilter2', SF); renderSells(); });
   }
 
   // 今天的均線交叉（收盤後算）：可篩黃金／死亡、哪一組

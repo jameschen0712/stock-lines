@@ -14,6 +14,18 @@
   $('#loginForm').addEventListener('submit', async e => { e.preventDefault(); const { error } = await sb.auth.signInWithPassword({ email: (v => v.includes('@') ? v : v + '@gumai.tw')($('#email').value.trim()), password: $('#password').value }); if (error) { $('#loginErr').textContent = '帳號或密碼不正確'; return; } boot(); });
   $('#logout').addEventListener('click', async () => { await sb.auth.signOut(); location.reload(); });
 
+  let STARS = {};
+  const STARN = ['趨勢線', '資金線', '動能線'];
+  const starHtml = code => { const s = STARS[code]; if (!s) return '<span class="wstars muted" title="三條線讀取中">☆☆☆</span>';
+    return `<span class="wstars" title="${s.map((v, i) => `${STARN[i]}${v > 0 ? '翻多' : '翻空'}`).join('、')}">${s.map(v => `<i class="${v > 0 ? 'sup' : 'sdn'}">★</i>`).join('')}</span>`; };
+  const nUp = code => (STARS[code] || []).filter(v => v > 0).length;
+  async function loadStars() { const codes = W.map(w => w.code); let k = 0;
+    await Promise.all([0, 1, 2, 3].map(async () => { while (k < codes.length) { const c = codes[k++]; try { const J = await LinesAPI(sb, c, { tf: 'd', n: 1 }); if (J.L) STARS[c] = [J.L.trend.at(-1), J.L.flow.at(-1), J.L.mom.at(-1)]; } catch (e) {} } }));
+    document.querySelectorAll('[data-stars]').forEach(el => el.innerHTML = starHtml(el.dataset.stars)); }
+  // 不重畫整頁，只更新價格、漲跌、星星（備註輸入、展開的圖都不受影響）
+  function patchRows() { for (const a of document.querySelectorAll('.buyc[data-code]')) { const c = a.dataset.code, q = Q[c] || {}; const chg = q.price && q.prev ? q.price / q.prev - 1 : NaN;
+      const px = a.querySelector('[data-px]'), ch = a.querySelector('[data-chg]'); if (px) { px.textContent = fmt(q.price); px.className = 'px ' + cls(chg); } if (ch) { ch.textContent = pct(chg, 2); ch.className = cls(chg); } }
+    const st = document.querySelector('#status .muted'); if (st) st.textContent = '行情 ' + (QAT || '—'); }
   let W = [], STOCKS = [], PLANS = [], Q = {}, QAT = '', SORT = (() => { try { return localStorage.getItem('wsort') || 'add'; } catch (e) { return 'add'; } })();
   async function all(q) { const out = []; for (let f = 0; ; f += 1000) { const { data, error } = await q().range(f, f + 999); if (error) throw error; out.push(...data); if (data.length < 1000) break; } return out; }
 
@@ -75,11 +87,12 @@
     const items = W.map(w => { const q = Q[w.code] || {}; const chg = q.price && q.prev ? q.price / q.prev - 1 : NaN; return { w, q, chg, sig: sigOf(w.code) }; });
     if (SORT === 'chg') items.sort((a, b) => (Number.isFinite(b.chg) ? b.chg : -9) - (Number.isFinite(a.chg) ? a.chg : -9));
     else if (SORT === 'sig') items.sort((a, b) => b.sig.length - a.sig.length);
+    else if (SORT === 'stars') items.sort((a, b) => nUp(b.w.code) - nUp(a.w.code) || (Number.isFinite(b.chg) ? b.chg : -9) - (Number.isFinite(a.chg) ? a.chg : -9));
     $('#wl').innerHTML = items.length ? items.map(({ w, q, chg, sig }) => {
       const badges = sig.slice(0, 3).map(s => `<span class="tag" style="background:${s.kind === 'swing' ? '#ff1f1f' : '#fb923c'};color:#fff">${s.kind === 'swing' ? '波段' : '短線'} ${esc(s.d.slice(5).replace('-', '/'))}</span>`).join('');
       return `<article class="buyc ${sig.some(s => s.kind === 'swing') ? 'swing' : 'plain'} ${OPEN.has(w.code) ? 'open' : ''}" data-code="${esc(w.code)}">
-        <div class="row1 tap"><span class="nm">${esc(w.name || q.name || '')} <span class="cd">${esc(w.code)}</span></span>${badges}
-          <span class="px ${cls(chg)}">${fmt(q.price)}</span><span class="${cls(chg)}">${pct(chg, 2)}</span><button class="ghost small wdel" data-del="${w.id}" title="從自選股移除">✕</button><span class="chev">▾</span></div>
+        <div class="row1 tap"><span class="nm">${esc(w.name || q.name || '')} <span class="cd">${esc(w.code)}</span></span><span data-stars="${esc(w.code)}">${starHtml(w.code)}</span>${badges}
+          <span class="px ${cls(chg)}" data-px>${fmt(q.price)}</span><span class="${cls(chg)}" data-chg>${pct(chg, 2)}</span><button class="ghost small wdel" data-del="${w.id}" title="從自選股移除">✕</button><span class="chev">▾</span></div>
         <div class="wnote"><input data-note="${w.id}" value="${esc(w.note || '')}" placeholder="備註（例如：等回到 20 日線再看）" maxlength="200"></div>
         <div class="mini ${OPEN.has(w.code) ? '' : 'hidden'}"><div class="mtitle muted small">讀取中…</div><canvas></canvas>
           <div class="btns"><a class="btnlink" href="chart.html#${esc(w.code)}">完整走勢</a><a class="btnlink ghostlink" href="pulse.html#${esc(w.code)}">把脈</a><a class="btnlink vtlink" href="paper.html?buy=${esc(w.code)}">模擬買進</a><button class="ghost small" data-del="${w.id}">移除</button></div></div>
@@ -105,7 +118,13 @@
     try {
       const [st, pl] = await Promise.all([cachedStocks(() => all(() => sb.from('stocks').select('code,name,market').order('code'))).catch(() => []), sb.from('daily_plan_public').select('d,swing:data->swing,buys:data->buys').order('d', { ascending: false }).limit(10)]);
       STOCKS = st; PLANS = (pl.data || []); await reload(); await quotes(); render();
-      setInterval(async () => { const t = now(); if (!document.hidden && t.dow > 0 && t.dow < 6 && t.hm >= '09:00' && t.hm < '13:31') { await quotes(); render(); } }, 60000);
+      loadStars();
+      // 停在這頁就持續更新：盤中每 15 秒更新價格；每分鐘更新三顆星和展開的 K 線圖（今天這根即時）
+      const mkt = () => { const t = now(); return t.dow > 0 && t.dow < 6 && t.hm >= '08:59' && t.hm < '13:36'; };
+      let tick = 0;
+      setInterval(async () => { if (document.hidden || !mkt()) return; await quotes(); patchRows();
+        if (++tick % 4 === 0) { await loadStars(); document.querySelectorAll('.buyc.open').forEach(c => MiniChart(sb, c.dataset.code, c.querySelector('.mini'), PLANS, WTF, true)); } }, 15000);
+      document.addEventListener('visibilitychange', async () => { if (!document.hidden && mkt()) { await quotes(); patchRows(); loadStars(); } });
     } catch (e) { $('#status').innerHTML = `<span class="err">讀取失敗：${esc(e.message || e)}</span>`; }
   }
   boot();

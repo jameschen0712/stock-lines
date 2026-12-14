@@ -103,14 +103,17 @@
     const px = v => { const r = Math.round(v * 100) / 100; return Number.isInteger(r) ? String(r) : r.toFixed(Math.abs(r * 10 - Math.round(r * 10)) < 1e-6 ? 1 : 2); };
     // 標籤不重疊：每放一個字就記下位置，撞到就往外移一層
     const occ = []; const hit = (x0, x1, y0, y1) => occ.some(o => x0 < o[1] && x1 > o[0] && y0 < o[3] && y1 > o[2]);
-    const place = (cx, cy, w, h, dir) => { let y = cy; for (let k = 0; k < 6 && hit(cx - w / 2, cx + w / 2, y - h / 2, y + h / 2); k++) y += dir * (h + 2); occ.push([cx - w / 2, cx + w / 2, y - h / 2, y + h / 2]); return y; };
-    if (TURN) for (let i = a; i < b; i++) {
+    const place = (cx, cy, w, h, dir) => { let y = cy; for (let k = 0; k < 6 && hit(cx - w / 2, cx + w / 2, y - h / 2, y + h / 2); k++) y += dir * (h + 2);
+      if (y - h / 2 < m0 || y + h / 2 > m1 || hit(cx - w / 2, cx + w / 2, y - h / 2, y + h / 2)) return null; // 放不下就不寫字（不會跑到 K 線區外面、不會疊字）
+      occ.push([cx - w / 2, cx + w / 2, y - h / 2, y + h / 2]); return y; };
+    const DENSE = bw < 7, VDENSE = bw < 3.5; // K 棒很窄（看好幾年）時：轉折只畫箭頭不寫字；更窄時連箭頭都不畫
+    if (TURN && !VDENSE) for (let i = a; i < b; i++) {
       const s = TR[i]; if (!s || (this.data.ghostFrom != null && i >= this.data.ghostFrom)) continue; const x = X(i), w = Math.max(4, Math.min(6, bw * 0.45)), col = C.state[L.state[i]];
       g.font = 'bold 11px system-ui, -apple-system, sans-serif'; g.textAlign = 'center'; g.fillStyle = col;
       if (s === 'up') { const y = Y(rows[i].l) + 5; g.beginPath(); g.moveTo(x, y); g.lineTo(x - w, y + w * 1.4); g.lineTo(x + w, y + w * 1.4); g.closePath(); g.fill(); g.fillRect(x - 1, y + w * 1.4, 2, 4);
-        if (!this.data.blind) { const t = px(rows[i].rl ?? rows[i].l), tw = g.measureText(t).width; const yy = place(x, y + w * 1.4 + 11, tw + 2, 12, 1); g.fillText(t, x, yy + 4); } }
+        if (!this.data.blind && !DENSE) { const t = px(rows[i].rl ?? rows[i].l), tw = g.measureText(t).width; const yy = place(x, y + w * 1.4 + 11, tw + 2, 12, 1); if (yy != null) g.fillText(t, x, yy + 4); } }
       else { const y = Y(rows[i].h) - 5; g.beginPath(); g.moveTo(x, y); g.lineTo(x - w, y - w * 1.4); g.lineTo(x + w, y - w * 1.4); g.closePath(); g.fill(); g.fillRect(x - 1, y - w * 1.4 - 4, 2, 4);
-        if (!this.data.blind) { const t = px(rows[i].rh ?? rows[i].h), tw = g.measureText(t).width; const yy = place(x, y - w * 1.4 - 11, tw + 2, 12, -1); g.fillText(t, x, yy + 4); } }
+        if (!this.data.blind && !DENSE) { const t = px(rows[i].rh ?? rows[i].h), tw = g.measureText(t).width; const yy = place(x, y - w * 1.4 - 11, tw + 2, 12, -1); if (yy != null) g.fillText(t, x, yy + 4); } }
       g.textAlign = 'left';
     }
     // ---- 自己畫的線 ----
@@ -159,7 +162,7 @@
       const pr = v => fmt(v, v >= 1000 ? 0 : 2);
       // 買賣點：只畫一個寫著「買／賣＋價格」的方框，用細線指到那根 K 棒（方框會自動避開別的字）
       const box = (txt, yAnchor, dir, col) => { g.font = 'bold 11px system-ui, sans-serif'; const w = g.measureText(txt).width + 10, hh = 17;
-        const y0 = place(x, yAnchor + dir * (hh / 2 + 10), w, hh, dir);
+        let y0 = place(x, yAnchor + dir * (hh / 2 + 10), w, hh, dir); if (y0 == null) { y0 = Math.max(m0 + hh / 2, Math.min(m1 - hh / 2, yAnchor + dir * (hh / 2 + 10))); } // 買賣框一定要畫：真的放不下就貼著 K 棒畫
         g.strokeStyle = col; g.lineWidth = 1.5; g.beginPath(); g.moveTo(x, yAnchor + dir * 2); g.lineTo(x, y0 - dir * hh / 2); g.stroke();
         g.fillStyle = col; g.fillRect(x - w / 2, y0 - hh / 2, w, hh); g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(txt, x, y0 + 0.5); g.textAlign = 'left'; g.textBaseline = 'alphabetic'; };
       if (BK.b && BK.b[d]) box(`買 ${pr(rows[i].rc ?? rows[i].c)}`, Y(rows[i].l), 1, '#dc2626');

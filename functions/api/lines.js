@@ -113,7 +113,12 @@ export async function onRequestGet({ request, env }) {
       for (let i = 61; i < E; i++) { const m60 = ma(C, 60, i), m20 = ma(C, 20, i), p20 = ma(C, 20, i - 1), p60 = ma(C, 60, i - 1); const ix = IXv[i], ok = ix > ma(IXv, 60, i) && !(ix < ma(IXv, 120, i) * 0.97), stop = ix < ma(IXv, 120, i) * 0.97;
         const hi = k => { let h = -Infinity; for (let q = k - 20; q < k; q++) h = Math.max(h, C[q]); return C[k] > h && C[k] > ma(C, 60, k) && ma(C, 20, k) > ma(C, 60, k); };
         if (!holding && ok && hi(i)) { brk.b[rows[i].d] = 1; holding = true; }
-        else if (holding && ((m20 < m60 && p20 >= p60) || m20 < m60 || stop)) { brk.s[rows[i].d] = 1; holding = false; } } }
+        else if (holding && ((m20 < m60 && p20 >= p60) || m20 < m60 || stop)) { brk.s[rows[i].d] = 1; holding = false; } }
+      // 這檔照規則的歷史成績（用收盤價估、扣手續費和證交稅；實際只同時抱 10 檔，不一定每次都買得到）
+      const T = []; let bp = null, bd = null; for (let i = 0; i < E; i++) { const d = rows[i].d, px = rows[i].c; if (brk.b[d]) { bp = px; bd = d; } else if (brk.s[d] && bp) { T.push({ d0: bd, d1: d, r: px / bp * (1 - 0.00585) - 1 }); bp = null; } }
+      if (T.length) { const W = T.filter(t => t.r > 0), Lo = T.filter(t => t.r <= 0); const tot = T.reduce((a, t) => a * (1 + t.r), 1) - 1;
+        brk.st = { n: T.length, w: W.length, l: Lo.length, tot: r4(tot), aw: W.length ? r4(W.reduce((a, t) => a + t.r, 0) / W.length) : null, al: Lo.length ? r4(Lo.reduce((a, t) => a + t.r, 0) / Lo.length) : null,
+          from: T[0].d0, hold: bp ? { d: bd, r: r4(rows[E - 1].c / bp - 1) } : null, bh: r4(rows[E - 1].c / rows[rows.findIndex(r => r.d === T[0].d0)].c - 1) }; } }
     // 只回傳最後 nMax 根（指標已經用完整資料算好）
     const s0 = Math.max(0, rows.length - nMax - (ghostFrom != null ? rows.length - ghostFrom : 0));
     const cut = a => a.slice(s0);

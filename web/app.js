@@ -101,6 +101,11 @@
     if (i <= DFIRST.i) { DFIRST = { i, p, d }; chart._draft = { i, p }; chart.draw(); return; }
     const { error } = await sb.from('chart_lines').insert({ code: cur.s.code, kind: 't', d1: DFIRST.d, p1: pr(DFIRST.p), d2: d, p2: pr(p) }); stopDraw(); if (error) alert('存檔失敗：' + error.message); await loadLines(); redrawLines();
   }
+  // 突破新高在這檔的歷史成績（照規則每次都做；實際同時只抱 10 檔，不一定每次都買得到）
+  const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  function brkStat(B) { const el = $('#brkst'); if (!el) return; const s = B && B.st; if (!s) { el.innerHTML = ''; return; }
+    const p = v => v == null ? '—' : (v >= 0 ? '+' : '') + (v * 100).toFixed(1) + '%'; const c = v => v > 0 ? 'upc' : v < 0 ? 'dnc' : '';
+    el.innerHTML = `<b>突破新高在這檔的成績</b>（${esc(s.from.slice(0, 7))} 起，照規則每次都做、扣手續費和證交稅）：${s.n} 筆，<span class="upc">${s.w} 賺</span>／<span class="dnc">${s.l} 賠</span>，平均賺 ${p(s.aw)}、平均賠 ${p(s.al)}，累計 <b class="${c(s.tot)}">${p(s.tot)}</b>（同期一直抱著 <span class="${c(s.bh)}">${p(s.bh)}</span>）${s.hold ? `；目前持有中（${esc(s.hold.d)} 買，${p(s.hold.r)}）` : ''}。<span class="muted">整套策略：勝率約一半、平均賺 37%、平均賠 10%；盤整時會連續小賠，是換到大漲時抱得住的代價。實際只同時抱 10 檔，這檔不一定每次都買得到。</span>`; }
   function tfBar() { setTimeout(drawBar, 0); const b = $('#tfbar'); if (!b) return; b.innerHTML = TFS.map(([k, t]) => `<button class="ghost small ${TF === k ? 'on' : ''}" data-tf="${k}">${t}</button>`).join('') + `<span class="muted small">${TF === 'd' ? '日 K' : TF === 'w' ? '週 K（每根是一週）' : '分 K（' + { '1m': '只有今天', '5m': '約最近 8 個交易日', '15m': '約最近 1 個月', '30m': '約最近 2 個月', '60m': '約最近 3 個多月' }[TF] + '）'}；三條線用同樣算法套在這個週期上，買賣點標記只看日 K</span>`;
     b.querySelectorAll('[data-tf]').forEach(x => x.onclick = () => { TF = x.dataset.tf; try { localStorage.setItem('tf', TF); } catch (e) {} if (cur) open(cur.s); }); b.appendChild(Chart.markBar(() => chart.draw())); }
   // 日 K（已還原）合成週 K
@@ -126,9 +131,9 @@
       const J = await LinesAPI(sb, s.code, { tf: 'd' });
       if (!J.rows) { $('#title').innerHTML = `<span class="nm">${s.name}</span><span class="cd">${s.code}</span><span class="muted">資料不足</span>`; return; }
       const rows = J.rows, L = J.L; const idx = J.idx.map(v => v ?? undefined); tfBar();
-      const rules = await ruleSignals(s.code); const swing = {}; for (const [d, r, ret] of ((SIGS && SIGS.w) || {})[s.code] || []) swing[d] = { r, ret }; const sells = J.sells; cur = { s, rows, L, rules, swing, sells }; chart.set({ rows, L, idx, rules, swing, sells, brk: J.brk, user: USERLINES(s.code) }); drawBar();
+      const rules = await ruleSignals(s.code); const swing = {}; for (const [d, r, ret] of ((SIGS && SIGS.w) || {})[s.code] || []) swing[d] = { r, ret }; const sells = J.sells; cur = { s, rows, L, rules, swing, sells }; chart.set({ rows, L, idx, rules, swing, sells, brk: J.brk, user: USERLINES(s.code) }); drawBar(); brkStat(J.brk);
       if (window.Forecast && $('#fc')) { if (s.market === 'IDX') $('#fc').innerHTML = ''; else Forecast.mount($('#fc'), J.fc, rows.at(-1).rc ?? rows.at(-1).c, 'fcN', async (which, n) => {
-        if (!which) { chart.set({ rows, L, idx, rules, swing, sells, brk: J.brk, user: USERLINES(s.code) }); drawBar(); return; }
+        if (!which) { chart.set({ rows, L, idx, rules, swing, sells, brk: J.brk, user: USERLINES(s.code) }); drawBar(); brkStat(J.brk); return; }
         const G = await LinesAPI(sb, s.code, { tf: 'd', sim: which, simn: n }).catch(() => null); if (!G || G.ghostFrom == null) return;
         chart.set({ rows: G.rows, L: G.L, idx: G.idx.map(v => v ?? undefined), rules, swing, sells, ghostFrom: G.ghostFrom }); chart.n = Math.min(G.rows.length, Math.max(chart.n, n * 3)); chart.end = G.rows.length; chart.draw(); }); }
       const last = rows.at(-1), prev = rows.at(-2), ch = last.rc - (last.ref ?? prev.rc), pct = ch / (last.ref ?? prev.rc) * 100;

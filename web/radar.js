@@ -32,19 +32,23 @@
     const C = bCands(); if (!C.length) return '<p class="muted small">今日買點的基準價會在下一次收盤更新後出現。</p>';
     const anyLive = C.some(z => lp(z[0])); const ixp = lp('t00');
     const L = C.map(z => { const p = lp(z[0]) ?? z[5]; const t2 = z[4] != null ? z[4] : T2060[z[0]]; const ok = p > z[2] && p > z[3] && Number.isFinite(t2) && p > t2 && !(STL[z[0]] === 2) && !(STL[z[0]] == null && z[7] === 1); /* K 棒還在空頭反彈的不算 */ const pend = p > z[2] && p > z[3] && t2 === undefined; /* 月線在季線上的價位還在讀 */ return { z, p, ok, pend, chg: z[5] ? p / z[5] - 1 : null, gap: p / z[2] - 1 }; });
-    const hit = L.filter(x => x.ok).sort((a, b) => b.z[6] - a.z[6]); const top10 = new Set(hit.slice(0, 10).map(x => x.z[0])); /* ★ 照策略：成交值前 10 */
-    const wkv = c => WK3[c] === 1 ? 0 : WK3[c] === 0 ? 2 : 1; hit.sort((a, b) => wkv(a.z[0]) - wkv(b.z[0]) || b.z[6] - a.z[6]); /* 週三線翻多的排前面 */ PENDC = L.filter(x => x.pend || (x.p > x.z[2] && x.p > x.z[3])).map(x => x.z[0]); const nPend = L.filter(x => x.pend).length;
+    /* 照規則是不是早就買了、還在持有中（K 線圖的持有狀態機）：持有中的今天再創新高不是新買點，不標 ★ */
+    const refD = c => lp(c) ? tnow().date : D; L.forEach(x => { x.hs = holdState(x.z[0], refD(x.z[0])); });
+    const hit = L.filter(x => x.ok).sort((a, b) => b.z[6] - a.z[6]); const hitNew = hit.filter(x => x.hs === 'new'), hitHold = hit.filter(x => x.hs === 'hold' || x.hs === 'sold'), hitWait = hit.filter(x => x.hs === 'wait');
+    const top10 = new Set(hitNew.slice(0, 10).map(x => x.z[0])); /* ★ 照策略：新買點裡成交值前 10 */
+    const wkv = c => WK3[c] === 1 ? 0 : WK3[c] === 0 ? 2 : 1; for (const A of [hitNew, hitWait]) A.sort((a, b) => wkv(a.z[0]) - wkv(b.z[0]) || b.z[6] - a.z[6]); /* 週三線翻多的排前面 */ hitHold.sort((a, b) => b.z[6] - a.z[6]); PENDC = L.filter(x => x.pend || (x.p > x.z[2] && x.p > x.z[3])).map(x => x.z[0]); const nPend = L.filter(x => x.pend).length;
     const near = L.filter(x => !x.ok && !x.pend && x.gap > -0.03 && x.p > x.z[3]).sort((a, b) => b.gap - a.gap).slice(0, 15);
     let mk = ''; if (MK) { const ix = ixp || MK.close; const stop = ix < MK.ma120 * 0.97, up = ix > MK.ma60;
       mk = stop ? `<b class="dnc">大盤濾網：加權 ${fmt(ix, 0)} 在 120 日線 3% 以下（約 ${fmt(MK.ma120 * 0.97, 0)}），收盤如果還在下面，今天不買，名單只供觀察。</b>` : !up ? `<b class="dnc">大盤濾網：加權 ${fmt(ix, 0)} 在季線（約 ${fmt(MK.ma60, 0)}）下，收盤如果還在下面，今天不買。</b>` : `<b class="upc">大盤濾網通過（加權 ${fmt(ix, 0)}）：收盤還成立的話，照規則明天開盤買 ★ 的股票。</b>`;
       if (ix < MK.ma60 * 0.9) mk += '<br>急跌買進：加權比季線低 10% 以上，收盤還在下面的話，空手的錢可以平均買成交值前 10 大。'; }
     const vv = v => v >= 1e8 ? fmt(v / 1e8, 1) + ' 億' : Math.round(v / 1e6) + ' 百萬';
-    const row = (x, i, star) => `<div class="bwrap" data-bw="${esc(x.z[0])}"><div class="brow tap" data-chart="${esc(x.z[0])}"><span>${star ? '<b class="upc">★</b> ' : ''}<b>${esc(x.z[1])}</b> <span class="cd">${esc(x.z[0])}</span><span class="sub">${WK3[x.z[0]] === 1 ? '<b class="upc">週三線✓</b>｜' : WK3[x.z[0]] === 0 ? '<span class="dnc">週三線✗</span>｜' : WK3[x.z[0]] === 'na' ? '<span class="dnc">新股（上市不到 3 年，回測較差）</span>｜' : ''}${!x.ok && x.gap > 0 ? '<span class="dnc">月線還在季線下</span>｜' : ''}突破價 ${fmt(x.z[2])}｜成交值 ${vv(x.z[6])}</span></span><span class="rn">${fmt(x.p)}</span><span class="rn ${cls(x.chg)}">${pct(x.chg, 2)}</span><span class="rn ${cls(x.gap)}">${pct(x.gap, 1)}</span></div><div class="bmini hidden"><div class="mini"><div class="mtitle muted small"></div><canvas></canvas></div><div class="btns small"><a href="chart.html#${esc(x.z[0])}">完整走勢 ›</a> <button class="ghost small" data-wl="${esc(x.z[0])}">${WL.has(x.z[0]) ? '已在自選' : '＋自選股'}</button></div></div></div>`;
+    const row = (x, i, star) => `<div class="bwrap" data-bw="${esc(x.z[0])}"><div class="brow tap" data-chart="${esc(x.z[0])}"><span>${star ? '<b class="upc">★</b> ' : ''}<b>${esc(x.z[1])}</b> <span class="cd">${esc(x.z[0])}</span><span class="sub">${holdTag(x)}${WK3[x.z[0]] === 1 ? '<b class="upc">週三線✓</b>｜' : WK3[x.z[0]] === 0 ? '<span class="dnc">週三線✗</span>｜' : WK3[x.z[0]] === 'na' ? '<span class="dnc">新股（上市不到 3 年，回測較差）</span>｜' : ''}${!x.ok && x.gap > 0 ? '<span class="dnc">月線還在季線下</span>｜' : ''}突破價 ${fmt(x.z[2])}｜成交值 ${vv(x.z[6])}</span></span><span class="rn">${fmt(x.p)}</span><span class="rn ${cls(x.chg)}">${pct(x.chg, 2)}</span><span class="rn ${cls(x.gap)}">${pct(x.gap, 1)}</span></div><div class="bmini hidden"><div class="mini"><div class="mtitle muted small"></div><canvas></canvas></div><div class="btns small"><a href="chart.html#${esc(x.z[0])}">完整走勢 ›</a> <button class="ghost small" data-wl="${esc(x.z[0])}">${WL.has(x.z[0]) ? '已在自選' : '＋自選股'}</button></div></div></div>`;
     const head = `<div class="brow rhead muted small"><span>股票</span><span class="rn">${anyLive ? '現價' : '收盤'}</span><span class="rn">今日</span><span class="rn">比突破價</span></div>`;
     return `<div class="bhead small"><span>${anyLive ? `即時價 ${esc(BQAT)}｜每分鐘更新` : BLOAD ? '讀取即時價中…' : '用最近收盤價'}</span></div>
       <div class="adv ${MK && !/dnc/.test(mk) ? 'a-green' : 'a-yellow'}">${mk || '大盤資料讀取中'}</div>
-      <details class="small"><summary class="muted">怎麼看？</summary><p class="muted">條件：價格高過前 20 天最高收盤（突破價）、站上季線、月線在季線上，而且 K 棒不是空頭反彈（紫色）。<b>以收盤為準</b>，盤中成立的收盤前可能掉下去，接近收盤（13:20 後）再看最準。成交值大的先買，最多 10 檔（★）；大盤濾網沒過就不買。<b>週三線✓</b>＝上週收完的週 K 三線都翻多（回測：突破新高＋週三線翻多，變成大波段的機率是隨便一天的 1.36 倍，單獨突破是 1.25 倍；週線還沒翻多時日線翻多反而比隨便一天差），排在前面。點股票可以看 K 線。不是投資建議；回測賺不代表以後一定賺。</p></details>
-      <h3>現在成立 <span class="count">${hit.length} 檔</span>${nPend ? ` <span class="muted small">（還在檢查 ${nPend} 檔）</span>` : ''}</h3>${hit.length ? head + hit.map((x, i) => row(x, i, top10.has(x.z[0]))).join('') : '<p class="muted small">目前沒有股票成立。</p>'}
+      <details class="small"><summary class="muted">怎麼看？</summary><p class="muted">條件：價格高過前 20 天最高收盤（突破價）、站上季線、月線在季線上，而且 K 棒不是空頭反彈（紫色）。<b>以收盤為準</b>，盤中成立的收盤前可能掉下去，接近收盤（13:20 後）再看最準。成交值大的先買，最多 10 檔（★）；大盤濾網沒過就不買。<b>週三線✓</b>＝上週收完的週 K 三線都翻多（回測：突破新高＋週三線翻多，變成大波段的機率是隨便一天的 1.36 倍，單獨突破是 1.25 倍；週線還沒翻多時日線翻多反而比隨便一天差），排在前面。<b>持有中</b>＝照規則之前就買了、還沒出現賣點，今天再創新高也不是新買點，不標 ★（和 K 線圖的買賣點一致）。點股票可以看 K 線。不是投資建議；回測賺不代表以後一定賺。</p></details>
+      <h3>今天的新買點 <span class="count">${hitNew.length} 檔</span>${nPend || hitWait.length ? ` <span class="muted small">（還在檢查 ${nPend + hitWait.length} 檔）</span>` : ''}</h3>${hitNew.length || hitWait.length ? head + hitNew.map((x, i) => row(x, i, top10.has(x.z[0]))).join('') + hitWait.map((x, i) => row(x, i, false)).join('') : `<p class="muted small">目前沒有新買點。${hitHold.length ? '下面的股票今天也創新高，但照規則早就買了、還在持有中，不是新的買點。' : ''}</p>`}
+      ${hitHold.length ? `<h3>持有中又創新高 <span class="count">${hitHold.length} 檔</span></h3><p class="muted small">照規則之前就已經買進、到現在還沒出現賣點，所以今天的突破不算新買點（K 線圖上看到的是淡紅底色的持有期間，買點在更早的那一天）。手上有的照規則續抱到賣點；沒有的照規則不追買。</p>${head + hitHold.map((x, i) => row(x, i, false)).join('')}` : ''}
 `;
   }
   const C0 = { brk: false, rk: '', hi: '', sq: false, fi: '0', it: '0', ty: false, inst: '0', mb: '', sbr: false };
@@ -191,9 +195,17 @@
   let TAB = LS.get('radarTab', 'buy');
   const OPENB = new Set();
   // 週線三線（上週收完的週 K）：從 K 線 API 讀，同一檔一天只讀一次
-  const WK3 = {}, T2060 = {}, STL = {}; let wkBusy = false, PENDC = [];
+  const WK3 = {}, T2060 = {}, STL = {}, HOLD = {}; let wkBusy = false, PENDC = [];
+  // K 線圖的買賣點（brk.b／brk.s，伺服器用個股自己的 K 線算，含持有中的狀態機）：最後一個買點、最後一個賣點
+  const lastBS = B => { const lb = Object.keys(B.b || {}).sort().pop() || null, ls = Object.keys(B.s || {}).sort().pop() || null; return { b: lb, s: ls, r: B.st && B.st.hold && B.st.hold.d === lb ? B.st.hold.r : null }; };
+  // new：照規則今天會買｜hold：早就買了、還沒賣｜sold：今天剛出現賣點（今天不會再買）｜wait：買賣狀態還在讀（或讀不到）
+  function holdState(c, ref) { const H = HOLD[c]; if (H === undefined) return 'wait'; if (!H || !H.b) return 'new';
+    if (H.s && H.s >= ref && H.s > H.b) return 'sold'; if (H.b < ref && !(H.s && H.s > H.b)) return 'hold'; return 'new'; }
+  const sd = d => d ? d.replace(/-/g, '/') : '';
+  function holdTag(x) { const H = HOLD[x.z[0]]; if (x.hs === 'hold') return `<b style="color:#f59e0b">持有中（${sd(H.b)} 已買，還沒出現賣點${Number.isFinite(H.r) ? `，到現在 ${pct(H.r, 0)}` : ''}）</b>｜`;
+    if (x.hs === 'sold') return `<b style="color:#f59e0b">今天出現賣點（${sd(H.b)} 買的這次已經賣出），照規則今天不再買</b>｜`; if (x.hs === 'wait' && x.ok) return '<span class="muted">確認是不是已經持有中…</span>｜'; return ''; }
   async function loadWk(codes) { if (wkBusy) return; const todo = codes.filter(c => !(c in WK3)); if (!todo.length) return; wkBusy = true;
-    for (let i = 0; i < todo.length; i += 6) await Promise.all(todo.slice(i, i + 6).map(async c => { try { const J = await LinesAPI(sb, c, { tf: 'd', n: 5 }); WK3[c] = J.brk && J.brk.wnow ? (J.brk.wnow.na ? 'na' : J.brk.wnow.done) : null; T2060[c] = J.brk && J.brk.t2060 != null ? J.brk.t2060 : NaN; STL[c] = J.brk ? J.brk.stl : null; } catch (e) { WK3[c] = null; T2060[c] = NaN; } }));
+    for (let i = 0; i < todo.length; i += 6) await Promise.all(todo.slice(i, i + 6).map(async c => { try { const J = await LinesAPI(sb, c, { tf: 'd', n: 5 }); WK3[c] = J.brk && J.brk.wnow ? (J.brk.wnow.na ? 'na' : J.brk.wnow.done) : null; T2060[c] = J.brk && J.brk.t2060 != null ? J.brk.t2060 : NaN; STL[c] = J.brk ? J.brk.stl : null; HOLD[c] = J.brk ? lastBS(J.brk) : null; } catch (e) { WK3[c] = null; T2060[c] = NaN; HOLD[c] = null; } }));
     wkBusy = false; if (TAB === 'buy') renderBuy(); }
   function openMini(w, code) { const m = w.querySelector('.bmini'); m.classList.remove('hidden'); MiniChart(sb, code, m.querySelector('.mini'), null, 'd'); }
   function renderBuy() { const el = $('#brkNote'); if (!el) return; el.innerHTML = brkView(); loadWk([...new Set([...PENDC, ...[...el.querySelectorAll('.bwrap')].map(w => w.dataset.bw)])]);

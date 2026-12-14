@@ -156,7 +156,10 @@
       g.beginPath(); g.moveTo(x, y); g.lineTo(x - sz, y + sz * 1.6); g.lineTo(x + sz, y + sz * 1.6); g.closePath(); g.strokeStyle = '#fb923c'; g.lineWidth = 1.5; g.stroke();
     }
     // 突破新高策略的買賣點（伺服器算）：紫色 ▲「買」在 K 線下方、紫色 ▼「出」在上方
-    const BK = OWN ? this.data.brk : null; if (BK) for (let i = a; i < b; i++) { const d = rows[i].d, x = X(i), sz = Math.max(8, Math.min(12, bw * 0.8));
+    const BK = OWN ? this.data.brk : null;
+    // 最後一次買賣：圖縮很小時其他買賣只畫小三角，這一個照樣寫「買／賣＋價格」，看得出目前的狀態是從哪裡開始的
+    const BLAST = BK ? [...Object.keys(BK.b || {}), ...Object.keys(BK.s || {})].sort().pop() : null;
+    if (BK) for (let i = a; i < b; i++) { const d = rows[i].d, x = X(i), sz = Math.max(8, Math.min(12, bw * 0.8));
       const lab = (y, up, t) => { g.beginPath(); if (up) { g.moveTo(x, y); g.lineTo(x - sz, y + sz * 1.6); g.lineTo(x + sz, y + sz * 1.6); } else { g.moveTo(x, y); g.lineTo(x - sz, y - sz * 1.6); g.lineTo(x + sz, y - sz * 1.6); } g.closePath();
         g.fillStyle = up ? '#dc2626' : '#16a34a'; g.strokeStyle = '#fff'; g.lineWidth = 1.2; g.fill(); g.stroke(); g.fillStyle = '#fff'; g.font = `bold ${Math.round(sz * 0.85)}px system-ui`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(t, x, up ? y + sz * 1.05 : y - sz * 1.05); g.textAlign = 'left'; g.textBaseline = 'alphabetic'; };
       const NT = this.data.tf && this.data.tf !== 'd'; // 週 K／分 K：買賣是哪一天的日 K 決定的，這裡只標位置，不寫價格
@@ -168,12 +171,24 @@
         g.strokeStyle = col; g.lineWidth = 1.5; g.beginPath(); g.moveTo(x, yAnchor + dir * 2); g.lineTo(x, y0 - dir * hh / 2); g.stroke();
         g.fillStyle = col; g.fillRect(bx - w / 2, y0 - hh / 2, w, hh); g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(txt, bx, y0 + 0.5); g.textAlign = 'left'; g.textBaseline = 'alphabetic'; };
       const tri = (yA, dir, col) => { const s2 = 5, y = yA + dir * 8; g.fillStyle = col; g.beginPath(); g.moveTo(x, y); g.lineTo(x - s2, y + dir * s2 * 1.6); g.lineTo(x + s2, y + dir * s2 * 1.6); g.closePath(); g.fill(); };
-      if (VDENSE) { if (BK.b && BK.b[d]) tri(Y(rows[i].l), 1, '#dc2626'); if (BK.s && BK.s[d]) tri(Y(rows[i].h), -1, '#16a34a'); continue; } // 看好幾年時只畫小三角，放大才寫價格
+      if (VDENSE && d !== BLAST) { if (BK.b && BK.b[d]) tri(Y(rows[i].l), 1, '#dc2626'); if (BK.s && BK.s[d]) tri(Y(rows[i].h), -1, '#16a34a'); continue; } // 看好幾年時只畫小三角，放大才寫價格
       const PD = BK.pend && BK.pend.d === d ? BK.pend : null;
       if (PD && !PD.buy) { box(`突破 ${pr(rows[i].rc ?? rows[i].c)}｜${PD.why ? '大盤濾網擋住，不買' : '收盤確認'}`, Y(rows[i].l), 1, '#6b7280'); continue; }
       const WK = (BK.nw && BK.nw[d] ? '｜新股' : '') + (BK.wk && d in BK.wk && !(BK.nw && BK.nw[d]) ? (BK.wk[d] ? '｜週三線✓' : '｜週三線✗') : '');
       if (BK.b && BK.b[d]) box(PD ? `買? ${pr(rows[i].rc ?? rows[i].c)}｜收盤確認${WK}` : `買 ${pr(rows[i].rc ?? rows[i].c)}${WK}`, Y(rows[i].l), 1, PD ? '#f97316' : '#dc2626');
       if (BK.s && BK.s[d]) box(`賣 ${pr(rows[i].rc ?? rows[i].c)}`, Y(rows[i].h), -1, '#16a34a'); }
+    // 照規則目前持有中（最後一個買點之後還沒有賣點）：圖上方寫一行字，縮小看好幾年也看得懂淡紅底色是什麼
+    if (BK && BLAST && BK.b && BK.b[BLAST] && !this.data.mini && !this.data.blind && !(this.data.tf && this.data.tf !== 'd')) {
+      const ib = rows.findIndex(r => r.d === BLAST), il = (this.data.ghostFrom ?? rows.length) - 1, PD = BK.pend && BK.pend.d === BLAST;
+      const bp = ib >= 0 ? (rows[ib].rc ?? rows[ib].c) : NaN, rr = ib >= 0 && il >= ib ? (rows[il].c - rows[ib].c) / bp : NaN, dd = BLAST.replace(/-/g, '/');
+      const ps = Number.isFinite(bp) ? fmt(bp, bp >= 1000 ? 0 : 2) : '', rs = Number.isFinite(rr) ? `${rr >= 0 ? '+' : ''}${(rr * 100).toFixed(1)}%` : '';
+      const TX = PD ? [`今天盤中出現買點 ${ps}（以收盤為準）`, `盤中買點 ${ps}（看收盤）`] : ib === il ? [`${dd} 收盤出現買點 ${ps}（照規則下一個交易日開盤買）`, `${dd} 收盤出現買點 ${ps}`]
+        : [`照規則持有中：${dd}${ps ? ` 以 ${ps}` : ''} 買進${rs ? `，到現在 ${rs}` : ''}（還沒出現賣點）`, `照規則持有中：${dd}${ps ? ` 以 ${ps}` : ''} 買進${rs ? `，${rs}` : ''}`, `持有中：${dd} 買${ps ? ' ' + ps : ''}${rs ? ' ' + rs : ''}`];
+      g.font = 'bold 12px system-ui, -apple-system, sans-serif'; const avail = lay.x1 - lay.x0 - 18; // 手機上放不下就換短一點的說法
+      const t = TX.find(s => g.measureText(s).width <= avail) || TX[TX.length - 1]; if (g.measureText(t).width > avail) g.font = 'bold 10px system-ui, -apple-system, sans-serif';
+      const tw = g.measureText(t).width, ty = m0 + (XD && MK.cross !== false && !TF_INTRADAY(this.data) ? 30 : 14);
+      g.fillStyle = 'rgba(14,21,32,.82)'; g.fillRect(lay.x0 + 4, ty - 12, Math.min(tw + 10, lay.x1 - lay.x0 - 8), 17);
+      g.fillStyle = PD ? '#fdba74' : '#fca5a5'; g.textAlign = 'left'; g.fillText(t, lay.x0 + 9, ty + 1); }
     // 賣點（回測有效的風險警示）：綠色倒三角＋「賣」，在 K 線上方
     const SL = OWN && !this.data.mini ? this.data.sells : null; /* 風險提醒只在大圖顯示 */ if (SL) for (let i = a; i < b; i++) {
       const t = SL[rows[i].d]; if (!t) continue; const x = X(i), sz = Math.max(7, Math.min(11, bw * 0.7)), y = Y(rows[i].h) - 10 - (TR[i] === 'dn' ? 6 + off : 0);

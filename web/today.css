@@ -276,3 +276,4 @@ tr.warnrow td{background:rgba(245,158,11,.12)}#stratOps h4{margin:12px 0 4px}#st
 .deepnote{background:#1e293b;border-left:4px solid #f59e0b;padding:10px 12px;border-radius:8px;line-height:1.6}
 .wstars{margin:0 6px;letter-spacing:1px;font-size:15px;white-space:nowrap}.wstars i{font-style:normal}.wstars .sup{color:#ef4444}.wstars .sdn{color:#22c55e}
 #preBlock .prem{font-size:16px;line-height:1.7}#preBlock .preus span{margin-right:12px;white-space:nowrap}#preBlock h3{margin:14px 0 6px}#preBlock .prew{margin:4px 0}#preBlock summary{cursor:pointer}
+.drawbar .uline{display:inline-flex;align-items:center;gap:2px;background:#1e293b;border-radius:6px;padding:0 4px;margin:0 2px;font-size:12px}.drawbar .uline button{padding:0 4px}

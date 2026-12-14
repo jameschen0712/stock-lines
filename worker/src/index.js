@@ -146,8 +146,15 @@ async function intraday(env) {
   const users = await loadUsers(D); if (!users.length) return 'no linked users';
   const plan = await latestPlan(D); const cal = await calendar(D);
   const codes = ['t00', 'o00', ...(plan && plan.d < now.date ? plan.watch.map(w => w.code) : [])];
-  const Q = await quotes([...codes, ...new Set(users.flatMap(u => u.pos.map(p => p.code)))]);
+  // 使用者自己畫的線（開了 🔔 的）
+  const LN = await D.get(`chart_lines?select=id,user_id,code,kind,d1,p1,d2,p2,note&alert=eq.true&user_id=in.(${users.map(u => u.user_id).join(',')})`).catch(() => []);
+  const Q = await quotes([...codes, ...new Set(users.flatMap(u => u.pos.map(p => p.code))), ...new Set(LN.map(l => l.code))]);
   const t = Q.t00; if (!t || t.ymd !== now.ymd) return 'market closed today';
+  // 趨勢線用「交易日」算斜率：要知道從起點到今天經過幾個交易日
+  const tl = LN.filter(l => l.kind === 't' && l.d1 && l.d2); let TD = [];
+  if (tl.length) { const from = tl.map(l => l.d1).sort()[0]; for (let f = 0; f < 4000; f += 1000) { const r = await D.get(`index_daily?select=d&d=gte.${from}&order=d&offset=${f}&limit=1000`).catch(() => []); TD.push(...r.map(x => x.d)); if (r.length < 1000) break; } }
+  const tIdx = d => { let k = 0; while (k < TD.length && TD[k] < d) k++; return k; };
+  const lineNow = l => { if (l.kind === 'h') return +l.p1; const i1 = tIdx(l.d1), i2 = tIdx(l.d2), it = tIdx(now.date); if (i2 <= i1) return null; return +l.p1 + (+l.p2 - +l.p1) / (i2 - i1) * (it - i1); };
   const live = plan && plan.d < now.date ? evalWatch(plan, Q) : null;
   let sent = 0;
   for (const u of users) {
@@ -156,6 +163,10 @@ async function intraday(env) {
     if (ixCh <= -0.03) items.push(['mkt-3', `📉 加權重挫 ${pct(ixCh, 2)}（${fmt(t.price)}）。`]);
     if (live && live.panicCount >= plan.panicN) items.push(['panic', `🚨 恐慌計數 ${live.panicCount} 檔，已達 ${plan.panicN} 檔門檻。收盤仍成立的話，明天開盤買成交值最大的 10 檔（回測 18 次全賺）。`]);
     if (live && now.hm >= '13:00') for (const h of live.hits) items.push([`watch-${h.rule}-${h.w.code}`, h.rule === 'B' ? `👀 短線預備（${RULES[h.rule].name}）：${esc(h.w.name)} ${h.w.code} 現價 ${fmt(h.p)}，比 26 日線低 ${(-h.mom * 100).toFixed(1)}%。若 13:25 前仍成立可尾盤買，停利 +${RULES[h.rule].tp * 100}%。` : `🔺 <b>波段買點</b>（${RULES[h.rule].name}）：${esc(h.w.name)} ${h.w.code} 現價 ${fmt(h.p)}，比 26 日線低 ${(-h.mom * 100).toFixed(1)}%。13:25 前仍成立就尾盤買，抱 40 個交易日收盤賣（回測 581 次、85% 賺錢、平均 +23%，最差一筆 −37%）。`]);
+    // 自己畫的線：今天的價格區間碰到線就通知（每條線一天一次）
+    for (const l of LN.filter(x => x.user_id === u.user_id)) { const q = Q[l.code]; if (!q || !q.price || q.ymd !== now.ymd) continue; const v = lineNow(l); if (!(v > 0)) continue;
+      const lo = Math.min(q.low || q.price, q.price), hi = Math.max(q.high || q.price, q.price);
+      if (lo <= v * 1.002 && hi >= v * 0.998) items.push([`line-${l.id}`, `📏 ${esc(q.name || l.code)} ${l.code} 碰到你畫的${l.kind === 'h' ? '水平線' : '趨勢線'} ${fmt(v)}${l.note ? `（${esc(l.note)}）` : ''}：現價 ${fmt(q.price)}，今天 ${fmt(lo)}～${fmt(hi)}。`]); }
     // 回測規則持股：停利、到期
     for (const p of u.pos) {
       const q = Q[p.code]; if (!q || !q.price || q.ymd !== now.ymd) continue; const R = RULES[p.rule] || RULES.X; const name = `${esc(p.name || q.name)} ${p.code}`;

@@ -311,3 +311,19 @@ grant all on public.mentor_actions, public.mentor_equity to service_role;
 alter table public.mentor_actions add column if not exists limit_price numeric;
 alter table public.mentor_actions add column if not exists fill_price numeric;
 alter table public.mentor_actions add column if not exists opened boolean not null default false;
+
+-- 自己在 K 線圖上畫的線（水平線、趨勢線）；價格碰到時 Telegram 通知
+create table if not exists public.chart_lines (
+  id bigserial primary key,
+  user_id uuid not null default auth.uid() references auth.users on delete cascade,
+  code text not null,
+  kind text not null check (kind in ('h', 't')),
+  d1 date, p1 numeric not null, d2 date, p2 numeric,
+  alert boolean not null default true,
+  note text,
+  created_at timestamptz not null default now()
+);
+create index if not exists chart_lines_user_code on public.chart_lines (user_id, code);
+alter table public.chart_lines enable row level security;
+drop policy if exists "own chart lines" on public.chart_lines;
+create policy "own chart lines" on public.chart_lines for all using (auth.uid() = user_id) with check (auth.uid() = user_id);

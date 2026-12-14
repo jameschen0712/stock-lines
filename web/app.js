@@ -77,7 +77,31 @@
   // K 線週期：1／5／15／30／60 分、日、週（分 K 來自 Yahoo：1 分只有今天、5 分約 8 天、15 分約 1 個月、60 分約 3 個多月）
   const TFS = [['1m', '1分'], ['5m', '5分'], ['15m', '15分'], ['30m', '30分'], ['60m', '60分'], ['d', '日'], ['w', '週']];
   let TF = (() => { try { return localStorage.getItem('tf') || 'd'; } catch (e) { return 'd'; } })();
-  function tfBar() { const b = $('#tfbar'); if (!b) return; b.innerHTML = TFS.map(([k, t]) => `<button class="ghost small ${TF === k ? 'on' : ''}" data-tf="${k}">${t}</button>`).join('') + `<span class="muted small">${TF === 'd' ? '日 K' : TF === 'w' ? '週 K（每根是一週）' : '分 K（' + { '1m': '只有今天', '5m': '約最近 8 個交易日', '15m': '約最近 1 個月', '30m': '約最近 2 個月', '60m': '約最近 3 個多月' }[TF] + '）'}；三條線用同樣算法套在這個週期上，買賣點標記只看日 K</span>`;
+  // ---- 自己畫的線（存在資料庫，價格碰到時 Telegram 通知） ----
+  let ULINES = [], DRAW = null, DFIRST = null;
+  const USERLINES = code => ULINES.filter(x => x.code === code).map(x => ({ ...x, p1: +x.p1, p2: x.p2 == null ? null : +x.p2 }));
+  async function loadLines() { if (!sb) return; const { data } = await sb.from('chart_lines').select('*').order('id'); ULINES = data || []; }
+  const pr = v => Math.round(v * (v >= 100 ? 10 : 100)) / (v >= 100 ? 10 : 100);
+  function redrawLines() { if (chart.data && cur) { chart.data.user = USERLINES(cur.s.code); chart._draft = null; chart.draw(); } drawBar(); }
+  function stopDraw() { DRAW = null; DFIRST = null; chart.onDraw = null; chart._draft = null; }
+  function drawBar() {
+    const b = $('#drawbar'); if (!b) return; if (!sb || !cur) { b.innerHTML = ''; return; }
+    const mine = USERLINES(cur.s.code);
+    b.innerHTML = `<span class="muted small">我的線：</span><button class="ghost small ${DRAW === 'h' ? 'on' : ''}" data-dm="h">＋水平線</button><button class="ghost small ${DRAW === 't' ? 'on' : ''}" data-dm="t">＋趨勢線</button>` +
+      mine.map(x => `<span class="uline">${x.kind === 'h' ? `水平 ${fmt(x.p1)}` : `趨勢 ${x.d1.slice(5)}→${x.d2.slice(5)}`}<button class="ghost small" data-ual="${x.id}" title="價格碰到時 Telegram 通知">${x.alert ? '🔔' : '🔕'}</button><button class="ghost small" data-udel="${x.id}">✕</button></span>`).join('') +
+      `<span class="muted small">${DRAW === 'h' ? '👉 點圖上你要的價位' : DRAW === 't' ? (DFIRST ? '👉 再點第二個點（終點）' : '👉 點第一個點（起點），通常點在波段低點或高點') : mine.length ? '價格碰到 🔔 的線時，盤中會用 Telegram 通知（每條線一天最多一次）。' : '在圖上畫自己的壓力支撐或趨勢線，碰到時 Telegram 通知。'}</span>`;
+    b.querySelectorAll('[data-dm]').forEach(x => x.onclick = () => { const m = x.dataset.dm; if (DRAW === m) { stopDraw(); drawBar(); chart.draw(); return; } DRAW = m; DFIRST = null; chart.onDraw = onDraw; drawBar(); });
+    b.querySelectorAll('[data-udel]').forEach(x => x.onclick = async () => { if (x.dataset.c !== '1') { x.dataset.c = '1'; x.textContent = '確定刪除？'; return; } await sb.from('chart_lines').delete().eq('id', +x.dataset.udel); await loadLines(); redrawLines(); });
+    b.querySelectorAll('[data-ual]').forEach(x => x.onclick = async () => { const l = ULINES.find(y => y.id === +x.dataset.ual); await sb.from('chart_lines').update({ alert: !l.alert }).eq('id', l.id); await loadLines(); redrawLines(); });
+  }
+  async function onDraw(i, p) {
+    if (!cur) return; const r = cur.rows[i]; if (!r) return; const d = String(r.d).slice(0, 10);
+    if (DRAW === 'h') { const { error } = await sb.from('chart_lines').insert({ code: cur.s.code, kind: 'h', d1: d, p1: pr(p) }); stopDraw(); if (error) alert('存檔失敗：' + error.message); await loadLines(); redrawLines(); return; }
+    if (!DFIRST) { DFIRST = { i, p, d }; chart._draft = { i, p }; chart.draw(); drawBar(); return; }
+    if (i <= DFIRST.i) { DFIRST = { i, p, d }; chart._draft = { i, p }; chart.draw(); return; }
+    const { error } = await sb.from('chart_lines').insert({ code: cur.s.code, kind: 't', d1: DFIRST.d, p1: pr(DFIRST.p), d2: d, p2: pr(p) }); stopDraw(); if (error) alert('存檔失敗：' + error.message); await loadLines(); redrawLines();
+  }
+  function tfBar() { setTimeout(drawBar, 0); const b = $('#tfbar'); if (!b) return; b.innerHTML = TFS.map(([k, t]) => `<button class="ghost small ${TF === k ? 'on' : ''}" data-tf="${k}">${t}</button>`).join('') + `<span class="muted small">${TF === 'd' ? '日 K' : TF === 'w' ? '週 K（每根是一週）' : '分 K（' + { '1m': '只有今天', '5m': '約最近 8 個交易日', '15m': '約最近 1 個月', '30m': '約最近 2 個月', '60m': '約最近 3 個多月' }[TF] + '）'}；三條線用同樣算法套在這個週期上，買賣點標記只看日 K</span>`;
     b.querySelectorAll('[data-tf]').forEach(x => x.onclick = () => { TF = x.dataset.tf; try { localStorage.setItem('tf', TF); } catch (e) {} if (cur) open(cur.s); }); b.appendChild(Chart.markBar(() => chart.draw())); }
   // 日 K（已還原）合成週 K
   async function openTF(s) {
@@ -85,7 +109,7 @@
     try {
       const J = await LinesAPI(sb, s.code, { tf: TF }); if (J.error || !J.rows) throw new Error(J.error || '資料不足');
       const rows = J.rows, idx = J.idx.map(v => v ?? undefined);
-      const L = J.L; cur = { s, rows, L, rules: {}, swing: {}, sells: null }; chart.set({ rows, L, idx, rules: {}, swing: {}, tf: TF, noCross: TF !== 'd' });
+      const L = J.L; cur = { s, rows, L, rules: {}, swing: {}, sells: null }; chart.set({ rows, L, idx, rules: {}, swing: {}, tf: TF, noCross: TF !== 'd', lv: J.lv, user: USERLINES(s.code) });
       if ($('#fc')) $('#fc').innerHTML = TF === 'w' ? '' : '';
       const last = rows.at(-1), prev = rows.at(-2), ch = last.rc - prev.rc, pct = ch / prev.rc * 100;
       $('#title').innerHTML = `<span class="nm">${s.name}</span><span class="cd">${s.code}　${(TFS.find(x => x[0] === TF) || [])[1]} K</span><span class="px ${ch >= 0 ? 'upc' : 'dnc'}">${fmt(last.rc)}</span><span class="${ch >= 0 ? 'upc' : 'dnc'}">${ch >= 0 ? '▲' : '▼'} ${fmt(Math.abs(ch))} (${pct.toFixed(2)}%，和前一根比)</span><span class="muted small">${last.d}</span>`;
@@ -102,9 +126,9 @@
       const J = await LinesAPI(sb, s.code, { tf: 'd' });
       if (!J.rows) { $('#title').innerHTML = `<span class="nm">${s.name}</span><span class="cd">${s.code}</span><span class="muted">資料不足</span>`; return; }
       const rows = J.rows, L = J.L; const idx = J.idx.map(v => v ?? undefined); tfBar();
-      const rules = await ruleSignals(s.code); const swing = {}; for (const [d, r, ret] of ((SIGS && SIGS.w) || {})[s.code] || []) swing[d] = { r, ret }; const sells = J.sells; cur = { s, rows, L, rules, swing, sells }; chart.set({ rows, L, idx, rules, swing, sells });
+      const rules = await ruleSignals(s.code); const swing = {}; for (const [d, r, ret] of ((SIGS && SIGS.w) || {})[s.code] || []) swing[d] = { r, ret }; const sells = J.sells; cur = { s, rows, L, rules, swing, sells, lv: J.lv }; chart.set({ rows, L, idx, rules, swing, sells, lv: J.lv, user: USERLINES(s.code) });
       if (window.Forecast && $('#fc')) { if (s.market === 'IDX') $('#fc').innerHTML = ''; else Forecast.mount($('#fc'), J.fc, rows.at(-1).rc ?? rows.at(-1).c, 'fcN', async (which, n) => {
-        if (!which) { chart.set({ rows, L, idx, rules, swing, sells }); return; }
+        if (!which) { chart.set({ rows, L, idx, rules, swing, sells, lv: J.lv, user: USERLINES(s.code) }); return; }
         const G = await LinesAPI(sb, s.code, { tf: 'd', sim: which, simn: n }).catch(() => null); if (!G || G.ghostFrom == null) return;
         chart.set({ rows: G.rows, L: G.L, idx: G.idx.map(v => v ?? undefined), rules, swing, sells, ghostFrom: G.ghostFrom }); chart.n = Math.min(G.rows.length, Math.max(chart.n, n * 3)); chart.end = G.rows.length; chart.draw(); }); }
       const last = rows.at(-1), prev = rows.at(-2), ch = last.rc - (last.ref ?? prev.rc), pct = ch / (last.ref ?? prev.rc) * 100;
@@ -149,7 +173,7 @@
   async function start() {
     $('#loading').classList.remove('hidden');
     try {
-      const [st, ix] = await Promise.all([api.stocks(), api.index()]);
+      const [st, ix] = await Promise.all([api.stocks(), api.index(), loadLines().catch(() => {})]);
       STOCKS = [{ code: 't00', name: '加權指數', market: 'IDX' }, { code: 'o00', name: '櫃買指數', market: 'IDX' }, ...st]; INDEX = Object.fromEntries(ix.map(r => [r.d, +r.c])); IXROWS = ix;
       const want = location.hash.slice(1) || (() => { try { return localStorage.getItem('last'); } catch (e) { return null; } })() || '2330';
       await open(STOCKS.find(s => s.code === want) || STOCKS.find(s => s.code === '2330') || STOCKS[0]);

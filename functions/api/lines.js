@@ -8,6 +8,7 @@ import { authorized } from '../../shared/edgeauth.js';
 import { vdb } from '../../shared/vtrade.js';
 import { adjust, compute } from '../../shared/calc.js';
 import '../../shared/sellsig.js';
+import '../../shared/levels.js';
 const SellSig = globalThis.SellSig;
 const URL_ = 'https://diifvlgkysbikxqkvnxc.supabase.co';
 const r2 = v => Number.isFinite(v) ? Math.round(v * 100) / 100 : null, r4 = v => Number.isFinite(v) ? Math.round(v * 1e4) / 1e4 : null;
@@ -109,9 +110,13 @@ export async function onRequestGet({ request, env }) {
     // 只回傳最後 nMax 根（指標已經用完整資料算好）
     const s0 = Math.max(0, rows.length - nMax - (ghostFrom != null ? rows.length - ghostFrom : 0));
     const cut = a => a.slice(s0);
+    // 自動點位（壓力支撐、趨勢線、黃金切割）：只用到最後一根真實 K 棒，索引換成回傳範圍內的位置
+    let lv = null; if (tf === 'd' || tf === 'w') { try { const endR = (ghostFrom ?? rows.length) - 1; const Z = globalThis.Levels.levels(rows, endR); if (Z) { const sh = i => i - s0; const rp = v => r2(v);
+      lv = { sr: Z.sr.map(x => ({ kind: x.kind, p: rp(x.p), n: x.n, first: sh(x.first) })), tl: Z.tl.map(t => ({ kind: t.kind, i1: sh(t.i1), p1: rp(t.p1), i2: sh(t.i2), p2: rp(t.p2), slope: r4(t.slope), now: rp(t.now) })),
+        fib: Z.fib ? { up: Z.fib.up, i0: sh(Z.fib.i0), p0: rp(Z.fib.p0), i1: sh(Z.fib.i1), p1: rp(Z.fib.p1), lv: Z.fib.lv.map(([r, v]) => [r, rp(v)]) } : null }; } } catch (e) { lv = null; } }
     return json({ code, tf, until, ghostFrom: ghostFrom != null ? ghostFrom - s0 : null,
       rows: cut(rows).map(r => ({ d: r.d, o: r2(r.o), h: r2(r.h), l: r2(r.l), c: r2(r.c), v: Math.round(r.v || 0), ro: r2(r.ro), rh: r2(r.rh), rl: r2(r.rl), rc: r2(r.rc), ref: r.ref == null ? null : r2(r.ref), adj: r2(r.adj || 0), ...(r.ghost ? { ghost: 1 } : {}) })),
       L: { trend: cut(L.trend).map(r4), flow: cut(L.flow).map(r4), mom: cut(L.mom).map(r4), state: cut(L.state), sig: cut(L.sig), m26: cut(L.m26).map(r2) },
-      idx: cut(idx), sells, fc, now: { state: L.state[k], mom: r4(L.mom[k]), above } }, 200, until ? 'private, max-age=3600' : 'private, max-age=20');
+      idx: cut(idx), sells, lv, fc, now: { state: L.state[k], mom: r4(L.mom[k]), above } }, 200, until ? 'private, max-age=3600' : 'private, max-age=20');
   } catch (e) { return json({ error: e.message }, 502); }
 }

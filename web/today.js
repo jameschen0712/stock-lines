@@ -240,7 +240,7 @@
         why: why + (c.ind && c.ind.state != null ? `。K 棒目前是「${ST4[c.ind.state]}」。` : '。') }; });
     const ITEMS = A.items.filter(x => !(x.kind === 'ok' && extra.length)).concat(extra);
     const it = ITEMS.map(x => `<div class="adv a-${x.level}">
-      <div class="at">${x.level === 'red' ? '🔴' : x.level === 'yellow' ? '🟡' : '🟢'} ${x.name ? esc(x.name) + '：' : ''}<b>${esc(today(x))}</b></div>
+      <div class="at">${x.level === 'red' ? '🔴' : x.level === 'yellow' ? '🟡' : '🟢'} ${x.name ? esc(x.name) + '：' : ''}<b>${esc(today(x))}</b></div>${(() => { const c = x.code && HC.find(c => c.code === x.code); return c && c.hold.refTxt ? `<div class="small muted">${esc(c.hold.refTxt)}</div>` : ''; })()}
       <details><summary>怎麼做、為什麼？</summary>
         <p><b>${esc(x.title)}</b></p><p><b>怎麼做：</b>${esc(x.action)}</p>
         <p><b>白話：</b>${esc(x.why)}</p>${x.history ? `<p><b>歷史上：</b>${esc(x.history)}</p>` : ''}${x.ifWrong ? `<p><b>如果判斷錯：</b>${esc(x.ifWrong)}</p>` : ''}

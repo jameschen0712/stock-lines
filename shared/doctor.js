@@ -145,6 +145,14 @@ export function diagnose({ q, bars, ix, taiex, inst, cred, peers, hold, plan, st
     H = { ...hold, value, costV, pnl: value - costV, pnlPct: price / hold.cost - 1, todayPnl: live ? (price - prev) * hold.shares : 0,
       weight: total ? value / total : null, need,
       reach60: need > 0 && cell ? probReach(cell.h60, need) : null, reach120: need > 0 && cell ? probReach(cell.h120, need) : null };
+    // 停利參考（只顯示，不是賣點）：目前賺幾 %、買進後最高賺幾 %、吐回多少、收盤低於多少月線會跌破季線
+    try { const p = x => `${x >= 0 ? '+' : ''}${(x * 100).toFixed(1)}%`; const parts = [`目前 ${p(H.pnlPct)}`];
+      if (hold.buy_date) { const pk = Math.max(price, ...B.filter(r => r.d >= hold.buy_date).map(r => r.c)); const pkPct = pk / hold.cost - 1, give = price / pk - 1;
+        H.peakPct = pkPct; H.give = give; if (pkPct > 0.005) parts.push(`買進後最高 ${p(pkPct)}${give < -0.005 ? `，已從高點回落 ${(-give * 100).toFixed(1)}%` : '（現在就在高點）'}`); }
+      const hc = hist.map(r => r.c), k = hc.length; if (k >= 60) { const s19 = hc.slice(k - 19).reduce((a, b) => a + b, 0), s59 = hc.slice(k - 59).reduce((a, b) => a + b, 0); const thr = (s59 - 3 * s19) / 2;
+        H.thr = thr > 0 ? thr : null;
+        parts.push(sma(C, 20)[n] < sma(C, 60)[n] ? '月線已在季線下（照規則該賣）' : thr > 0 ? `下一個收盤低於 ${fmt(Math.round(thr * 100) / 100)} 月線就會跌破季線（照規則要賣）` : '月線離跌破季線還遠'); }
+      H.refTxt = '獲利參考：' + parts.join('；') + '。'; } catch (e) { }
   }
 
   // ---- 關鍵價位 ----

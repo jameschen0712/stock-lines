@@ -115,10 +115,12 @@ export async function onRequestGet({ request, env }) {
         if (!holding && ok && hi(i)) { brk.b[rows[i].d] = 1; holding = true; }
         else if (holding && ((m20 < m60 && p20 >= p60) || m20 < m60 || stop)) { brk.s[rows[i].d] = 1; holding = false; } }
       // 這檔照規則的歷史成績（用收盤價估、扣手續費和證交稅；實際只同時抱 10 檔，不一定每次都買得到）
-      const T = []; let bp = null, bd = null; for (let i = 0; i < E; i++) { const d = rows[i].d, px = rows[i].c; if (brk.b[d]) { bp = px; bd = d; } else if (brk.s[d] && bp) { T.push({ d0: bd, d1: d, r: px / bp * (1 - 0.00585) - 1 }); bp = null; } }
+      // 報酬用「還原價差 ÷ 當時實際股價」算（含股息）；還原價是減法還原，早年可能很小甚至負，不能直接相除
+      const RT = (i0, i1) => (1 + (C[i1] - C[i0]) / (rows[i0].rc ?? C[i0])) * (1 - 0.00585) - 1;
+      const T = []; let bi = null, bd = null, bp = null; for (let i = 0; i < E; i++) { const d = rows[i].d; if (brk.b[d]) { bi = i; bd = d; bp = 1; } else if (brk.s[d] && bp) { let pk = -Infinity; for (let q = bi; q <= i; q++) pk = Math.max(pk, C[q]); T.push({ d0: bd, d1: d, r: RT(bi, i), pk: (pk - C[bi]) / (rows[bi].rc ?? C[bi]) }); bp = null; } }
       if (T.length) { const W = T.filter(t => t.r > 0), Lo = T.filter(t => t.r <= 0); const tot = T.reduce((a, t) => a * (1 + t.r), 1) - 1;
         brk.st = { n: T.length, w: W.length, l: Lo.length, tot: r4(tot), aw: W.length ? r4(W.reduce((a, t) => a + t.r, 0) / W.length) : null, al: Lo.length ? r4(Lo.reduce((a, t) => a + t.r, 0) / Lo.length) : null,
-          from: T[0].d0, hold: bp ? { d: bd, r: r4(rows[E - 1].c / bp - 1) } : null, bh: r4(rows[E - 1].c / rows[rows.findIndex(r => r.d === T[0].d0)].c - 1) }; } }
+          pk: r4(T.reduce((a, t) => a + t.pk, 0) / T.length), avg: r4(T.reduce((a, t) => a + t.r, 0) / T.length), from: T[0].d0, hold: bp ? { d: bd, r: r4(RT(bi, E - 1) + 0.00585) } : null, bh: (() => { const i0 = rows.findIndex(r => r.d === T[0].d0); return r4((C[E - 1] - C[i0]) / (rows[i0].rc ?? C[i0])); })() }; } }
     // 只回傳最後 nMax 根（指標已經用完整資料算好）
     const s0 = Math.max(0, rows.length - nMax - (ghostFrom != null ? rows.length - ghostFrom : 0));
     const cut = a => a.slice(s0);

@@ -108,7 +108,7 @@ export function diagnose({ q, bars, ix, taiex, inst, cred, peers, hold, plan, st
   const tx = taiex || ix || []; const txC = tx.map(r => r.c); const tx60 = sma(txC, 60).at(-1); const above = txC.at(-1) > tx60;
   const cell = oddsCell(stats, st, L.mom[n], above);
 
-  const ind = { st3: [L.state[n - 2], L.state[n - 1], L.state[n]], m10: ma(10), m20, m60, m240, m20up: m20 > m20_5, hi250, lo250, lo20, lo60, hi20, prevLow, prevHigh, atr, atrPct: atr / price, vol20,
+  const ind = { st3: [L.state[n - 2], L.state[n - 1], L.state[n]], c0: C[n], c1: C[n - 1], m20p: sma(C, 20)[n - 1], m10: ma(10), m20, m60, m240, m20up: m20 > m20_5, hi250, lo250, lo20, lo60, hi20, prevLow, prevHigh, atr, atrPct: atr / price, vol20,
     ret5: ret(5), ret20: ret(20), ret60: ret(60), ixRet5: ixRet(5), ixRet20: ixRet(20), ixRet60: ixRet(60),
     state: st, stateName: STATE_NAMES[st] || '—', mom: L.mom[n], trend: L.trend[n], flow: L.flow[n], lastSig, marketAbove60: above };
   ind.fc = fcCell(st, L.mom[n], above !== false);
@@ -338,13 +338,21 @@ export function advise(cards, market, plan, cap = MENTOR_CAP) {
         ifWrong: `如果之後它大漲，你少賺的只有超出 ${Math.round(cap * 100)}% 的那部分；如果大跌，損失會小很多。`,
         sh, price: belowM20 ? rnd(m20) : c.price });
     }
-    // 賺過 30% 後：K 棒連 3 天多頭整理（多頭轉弱）就賣（2026-12 回測：年化 41.0% → 39.7% 打平，回檔 −37% → −34%，吐回比較少）
-    if (H.peakPct >= 0.3 && I.st3 && I.st3.every(s => s === 1) && !(I.m20 < I.m60) && !items.some(x => x.code === c.code && x.kind === 'sellsig'))
-      items.push({ kind: 'brksell', level: 'red', code: c.code, name: c.name, sh: H.shares, price: c.price,
-        title: `${c.name} 買進後最高賺過 ${Math.round(H.peakPct * 100)}%，K 棒已經連 3 天多頭整理（多頭轉弱）`,
+    // 賺過一段之後的兩種賣法（2026-12-14 改版；前後段互考沒有通過「兩段都贏 1 個百分點」，屬於報酬不輸、回檔略小、大賺的交易吐回比較少）
+    //   (乙) 最高賺過 30%：K 棒連 2 天多頭整理（多頭轉弱）；(丙) 最高賺過 50%：連 2 天「收盤低於 20 日線、K 棒不是多頭強」
+    { const s3 = I.st3, free = !(I.m20 < I.m60) && !items.some(x => x.code === c.code && x.kind === 'sellsig');
+      const weak2 = free && H.peakPct >= 0.3 && s3 && s3[1] === 1 && s3[2] === 1;
+      const weakma = free && !weak2 && H.peakPct >= 0.5 && s3 && s3[1] !== 0 && s3[2] !== 0 && I.c0 < I.m20 && I.c1 < I.m20p;
+      if (weak2) items.push({ kind: 'brksell', sub: 'weak2', level: 'red', code: c.code, name: c.name, sh: H.shares, price: c.price,
+        title: `${c.name} 買進後最高賺過 ${Math.round(H.peakPct * 100)}%，K 棒已經連 2 天多頭整理（多頭轉弱）`,
         action: `照「突破新高」的賣法：明天開盤賣出 ${lotsTxt(H.shares)}，先把獲利收起來。`,
-        why: '賺過 30% 之後，多頭轉弱（K 棒從多頭強變多頭整理、連 3 天）就收手，不等月線跌破季線。回測和原本打平（年化約 40%），最大回檔比較小，吐回也比較少。',
+        why: '賺過 30% 之後，多頭轉弱（K 棒從多頭強變多頭整理、連 2 天）就收手，不等月線跌破季線。回測的報酬不輸原本的賣法，最大回檔略小，大賺的交易吐回比較少；但差距不大，還不算驗證有效。',
         history: '', ifWrong: '如果賣了又漲，等它重新創 20 日新高、站上季線、K 棒是多頭強時再買回來。' });
+      else if (weakma) items.push({ kind: 'brksell', sub: 'weakma', level: 'red', code: c.code, name: c.name, sh: H.shares, price: c.price,
+        title: `${c.name} 買進後最高賺過 ${Math.round(H.peakPct * 100)}%，已經連 2 天收盤低於 20 日線、K 棒不是多頭強`,
+        action: `照「突破新高」的賣法：明天開盤賣出 ${lotsTxt(H.shares)}，先把獲利收起來。`,
+        why: '賺過 50% 之後，連 2 天收盤都在 20 日線（月線）下面、K 棒也不是多頭強（紅色），就收手，不等月線跌破季線。回測的報酬不輸原本的賣法，大賺的交易吐回少約 3～4 個百分點；但差距不大，還不算驗證有效。',
+        history: '', ifWrong: '如果賣了又漲，等它重新創 20 日新高、站上季線、K 棒是多頭強時再買回來。' }); }
     // 突破新高的賣點：20 日線（月線）跌破 60 日線（季線）→ 明天開盤賣（2026-12 重測：這套買賣法含股息年化 31.4%，大盤 19.1%）
     if (Number.isFinite(I.m20) && Number.isFinite(I.m60) && I.m20 < I.m60 && !items.some(x => x.code === c.code && x.kind === 'sellsig')) {
       items.push({ kind: 'brksell', level: 'red', code: c.code, name: c.name, sh: H.shares, price: c.price,

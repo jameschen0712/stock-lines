@@ -155,7 +155,7 @@
       if (x.kind === 'sellsig') return { t: `出現賣點，今天賣一半（${fmt(x.sh, 0)} 股）`, sell: [x.code, x.sh] };
       if (x.kind === 'switch') return { t: `今天賣出${p ? ` ${fmt(+p.shares, 0)} 股` : ''}，錢換到強勢股`, sell: p ? [x.code, +p.shares] : null };
       if (x.kind === 'switch-wait') return { t: '今天續抱，不換股' };
-      if (x.kind === 'brksell') return { t: '月線跌破季線，賣出', sell: p ? [x.code, +p.shares] : null };
+      if (x.kind === 'brksell') return { t: x.sub === 'weak2' ? '賺過 30% 後 K 棒連 2 天多頭整理，賣出' : x.sub === 'weakma' ? '賺過 50% 後連 2 天收在 20 日線下，賣出' : '月線跌破季線，賣出', sell: p ? [x.code, +p.shares] : null };
       if (x.kind === 'mkstop') return { t: '大盤跌破 120 日線 3%，全部出場' };
       if (x.kind === 'dipbuy') return { t: '大盤急跌：空手的錢平均買成交值前 10 大' };
       if (x.kind === 'dipsell') return { t: '大盤站回季線：急跌買的股票全部賣', sell: null };

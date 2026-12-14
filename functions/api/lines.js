@@ -105,8 +105,9 @@ function brkCalc(rows, L, E, idx) { const brk = { b: {}, s: {} }; const C = rows
       for (let i = 61; i < E; i++) { const m60 = ma(C, 60, i), m20 = ma(C, 20, i), p20 = ma(C, 20, i - 1), p60 = ma(C, 60, i - 1); const ok = true, stop = false; // 圖上買賣點只看個股自己的 K 線（大盤濾網由使用者自己判斷，今日操作／雷達另外提醒）
         const hi = k => { let h = -Infinity; for (let q = k - 20; q < k; q++) h = Math.max(h, C[q]); return C[k] > h && C[k] > ma(C, 60, k) && ma(C, 20, k) > ma(C, 60, k) && L.state[k] !== 2; }; // K 棒還在空頭反彈的突破不算買點
         if (!holding && ok && hi(i)) { brk.b[rows[i].d] = 1; holding = true; b0 = i; pk = C[i]; }
-        else if (holding) { pk = Math.max(pk, C[i]); const big = (pk - C[b0]) / (rows[b0].rc ?? C[b0]) >= 0.3 && L.state[i] === 1 && L.state[i - 1] === 1 && L.state[i - 2] === 1; // 賺過 30% 後：K 棒連 3 天多頭整理（多頭轉弱）就賣
-          if (m20 < m60 || stop || big) { brk.s[rows[i].d] = 1; holding = false; } } }
+        else if (holding) { pk = Math.max(pk, C[i]); const g = (pk - C[b0]) / (rows[b0].rc ?? C[b0]); const big = g >= 0.3 && L.state[i] === 1 && L.state[i - 1] === 1; // (乙) 賺過 30% 後：K 棒連 2 天多頭整理（多頭轉弱）就賣
+          const wk = g >= 0.5 && C[i] < m20 && L.state[i] !== 0 && C[i - 1] < p20 && L.state[i - 1] !== 0; // (丙) 賺過 50% 後：連 2 天「收盤低於 20 日線、K 棒不是多頭強」就賣
+          if (m20 < m60 || stop || big || wk) { brk.s[rows[i].d] = 1; holding = false; } } }
       // 突破但月線還在季線下（還不是買點）：只標每段的第一天，讓使用者看得到它在突破
       brk.w = {}; { let hold2 = false, prevW = false; for (let i = 61; i < E; i++) { const d = rows[i].d; if (brk.b[d]) hold2 = true; else if (brk.s[d]) hold2 = false;
         let h = -Infinity; for (let q = i - 20; q < i; q++) h = Math.max(h, C[q]); const w = !hold2 && !brk.b[d] && C[i] > h && C[i] > ma(C, 60, i) && !(ma(C, 20, i) > ma(C, 60, i));
@@ -143,7 +144,7 @@ export async function onRequestGet(ctx) {
   // z=1：回傳精簡格式（網頁 linesapi.js 會還原成原本的 rows）；快取鍵含 z，兩種格式分開存
   const C0 = typeof caches !== 'undefined' && P.get('sim') !== 'rand' ? caches.default : null; const tw = new Date(Date.now() + 8 * 3600e3), hm = tw.toISOString().slice(11, 16), wd = tw.getUTCDay();
   const ttl = until ? 3600 : (wd >= 1 && wd <= 5 && hm >= '08:55' && hm <= '13:40') ? 30 : 600;
-  const ck = new Request('https://lines-cache.stock-lines/v3?' + [...P.entries()].filter(([k]) => k !== '_').sort().map(([k, v]) => k + '=' + encodeURIComponent(v)).join('&'));
+  const ck = new Request('https://lines-cache.stock-lines/v4?' + [...P.entries()].filter(([k]) => k !== '_').sort().map(([k, v]) => k + '=' + encodeURIComponent(v)).join('&'));
   if (C0) { try { const hit = await C0.match(ck); if (hit) return new Response(hit.body, { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'private, max-age=20', 'X-Lines-Cache': 'hit' } }); } catch (e) { } }
   const out = (o, cc) => { const body = JSON.stringify(P.get('z') === '1' ? pack(o) : o); if (C0 && waitUntil) { try { waitUntil(C0.put(ck, new Response(body, { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': `public, max-age=${ttl}` } }))); } catch (e) { } }
     return new Response(body, { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': cc, 'X-Lines-Cache': 'miss' } }); };

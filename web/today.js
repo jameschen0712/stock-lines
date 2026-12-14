@@ -229,7 +229,7 @@
       if (x.kind === 'switch') return '今天可以賣出，換到強勢股';
       if (x.kind === 'switch-wait') return '今天續抱，不殺低換股';
       if (x.kind === 'hold') return '今天不用動，續抱';
-      if (x.kind === 'brksell') return '月線跌破季線，明天開盤賣';
+      if (x.kind === 'brksell') return x.sub === 'weak2' ? '賺過 30% 後 K 棒連 2 天多頭整理，明天開盤賣' : x.sub === 'weakma' ? '賺過 50% 後連 2 天收在 20 日線下，明天開盤賣' : '月線跌破季線，明天開盤賣';
       if (x.kind === 'mkstop') return '大盤跌破 120 日線 3%，全部出場';
       if (x.kind === 'dipbuy') return '大盤急跌：空手的錢平均買成交值前 10 大';
       if (x.kind === 'dipsell') return '大盤站回季線：急跌買的股票明天全部賣';

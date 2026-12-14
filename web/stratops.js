@@ -9,7 +9,7 @@
   const cls = v => v > 0 ? 'upc' : v < 0 ? 'dnc' : '';
   const LS = { get: (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } }, set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
   const NAME = { brk: '突破新高' }; // 其他策略重測沒有穩定贏大盤，已拿掉
-  const WHY = { ma60: '收盤跌破季線', mk: '大盤跌破季線 3%', m2060: '月線跌破季線', big1020: '賺過 50% 後 10 日線跌破月線', weak3: '賺過 30% 後 K 棒連 3 天多頭整理', mk120: '大盤跌破 120 日線 3%', hold40: '抱滿 40 個交易日' };
+  const WHY = { ma60: '收盤跌破季線', mk: '大盤跌破季線 3%', m2060: '月線跌破季線', big1020: '賺過 50% 後 10 日線跌破月線', weak3: '賺過 30% 後 K 棒連 3 天多頭整理（舊版）', weak2: '賺過 30% 後 K 棒連 2 天多頭整理', weakma: '賺過 50% 後連 2 天收盤低於 20 日線、K 棒不是多頭強', mk120: '大盤跌破 120 日線 3%', hold40: '抱滿 40 個交易日' };
   let SK = LS.get('opsStrat', 'brk'); if (!NAME[SK]) SK = 'brk'; let CAP = LS.get('opsCap', 1000000); let P = null, Q = {}, QAT = '', sb = null, timer = null;
   const lot = sh => sh >= 1000 ? `${Math.floor(sh / 1000)} 張${sh % 1000 ? ` ${sh % 1000} 股` : ''}` : `${sh} 股（零股）`;
   const now = () => { const t = new Date(Date.now() + 8 * 3600e3); return { hm: t.toISOString().slice(11, 16), wd: t.getUTCDay(), date: t.toISOString().slice(0, 10) }; };

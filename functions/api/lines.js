@@ -53,6 +53,51 @@ function ghost(rows, P, which, n) {
   return out;
 }
 
+// 精簡格式（網頁送 z=1 才用；web/linesapi.js 的 LinesUnpack 還原成原本的格式）：
+//   數值欄改成「整數的差分」，日期改成「隔幾天」，原始價用「還原價＋還原差」推回。
+//   每一個值都先用網頁還原的同一個算式驗證，還原後和原本不完全相同的，就把原本的值原樣附上（x）。
+const zNum = (A, cand) => { let best = null;
+  for (const [s, mul] of cand) { const dec = m => mul ? m * mul : m / s; const z = new Array(A.length), x = {}; let p = 0, nx = 0;
+    for (let i = 0; i < A.length; i++) { const v = A[i]; if (v === null || v === undefined) { z[i] = null; continue; }
+      const m = typeof v === 'number' ? (mul ? Math.round(v / mul) : Math.round(v * s)) : NaN;
+      if (Number.isSafeInteger(m) && Number.isSafeInteger(m - p) && dec(m) === v) { z[i] = m - p; p = m; } else { z[i] = null; x[i] = v; nx++; } }
+    if (!best || nx < best.nx) best = { nx, o: { ...(mul ? { u: mul } : { s }), z, ...(nx ? { x } : {}) } }; if (!nx) break; }
+  return best.o; };
+const zDate = A => { if (!A.length || !A.every(d => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d))) return A;
+  let p = Date.parse(A[0] + 'T00:00:00Z'); if (!Number.isFinite(p)) return A; const g = [];
+  for (const d of A) { const t = Date.parse(d + 'T00:00:00Z'); const k = Math.round((t - p) / 864e5); if (!Number.isFinite(k) || k < 0) return A; g.push(k); p += k * 864e5; if (new Date(p).toISOString().slice(0, 10) !== d) return A; }
+  return { t0: A[0], g }; };
+const zSparse = A => { const m = {}; A.forEach((v, i) => { if (v !== null && v !== undefined) m[i] = v; }); return { sp: A.length, m }; };
+// 參考價幾乎都等於前一天的原始收盤：p＝等於前一根 rc、-＝沒有、x＝原樣附在 m
+const zRef = (A, RC) => { const m = {}; let t = ''; A.forEach((v, i) => { if (v === null || v === undefined) t += '-'; else if (i > 0 && RC[i - 1] === v) t += 'p'; else { t += 'x'; m[i] = v; } }); return { pr: t, m }; };
+const zState = A => A.every(v => v === null || v === 0 || v === 1 || v === 2 || v === 3) ? { st: A.map(v => v === null ? '-' : String(v)).join('') } : A;
+const P2 = [[100]], P4 = [[1e4]];
+const zr2 = v => Number.isFinite(v) ? Math.round(v * 100) / 100 : null; // 和 r2 相同（網頁還原用同一個算式）
+function packRows(RO) {
+  const k = Object.keys(RO[0]).filter(q => q !== 'ghost'); const sig = k.join(',');
+  if (!RO.every(r => Object.keys(r).filter(q => q !== 'ghost').join(',') === sig)) return null;
+  const col = q => RO.map(r => r[q]); const c = {}, x = {}, g = [];
+  const RAW = [['ro', 'o'], ['rh', 'h'], ['rl', 'l'], ['rc', 'c']], rawOK = RAW.every(([a, b]) => k.includes(a) && k.includes(b)) && k.includes('adj');
+  for (const q of k) {
+    if (q === 'd') c.d = zDate(col('d'));
+    else if (rawOK && RAW.some(([a]) => a === q)) continue;
+    else if (q === 'v') c.v = zNum(col('v'), [[0, 1000], [0, 1]]);
+    else if (q === 'ref') c.ref = rawOK ? zRef(col('ref'), col('rc')) : zSparse(col('ref'));
+    else c[q] = zNum(col(q), P2);
+  }
+  RO.forEach((r, i) => { if (r.ghost) g.push(i); if (rawOK) { const e = RAW.map(([a, b]) => (r[b] === null || r.adj === null) ? null : zr2(r[b] + r.adj));
+    if (RAW.some(([a], j) => e[j] !== r[a])) x[i] = RAW.map(([a]) => r[a]); } });
+  return { n: RO.length, k, raw: rawOK ? 1 : 0, c, x, g, gv: RO.find(r => r.ghost)?.ghost ?? null };
+}
+function pack(o) {
+  try { if (!Array.isArray(o.rows) || !o.rows.length) return o; const R = packRows(o.rows); if (!R) return o;
+    const out = { z: 1 }; for (const key of Object.keys(o)) {
+      if (key === 'rows') out.R = R;
+      else if (key === 'idx' && Array.isArray(o.idx)) out.idx = zNum(o.idx, P2);
+      else if (key === 'L' && o.L) out.L = { ...Object.fromEntries(Object.entries(o.L).map(([q, A]) => [q, !Array.isArray(A) ? A : q === 'state' ? zState(A) : q === 'sig' ? zSparse(A) : q === 'm26' ? zNum(A, P2) : zNum(A, P4)])) };
+      else out[key] = o[key]; }
+    return out; } catch (e) { return o; }
+}
 // 突破新高策略的買賣點（日 K）：抽成函式，週 K 也直接用已讀進來的日 K 算（不用再呼叫一次自己）
 function brkCalc(rows, L, E, idx) { const brk = { b: {}, s: {} }; const C = rows.map(r => r.c);
       const ma = (A, n, i) => { if (i < n - 1) return NaN; let t = 0; for (let k = i - n + 1; k <= i; k++) { if (!Number.isFinite(A[k])) return NaN; t += A[k]; } return t / n; };
@@ -95,11 +140,12 @@ export async function onRequestGet(ctx) {
   const until = /^\d{4}-\d{2}-\d{2}$/.test(P.get('until') || '') ? P.get('until') : null;
   const nMax = Math.min(3000, +P.get('n') || 3000);
   // 算好的結果存在伺服器邊緣重複用：盤中 30 秒（要更新今天那根 K 棒），其他時間 10 分鐘（資料只在收盤後更新）；sim=rand（隨機模擬）每次都要不同，不快取
+  // z=1：回傳精簡格式（網頁 linesapi.js 會還原成原本的 rows）；快取鍵含 z，兩種格式分開存
   const C0 = typeof caches !== 'undefined' && P.get('sim') !== 'rand' ? caches.default : null; const tw = new Date(Date.now() + 8 * 3600e3), hm = tw.toISOString().slice(11, 16), wd = tw.getUTCDay();
   const ttl = until ? 3600 : (wd >= 1 && wd <= 5 && hm >= '08:55' && hm <= '13:40') ? 30 : 600;
   const ck = new Request('https://lines-cache.stock-lines/v3?' + [...P.entries()].filter(([k]) => k !== '_').sort().map(([k, v]) => k + '=' + encodeURIComponent(v)).join('&'));
   if (C0) { try { const hit = await C0.match(ck); if (hit) return new Response(hit.body, { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'private, max-age=20', 'X-Lines-Cache': 'hit' } }); } catch (e) { } }
-  const out = (o, cc) => { const body = JSON.stringify(o); if (C0 && waitUntil) { try { waitUntil(C0.put(ck, new Response(body, { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': `public, max-age=${ttl}` } }))); } catch (e) { } }
+  const out = (o, cc) => { const body = JSON.stringify(P.get('z') === '1' ? pack(o) : o); if (C0 && waitUntil) { try { waitUntil(C0.put(ck, new Response(body, { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': `public, max-age=${ttl}` } }))); } catch (e) { } }
     return new Response(body, { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': cc, 'X-Lines-Cache': 'miss' } }); };
   if (!env.SUPABASE_SERVICE_KEY) return json({ error: '伺服器還沒設定好' }, 503);
   const D = vdb(env.SUPABASE_URL || URL_, env.SUPABASE_SERVICE_KEY);

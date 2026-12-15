@@ -6,7 +6,7 @@
 //      所以先用 260 天的資料把「不可能在名單裡」的股票排除（排除條件都是保證成立的，見 maybe），剩下的才補讀完整歷史。
 // 比對測試：node tools/test_brkheld.mjs（拿真實歷史資料，和 lines.js 的回應逐檔比，0 不一致才算過）
 const fs = require('fs'), path = require('path');
-const BAND = 0.12, MIN_VALUE = 5e7; // 上一個收盤離買進價 ±12% 以內才留（網頁再用即時價篩 ±5%）；20 日均成交值 5,000 萬以上
+const BAND = 0.12, MIN_VALUE = 5e7, LATE_MAXUP = 0.1; // 上一個收盤離買進價 ±12% 以內才留（網頁再用即時價篩 ±5%）；20 日均成交值 5,000 萬以上
 const r2 = v => Number.isFinite(v) ? Math.round(v * 100) / 100 : null; // 和 lines.js 相同
 const ymd = x => { const s = String(x).padStart(6, '0'); return `20${s.slice(0, 2)}-${s.slice(2, 4)}-${s.slice(4)}`; };
 const norm = r => ({ d: r.d, o: +r.o || +r.c, h: +r.h || +r.c, l: +r.l || +r.c, c: +r.c, v: +r.v || 0, ref: r.ref == null ? null : +r.ref }); // 和 lines.js 讀進來的格式相同
@@ -23,7 +23,19 @@ function heldOf(raw, L_ = lib()) { if (raw.length < 62) return null; const rows 
   const M = L_.brkMachine(rows, C, L.state, E); if (!M.holding) return null; const p = L_.brkPx(rows, C, E)(M.b0), d = rows[M.b0].d;
   let q = -1, key = ''; for (let i = 0; i <= M.b0; i++) { const k = wkOf(rows[i].d); if (k !== key) { key = k; q++; } } // 買點那一週是第幾週（和 lines.js 的 brk.nw 同一個算法）
   let s19 = 0, s59 = 0; for (let j = E - 19; j < E; j++) s19 += C[j]; for (let j = E - 59; j < E; j++) s59 += C[j]; const off = (rows[E - 1].rc ?? C[E - 1]) - C[E - 1];
-  return { d, bp: p.nx ? r2(p.r) : null, nw: q < 150 && rows[0].d > '2015-02-01' ? 1 : 0, close: rows[E - 1].rc, thr: +((s59 - 3 * s19) / 2 + off).toFixed(2) }; }
+  return { d, bp: p.nx ? r2(p.r) : null, nw: q < 150 && rows[0].d > '2015-02-01' ? 1 : 0, close: rows[E - 1].rc, thr: +((s59 - 3 * s19) / 2 + off).toFixed(2), ...lateOf(rows, C, L.state, M.b0, E, L_) }; }
+
+// 「晚幾天才進場」的分類要用的四個數字（都以最後一根＝上一個收盤那天為準），定義和回測研究對齊：
+//   k  買點後第幾個交易日：買點日隔天（照規則買進那天）算第 1 天，所以＝最後一根的位置 − 買點那根的位置
+//   ab 最後收盤是不是 ≥ 月線（20 日均線；和 K 線圖同一份還原價）
+//   st 最後一根 K 棒狀態：0 多頭強、1 多頭整理、2 空頭反彈、3 空頭；−1＝資料不足算不出來（上市太短）
+//   mx 買進後最高曾賺：買進價＝買點隔天開盤，最高＝買進那天起到最後一根的最高收盤，含除權息的報酬（每天「(收盤＋當天除權息的差額)÷前一天收盤」連乘，和研究用的含息報酬指數同一個算法）；
+//      最低是 0（一路都在買進價以下）。≥ 0.1 就是「漲超過買進價 10%」；這時現價又在買進價 ±5% 內，就是漲過又跌回來。
+function lateOf(rows, C, state, b0, E, L_) { const k = E - 1 - b0, m20 = L_.brkMa(C, 20, E - 1), st = state[E - 1];
+  let mx = null; if (b0 + 1 < E && rows[b0 + 1].ro > 0 && rows[b0].rc > 0) { const ep = rows[b0 + 1].ro / rows[b0].rc; let t = 1, m = ep; // 都用「買點日收盤＝1」當單位
+    for (let i = b0 + 1; i < E; i++) { let x = (rows[i].rc + (rows[i - 1].adj - rows[i].adj)) / rows[i - 1].rc - 1; if (!(Math.abs(x) < 0.6)) x = C[i] / C[i - 1] - 1; if (!(Math.abs(x) < 0.6)) x = 0; t *= 1 + x; if (t > m) m = t; }
+    const g = m / ep - 1; mx = Math.round(g * 1e4) / 1e4; if (g < LATE_MAXUP && mx >= LATE_MAXUP) mx = LATE_MAXUP - 1e-4; } // 四捨五入不可以把還沒到 10% 的變成 10%
+  return { k, ab: Number.isFinite(m20) && C[E - 1] >= m20 ? 1 : 0, st: st == null ? -1 : st, mx }; }
 
 // 只用最近這段日線（win）判斷「有沒有可能在名單裡」。回 false 的一定不在（不必補讀完整歷史）：
 //   甲、最後一天月線已經在季線下 → 持有中的一定已經賣了
@@ -47,9 +59,10 @@ async function build({ plan, win, loadOlder, histDir = path.join(__dirname, '..'
   for (let i = 0; i < cand.length; i += 40) { const part = cand.slice(i, i + 40); const older = await loadOlder(part.map(x => x.code));
     for (const x of part) { const db = (older[x.code] || []).filter(r => r.d < x.w[0].d).map(norm).concat(x.w); const h = heldOf(fullRaw(readHist(x.code, histDir), db), L_); nFull++;
       if (!h || h.bp == null || !(Math.abs(h.close / h.bp - 1) <= BAND)) continue;
-      list.push([x.code, x.name, h.d, h.bp, h.close, Math.round(x.val20), h.nw, h.thr]); } }
+      list.push([x.code, x.name, h.d, h.bp, h.close, Math.round(x.val20), h.nw, h.thr, h.k, h.ab, h.st, h.mx]); } }
   list.sort((a, b) => b[5] - a[5]);
   // 每列：[代號, 名稱, 買點日, 買進價（買點隔天開盤的原始價）, 上一個收盤（原始價）, 20 日均成交值, 買點當時是新股 1/0, 明天收盤低於這個價就出現賣點（月線跌破季線）]
+  //   後面四欄是「晚幾天才進場」的分類用的（見 lateOf；網頁 web/radar.js 用這四欄分成兩類）：[…, 買點後第幾個交易日, 上一個收盤 ≥ 月線 1/0, K 棒狀態 0–3（−1 資料不足）, 買進後最高曾賺（比例）]
   return { d: plan.d, band: BAND, scanned: (plan.scan || []).length, checked: nFull, list }; }
 
-module.exports = { build, heldOf, maybe, fullRaw, readHist, norm, BAND, MIN_VALUE };
+module.exports = { build, heldOf, lateOf, maybe, fullRaw, readHist, norm, BAND, MIN_VALUE };

@@ -1,6 +1,8 @@
 // 比對測試：每日更新算的「買點已過、還沒賣」名單（updater/brkheld.js）要和 K 線圖（functions/api/lines.js 的 brk）逐檔一致。
 // 用 web/hist 裡的真實歷史日線，假裝「今天」是某一天：資料庫只有最近 500 個交易日、更早的在靜態檔（和線上相同的分法，中間故意重疊 30 天），
 // 真的跑一次每日更新的 makePlan（假的資料庫），再對範圍內每一檔呼叫真的 /api/lines，比「是不是持有中、買點日、買進價、新股、收盤」。全部用假的 fetch，不連外。
+// 名單每列後面四欄（買點後第幾個交易日、收盤 ≥ 月線、K 棒狀態、買進後最高曾賺；雷達用來分兩類）另外獨立核對：不用 brkheld.js 的算法，
+//   改拿 K 線圖回應裡的 K 棒（還原收盤、實際收盤、還原差額）和狀態重算一次，名單裡每一檔都比。
 //   node tools/test_brkheld.mjs [今天=2025-12-31] [舊版程式的資料夾（另外比對 lines.js 的回應和舊版逐字相同）]
 import { register, createRequire } from 'node:module';
 import { pathToFileURL, fileURLToPath } from 'node:url';
@@ -61,7 +63,7 @@ ok(plan.d === TODAY && H.d === TODAY, `計畫日期 ${plan.d}`);
 
 // ---- 二、和 K 線圖逐檔比（範圍＝雷達的全部股票）----
 const mod = await import(pathToFileURL(path.join(ROOT, 'functions/api/lines.js')).href), old = OLD ? await import(pathToFileURL(path.join(OLD, 'functions/api/lines.js')).href) : null;
-const THRB = []; const mine = new Map(H.list.map(z => [z[0], z])); const bad = []; let nHeld = 0, nIn = 0, nCmp = 0, nOldDiff = 0, nOldCmp = 0, nThr = 0, nThrBad = 0; const allB = new Map((plan.strat.near.brkAll || []).map(z => [z[0], z]));
+const THRB = []; const mine = new Map(H.list.map(z => [z[0], z])); const bad = []; let nLate = 0, nMaSkip = 0, mxErr = 0, nG2 = 0, nGood = 0, nWarn = 0; const cW = [0, 0, 0, 0, 0]; let nHeld = 0, nIn = 0, nCmp = 0, nOldDiff = 0, nOldCmp = 0, nThr = 0, nThrBad = 0; const allB = new Map((plan.strat.near.brkAll || []).map(z => [z[0], z]));
 for (const r of plan.scan) { const code = r[0]; const text = await lines(mod, code); const Jn = JSON.parse(text); nCmp++;
   if (old) { for (const qs of ['tf=d&n=5', 'tf=d&z=1', 'tf=w&n=60&z=1']) { nOldCmp++; if ((qs === 'tf=d&n=5' ? text : await lines(mod, code, qs)) !== await lines(old, code, qs)) { nOldDiff++; if (nOldDiff <= 5) console.log('  ✗ 和舊版回應不同：', code, qs); } } }
   const B = Jn.brk || {}; const lb = Object.keys(B.b || {}).sort().pop() || null, ls = Object.keys(B.s || {}).sort().pop() || null; const held = !!lb && !(ls && ls > lb); if (held) nHeld++;
@@ -69,9 +71,20 @@ for (const r of plan.scan) { const code = r[0]; const text = await lines(mod, co
   const z = mine.get(code); if (Jn.rows.at(-1).d !== TODAY) bad.push([code, 'K 線圖最後一根不是今天', Jn.rows.at(-1).d]);
   if (!!z !== want) bad.push([code, want ? 'K 線圖持有中但名單沒有' : '名單有但 K 線圖不是持有中（或超過 12%）', lb, ls, bp, rc]);
   else if (z) { if (z[2] !== lb) bad.push([code, '買點日不同', z[2], lb]); if (z[3] !== bp) bad.push([code, '買進價不同', z[3], bp]); if (z[4] !== rc) bad.push([code, '收盤不同', z[4], rc]); if (!!z[6] !== !!(B.nw && B.nw[lb])) bad.push([code, '新股標籤不同', z[6], B.nw && B.nw[lb]]);
+    // 後面四欄的獨立核對（用 K 線圖的回應重算；K 線圖的價格四捨五入到分，所以月線剛好貼著收盤的不比、最高曾賺容許 0.15 個百分點）
+    if (z.length < 12) bad.push([code, '沒有分類用的四欄']); else { nLate++; const R = JSON.parse(await lines(mod, code, 'tf=d&n=3000')).rows.filter(r => !r.ghost), n = R.length, ib = R.findIndex(r => r.d === lb);
+      if (ib < 0 || R[n - 1].d !== TODAY) bad.push([code, 'K 線圖找不到買點那一根']); else {
+        const days = n - 1 - ib; if (z[8] !== days) bad.push([code, '買點後天數不同', z[8], days]);
+        let s20 = 0; for (let q = n - 20; q < n; q++) s20 += R[q].c; const m20 = s20 / 20, gapM = R[n - 1].c - m20; if (Math.abs(gapM) < 0.006) nMaSkip++; else if (z[9] !== (gapM >= 0 ? 1 : 0)) bad.push([code, '收盤是否在月線上不同', z[9], R[n - 1].c, m20.toFixed(3)]);
+        const st = B.stl == null ? -1 : B.stl; if (z[10] !== st) bad.push([code, 'K 棒狀態不同', z[10], st]); if (st !== (Jn.L.state.at(-1) ?? -1)) bad.push([code, 'K 線圖自己的狀態對不上', st, Jn.L.state.at(-1)]);
+        const ep = R[ib + 1].ro / R[ib].rc; let t = 1, m = ep; for (let q = ib + 1; q < n; q++) { t *= (R[q].rc + (R[q - 1].adj - R[q].adj)) / R[q - 1].rc; m = Math.max(m, t); } const mx = m / ep - 1; mxErr = Math.max(mxErr, Math.abs(mx - z[11]));
+        if (!(Math.abs(mx - z[11]) <= 0.0015)) bad.push([code, '買進後最高曾賺不同', z[11], mx.toFixed(4)]);
+        let pkc = -Infinity; for (let q = ib + 1; q < n; q++) pkc = Math.max(pkc, R[q].c); const g2 = Math.max(0, (pkc - R[ib + 1].o) / R[ib + 1].ro); if (Math.abs(g2 - z[11]) > 0.01) nG2++; // （參考）和 K 線圖賣點規則用的「最高曾賺」（還原價差 ÷ 實際買進價）比，兩種算法只差在股息有沒有再投入
+        const w = (z[8] > 20) + (z[9] ? 0 : 1) + (z[10] !== 0) + (z[11] >= 0.1); if (w) nWarn++; else nGood++; if (z[8] > 20) cW[0]++; if (!z[9]) cW[1]++; if (z[10] !== 0) cW[2]++; if (z[10] === -1) cW[4]++; if (z[11] >= 0.1) cW[3]++; } }
     const a = allB.get(code); if (a) { nThr++; if (Math.abs(a[4] - z[7]) > 0.011) { nThrBad++; THRB.push(`${code} 名單 ${z[7]}／基準表 ${a[4]}`); } } } }
 ok(nCmp === plan.scan.length && nCmp > 100, `比對 ${nCmp} 檔（雷達全部股票）：K 線圖上持有中 ${nHeld} 檔，其中買進價已知且收盤離買進價 12% 內 ${nIn} 檔；名單 ${H.list.length} 檔`);
-ok(bad.length === 0, `不一致 ${bad.length} 檔`); bad.slice(0, 20).forEach(b => console.log('     ', b.join(' ')));
+ok(bad.length === 0, `不一致 ${bad.length} 檔`); ok(nLate === H.list.length, `分類用的四欄：名單 ${nLate} 檔每一檔都用 K 線圖的回應重算比對（月線剛好貼著收盤、因四捨五入不比的 ${nMaSkip} 檔；最高曾賺最大差 ${(mxErr * 100).toFixed(3)} 個百分點）`);
+console.log(`  （參考）照四欄分類：① 四條都符合 ${nGood} 檔、② 其他 ${nWarn} 檔（超過 20 天 ${cW[0]}、收盤跌破月線 ${cW[1]}、K 棒不是多頭強 ${cW[2]}〔其中資料不足 ${cW[4]}〕、漲過 10% 又跌回 ${cW[3]}；可重複）｜最高曾賺和 K 線圖賣點規則的算法差超過 1 個百分點的 ${nG2} 檔`); bad.slice(0, 20).forEach(b => console.log('     ', b.join(' ')));
 console.log(`  （參考）賣點臨界價和今日買點基準表 brkAll 比：${nThr} 檔裡不同 ${nThrBad} 檔${THRB.length ? '：' + THRB.slice(0, 5).join('、') + '（基準表用每日更新自己的還原，沒有參考價的除權息日算法和 K 線圖不同；名單用的是 K 線圖那一套）' : ''}`);
 if (old) ok(nOldDiff === 0, `lines.js 的回應和舊版逐字相同：比 ${nOldCmp} 次、不同 ${nOldDiff} 次`);
 if (process.env.DUMP_PLAN) fs.writeFileSync(process.env.DUMP_PLAN, JSON.stringify(plan)); // 給畫面測試用的假資料

@@ -251,7 +251,9 @@
         try { const r = await authFetch(sb, '/api/wlive?codes=' + W.map(w => w.code).join(',')); const j = await r.json(); if (!r.ok || j.error) throw new Error(j.error);
           for (const [c, q] of Object.entries(j.q || {})) Q[c] = { ...(Q[c] || {}), ...q, traded: q.price != null };
           for (const [c, x] of Object.entries(j.s || {})) { STARS[c] = [x.trend, x.flow, x.mom]; REF[c] = { ...(REF[c] || {}), state: x.state, ...(x.yh != null ? { yh: x.yh, yl: x.yl, h20: x.h20 } : {}) }; }
-          QAT = j.at ? new Date(j.at).toLocaleTimeString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false }) : QAT;
+          // liveErr：這一秒完全讀不到報價（畫面保留原本的數字）；stale：拿到的是稍早的報價，時間顯示那份報價抓到的時間
+          if (j.liveErr) { if (!/讀不到/.test(QAT)) QAT = (QAT ? QAT + '　' : '') + '即時報價暫時讀不到'; }
+          else QAT = (j.stale && j.qAt ? new Date(j.qAt).toLocaleTimeString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false }) + '（稍有延遲）' : j.at ? new Date(j.at).toLocaleTimeString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false }) : QAT);
           patchRows(); document.querySelectorAll('[data-stars]').forEach(el => { const h = starHtml(el.dataset.stars); if (el._h !== h) { el._h = h; el.innerHTML = h; } });
           if (WTF === 'd') document.querySelectorAll('.buyc.open').forEach(c => { const code = c.dataset.code, x = (j.s || {})[code]; if (!x) return; const key = JSON.stringify(x);
             const m = c.querySelector('.mini'); const rc = m.getBoundingClientRect(); const seen = rc.bottom > 0 && rc.top < innerHeight; // 只重畫有變動、而且看得到的圖

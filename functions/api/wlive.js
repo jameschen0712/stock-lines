@@ -4,27 +4,28 @@
 // 公式只在伺服器；網頁只拿結果。
 import { authorized } from '../../shared/edgeauth.js';
 import { compute } from '../../shared/calc.js';
+import { stockList } from '../../shared/yahoo.js';
 
-const UA = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36', Accept: 'application/json' };
 const SPECIAL = { t00: '^TWII', o00: '^TWOII' }, BACK = { '^TWII': 't00', '^TWOII': 'o00' };
 const num = x => { if (x == null) return null; const v = parseFloat(typeof x === 'object' ? x.raw : x); return Number.isFinite(v) && v > 0 ? v : null; };
 const tpe = ms => new Date(ms + 8 * 3600e3).toISOString();
 const r2 = v => Number.isFinite(v) ? Math.round(v * 100) / 100 : null, r4 = v => Number.isFinite(v) ? Math.round(v * 1e4) / 1e4 : null;
 const BASE = new Map(); // 同一個 isolate 內的記憶體快取：日期|代號 → 到昨天為止的 K 線
 
-async function quotes(codes) {
-  const out = {};
-  for (let i = 0; i < codes.length; i += 50) {
-    const syms = codes.slice(i, i + 50).map(c => SPECIAL[c] || `${c}.TW`);
-    const r = await fetch(`https://tw.stock.yahoo.com/_td-stock/api/resource/StockServices.stockList;fields=avgPrice;symbols=${encodeURIComponent(syms.join(','))}`, { headers: UA });
-    const j = await r.json().catch(() => null); if (!Array.isArray(j)) continue;
+// 報價：同一組代號（排序後）2 秒內只打 Yahoo 一次，所有使用者、所有分頁共用；Yahoo 限流（999）或失敗時用上一份成功的（最多 60 秒前），標 stale
+async function quotes(codes, waitUntil) {
+  const out = {}; let stale = false, err = null, at = 0; const sorted = codes.slice().sort();
+  for (let i = 0; i < sorted.length; i += 50) {
+    const syms = sorted.slice(i, i + 50).map(c => SPECIAL[c] || `${c}.TW`);
+    const R = await stockList(syms, { fresh: 2, keep: 60, waitUntil }); const j = R.list;
+    if (!j) { err = R.err || '讀不到'; continue; } if (R.stale) { stale = true; at = at ? Math.min(at, R.at) : R.at; }
     for (const m of j) {
       const code = BACK[m.symbol] || String(m.symbol).split('.')[0]; const ms = Date.parse(m.regularMarketTime); const t = Number.isFinite(ms) ? tpe(ms) : '';
       out[code] = { price: num(m.price), prev: num(m.regularMarketPreviousClose), open: num(m.regularMarketOpen), high: num(m.regularMarketDayHigh), low: num(m.regularMarketDayLow),
         vol: num(m.volumeK) ?? Math.round((parseFloat(typeof m.volume === 'object' ? m.volume.raw : m.volume) || 0) / 1000), date: t.slice(0, 10), time: t.slice(11, 19) };
     }
   }
-  return out;
+  return { Q: out, stale, err, at };
 }
 
 async function base(request, code, today) {
@@ -49,10 +50,7 @@ export async function onRequestGet({ request, env, waitUntil }) {
   if (!codes.length) return json({ error: '沒有代號' }, 400);
   const now = tpe(Date.now()); const today = now.slice(0, 10);
   try {
-    // 報價：同一組代號 1 秒內共用一次（好幾個人同時開也不會一直打行情來源）
-    const qk = new Request(`https://cache.local/wq/${Math.floor(Date.now() / 1000)}/${codes.slice().sort().join(',')}`);
-    let Q; const qh = await caches.default.match(qk);
-    if (qh) Q = await qh.json(); else { Q = await quotes(codes); waitUntil(caches.default.put(qk, new Response(JSON.stringify(Q), { headers: { 'Cache-Control': 'max-age=2' } }))); }
+    const { Q, stale, err, at: qAt } = await quotes(codes, p => waitUntil(p));
     const S = {};
     await Promise.all(codes.map(async code => {
       const q = Q[code]; if (!q || !q.price || code === 't00' || code === 'o00') return;
@@ -69,6 +67,7 @@ export async function onRequestGet({ request, env, waitUntil }) {
       S[code] = { d: bar.d, o: r2(bar.o), h: r2(bar.h), l: r2(bar.l), c: r2(bar.c), v: Math.round(bar.v), g: r2(g), yh: r2(y.h), yl: r2(y.l), h20: r2(h20),
         trend: r4(L.trend[k]), flow: r4(L.flow[k]), mom: r4(L.mom[k]), state: L.state[k], m26: r2(L.m26[k]) };
     }));
-    return json({ at: new Date().toISOString(), q: Q, s: S });
+    // stale：這份報價是稍早的（Yahoo 這一秒讀不到），qAt 是它抓到的時間；liveErr：完全讀不到（q、s 是空的，網頁保留畫面上原本的數字）
+    return json({ at: new Date().toISOString(), q: Q, s: S, ...(stale ? { stale: true, qAt: new Date(qAt).toISOString() } : {}), ...(err && !Object.keys(Q).length ? { liveErr: '即時報價暫時讀不到' } : {}) });
   } catch (e) { return json({ error: e.message }, 502); }
 }

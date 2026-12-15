@@ -15,20 +15,28 @@ const tpeISO = ms => new Date(ms + 8 * 3600e3).toISOString();
 // 快取：同一個請求在有效時間內直接用上次的結果（Cloudflare 邊緣快取，所有使用者共用；本機另有記憶體快取）
 // 盤中會變的（報價、同類股）快取短；一天才變一次的（日線、法人、融資）快取長。
 const MEM = new Map();
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const QUOTE_PATH = 'StockServices.stockList';
+// 報價（stockList）被 Yahoo 限流（回 999）或一時失敗：等 300ms 再試一次，還是不行才算失敗（由呼叫的地方決定怎麼降級）
+async function yfetch(url, retry) {
+  let r; try { r = await fetch(url, { headers: UA }); } catch (e) { if (!retry) throw e; r = null; }
+  if (retry && (!r || r.status === 429 || r.status >= 500)) { await sleep(300); r = await fetch(url, { headers: UA }); }
+  return r;
+}
 async function J(path, ttl = 0) {
-  const url = BASE + path;
+  const url = BASE + path; const retry = path.startsWith(QUOTE_PATH);
   if (ttl > 0) {
     const m = MEM.get(url); if (m && m.exp > Date.now()) return m.data;
     const cache = typeof caches !== 'undefined' ? caches.default : null;
     if (cache) { try { const hit = await cache.match(url); if (hit) { const data = await hit.json(); MEM.set(url, { exp: Date.now() + ttl * 1000, data }); return data; } } catch (e) { /* 快取壞了就重抓 */ } }
-    const r = await fetch(url, { headers: UA });
+    const r = await yfetch(url, retry);
     if (!r.ok) throw new Error(`Yahoo ${r.status}（${path.split(';')[0]}）`);
     const text = await r.text(); const data = JSON.parse(text);
     MEM.set(url, { exp: Date.now() + ttl * 1000, data }); if (MEM.size > 500) MEM.delete(MEM.keys().next().value);
     if (cache) { try { await cache.put(url, new Response(text, { headers: { 'Content-Type': 'application/json', 'Cache-Control': `public, max-age=${ttl}` } })); } catch (e) { /* 寫不進快取不影響結果 */ } }
     return data;
   }
-  const r = await fetch(url, { headers: UA });
+  const r = await yfetch(url, retry);
   if (!r.ok) throw new Error(`Yahoo ${r.status}（${path.split(';')[0]}）`);
   return r.json();
 }
@@ -47,6 +55,34 @@ function parseQuote(m) {
     limitUp: pos(m.limitUpPrice), limitDown: pos(m.limitDownPrice), turnoverM: num(m.turnoverM),
     status: m.marketStatus || null, date: t.slice(0, 10), hm: t.slice(11, 16),
   };
+}
+
+// 報價原始資料（wlive、quotes、premarket 共用）：同一組代號在 fresh 秒內只打 Yahoo 一次（所有使用者、所有分頁共用）；
+// Yahoo 限流或失敗時回上一份成功的資料（最多 keep 秒前的）並標 stale，完全沒有才回 list: null。不丟錯。
+// 回傳 { list, at（這份資料抓到的時間 ms）, stale, err }
+const SL_MEM = new Map(), SL_RUN = new Map(), SL_FAIL = new Map();
+export async function stockList(syms, { fresh = 2, keep = 60, retry = true, waitUntil = null } = {}) {
+  const list = [...new Set(syms)].sort(); const arg = encodeURIComponent(list.join(','));
+  const key = 'https://cache.local/stocklist/v1?s=' + arg; const cache = typeof caches !== 'undefined' ? caches.default : null;
+  const isFresh = e => e && Date.now() - e.at <= fresh * 1000;
+  let old = SL_MEM.get(key) || null;
+  if (!isFresh(old) && cache) { try { const hit = await cache.match(key); if (hit) { const j = await hit.json(); if (j && Array.isArray(j.list) && (!old || j.at > old.at)) old = j; } } catch (e) { /* 快取壞了就重抓 */ } }
+  if (isFresh(old)) return { list: old.list, at: old.at, stale: false };
+  const fallback = msg => old && Date.now() - old.at <= keep * 1000 ? { list: old.list, at: old.at, stale: true, err: msg } : { list: null, at: 0, stale: false, err: msg };
+  const f = SL_FAIL.get(key); if (f && Date.now() - f.t < 1500) return fallback(f.msg); // 剛剛才失敗：1.5 秒內不再打（被限流時不要越打越兇）
+  if (!SL_RUN.has(key)) SL_RUN.set(key, (async () => {
+    try {
+      const r = await yfetch(`${BASE}${QUOTE_PATH};fields=avgPrice;symbols=${arg}`, retry);
+      if (!r.ok) throw new Error(`Yahoo ${r.status}（${QUOTE_PATH}）`);
+      let j; try { j = JSON.parse(await r.text()); } catch (e) { throw new Error('Yahoo 報價格式不符'); }
+      if (!Array.isArray(j)) throw new Error('Yahoo 報價格式不符');
+      const ent = { at: Date.now(), list: j }; SL_MEM.set(key, ent); if (SL_MEM.size > 300) SL_MEM.delete(SL_MEM.keys().next().value); SL_FAIL.delete(key);
+      if (cache) { const p = cache.put(key, new Response(JSON.stringify(ent), { headers: { 'Content-Type': 'application/json', 'Cache-Control': `public, max-age=${keep}` } })).catch(() => { /* 寫不進快取不影響結果 */ }); if (waitUntil) waitUntil(p); else await p; }
+      return ent;
+    } catch (e) { SL_FAIL.set(key, { t: Date.now(), msg: e.message }); if (SL_FAIL.size > 300) SL_FAIL.delete(SL_FAIL.keys().next().value); throw e; }
+    finally { SL_RUN.delete(key); }
+  })());
+  try { const e = await SL_RUN.get(key); return { list: e.list, at: e.at, stale: false }; } catch (e) { return fallback(e.message); }
 }
 
 // 即時報價：codes 可用 2330、6488、t00（加權）、o00（櫃買）

@@ -2,13 +2,17 @@
 (function (G) {
   let SIGS = null;
   const fmt = v => Number.isFinite(v) ? v.toLocaleString('zh-TW', { maximumFractionDigits: Math.abs(v) >= 1000 ? 0 : 2 }) : '—';
+  // 伺服器這次沒拿到即時報價（J.liveErr）：圖照畫，只在圖上方加一行小字
+  const liveNote = (box, on) => { let n = box.querySelector('.livewarn'); if (!on) { if (n) n.remove(); return; }
+    if (!n) { n = document.createElement('div'); n.className = 'livewarn small'; n.style.cssText = 'color:#fbbf24;margin:2px 0'; const t = box.querySelector('.mtitle'); if (t) t.before(n); else box.prepend(n); }
+    n.textContent = '即時報價暫時讀不到，圖只到上一個交易日'; };
   G.MiniChart = async function (sb, code, box, plans, tf, quiet) {
     tf = tf || 'd';
     const title = box.querySelector('.mtitle');
     try {
       if (!SIGS) SIGS = await fetch('data/signals.json').then(r => r.json()).catch(() => ({ s: {}, w: {} }));
       const J = await LinesAPI(sb, code, { tf, n: tf === 'd' ? 300 : tf === 'w' ? 260 : 300 }); if (!J.rows) throw new Error('資料不足');
-      const rows = J.rows, L = J.L;
+      const rows = J.rows, L = J.L; liveNote(box, !!J.liveErr);
       if (quiet) { const old = box.querySelector('canvas'); const cv = old.cloneNode(); old.replaceWith(cv); }
       const rules = {}, swing = {};
       for (const [d, rr, ret, days] of (SIGS.s[code] || [])) rules[d] = { r: rr, ret, days };
@@ -33,6 +37,7 @@
     for (const f of ['trend', 'flow', 'mom', 'state', 'm26']) if (L[f]) L[f][k] = s[f];
     if (L.sig) { const up = x => x === 0 || x === 2; L.sig[k] = k > 0 && L.state[k - 1] != null && s.state != null && up(s.state) !== up(L.state[k - 1]) ? (up(s.state) ? 'buy' : 'sell') : null; }
     if (!D.noCross) D.X = Chart.crosses(R);
+    liveNote(box, false); // 每秒更新已經把今天這根接上了
     if (atEnd) ch.end = R.length; if (pickLast || ch.pick == null) ch.pick = R.length - 1;
     ch.draw(); if (ch.pick === R.length - 1) ch._emit();
   };

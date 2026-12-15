@@ -36,6 +36,6 @@
     const r = sb ? await authFetch(sb, '/api/lines?' + q + '&z=1') : await fetch('/api/lines?demo=1&' + q + '&z=1');
     let j = await r.json(); if (!r.ok || j.error) throw new Error(j.error || r.status);
     j = G.LinesUnpack(j);
-    if (!o.sim) cache.set(q, { t: Date.now(), j }); return j;
+    if (!o.sim && !j.liveErr) cache.set(q, { t: Date.now(), j }); return j; // liveErr：伺服器這次沒拿到即時報價（圖只到上一個交易日），不留在記憶體，下次重新問
   };
 })(window);

@@ -109,10 +109,14 @@
   function tfBar() { setTimeout(drawBar, 0); const b = $('#tfbar'); if (!b) return; b.innerHTML = TFS.map(([k, t]) => `<button class="ghost small ${TF === k ? 'on' : ''}" data-tf="${k}">${t}</button>`).join('') + `<span class="muted small">${TF === 'd' ? '日 K' : TF === 'w' ? '週 K（每根是一週）' : '分 K（' + { '1m': '只有今天', '5m': '約最近 8 個交易日', '15m': '約最近 1 個月', '30m': '約最近 2 個月', '60m': '約最近 3 個多月' }[TF] + '）'}；三條線用同樣算法套在這個週期上，買賣點標記只看日 K</span>`;
     b.querySelectorAll('[data-tf]').forEach(x => x.onclick = () => { TF = x.dataset.tf; try { localStorage.setItem('tf', TF); } catch (e) {} if (cur) open(cur.s); }); b.appendChild(Chart.markBar(() => chart.draw())); }
   // 日 K（已還原）合成週 K
+  // 伺服器這次沒拿到即時報價（J.liveErr）：圖照畫，只在圖上方加一行小字
+  function liveNote(J) { let n = document.getElementById('livewarn'); if (!(J && J.liveErr)) { if (n) n.remove(); return; }
+    if (!n) { n = Object.assign(document.createElement('p'), { id: 'livewarn', className: 'small' }); n.style.cssText = 'color:#fbbf24;margin:2px 0'; const w = $('#chartWrap'); if (!w) return; w.before(n); }
+    n.textContent = '即時報價暫時讀不到，圖只到上一個交易日'; }
   async function openTF(s) {
     $('#sugg').classList.add('hidden'); $('#q').value = ''; $('#q').blur(); $('#loading').classList.remove('hidden'); tfBar();
     try {
-      const J = await LinesAPI(sb, s.code, { tf: TF }); if (J.error || !J.rows) throw new Error(J.error || '資料不足');
+      const J = await LinesAPI(sb, s.code, { tf: TF }); if (J.error || !J.rows) throw new Error(J.error || '資料不足'); liveNote(J);
       const rows = J.rows, idx = J.idx.map(v => v ?? undefined);
       const L = J.L; cur = { s, rows, L, rules: {}, swing: {}, sells: null }; chart.set({ rows, L, idx, rules: {}, swing: {}, brk: J.brk, tf: TF, noCross: TF !== 'd', user: USERLINES(s.code) }); drawBar();
       if ($('#fc')) $('#fc').innerHTML = TF === 'w' ? '' : '';
@@ -129,7 +133,7 @@
     if (!s) return; $('#sugg').classList.add('hidden'); $('#q').value = ''; $('#q').blur();
     $('#loading').classList.remove('hidden');
     try {
-      const J = await LinesAPI(sb, s.code, { tf: 'd' });
+      const J = await LinesAPI(sb, s.code, { tf: 'd' }); liveNote(J);
       if (!J.rows) { $('#title').innerHTML = `<span class="nm">${s.name}</span><span class="cd">${s.code}</span><span class="muted">資料不足</span>`; return; }
       const rows = J.rows, L = J.L; const idx = J.idx.map(v => v ?? undefined); tfBar();
       const rules = await ruleSignals(s.code); const swing = {}; for (const [d, r, ret] of ((SIGS && SIGS.w) || {})[s.code] || []) swing[d] = { r, ret }; const sells = J.sells; cur = { s, rows, L, rules, swing, sells }; chart.set({ rows, L, idx, rules, swing, sells, brk: J.brk, user: USERLINES(s.code) }); drawBar(); brkStat(J.brk);

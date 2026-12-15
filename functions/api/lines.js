@@ -136,6 +136,17 @@ function brkCalc(rows, L, E, idx) { const brk = { b: {}, s: {}, sw: {}, bp: {}, 
           pk: r4(T.reduce((a, t) => a + t.pk, 0) / T.length), avg: r4(T.reduce((a, t) => a + t.r, 0) / T.length), from: T[0].d0, hold: bp ? (p0 => ({ d: bd, r: r4((C[E - 1] - p0.a) / p0.r) }))(px(bi)) : null, // 持有中：從買進價（隔天開盤）到最後一根收盤，還沒賣所以不扣費用
           bh: (() => { const p0 = px(rows.findIndex(r => r.d === T[0].d0)); return r4((C[E - 1] - p0.a) / p0.r); })() }; } return brk; }
 
+// 即時報價讀不到時的降級：日 K／週 K 照樣用資料庫的日線回傳（沒有今天盤中那一根），回應多一個 liveErr，而且只快取 15 秒
+const LIVE_ERR = '即時報價暫時讀不到', DEG_TTL = 15;
+// 代號 → Yahoo 的真正代號（上市 .TW、上櫃 .TWO）：報價成功時記住一天，分 K 就不用每次為了查代號再打一次報價；報價失敗時也靠它補資料
+const SYM = new Map(); const symReq = code => new Request('https://cache.local/ysym/v1/' + code);
+async function symGet(code) { if (code === 't00' || code === 'o00') return Y.sym(code); if (SYM.has(code)) return SYM.get(code);
+  try { const c = typeof caches !== 'undefined' ? caches.default : null; const hit = c && await c.match(symReq(code)); if (hit) { const v = await hit.text(); if (/^[0-9A-Za-z]{2,7}\.TWO?$/.test(v)) { SYM.set(code, v); return v; } } } catch (e) { } return null; }
+function symPut(code, symbol, waitUntil) { if (!symbol || code === 't00' || code === 'o00' || SYM.get(code) === symbol) return; SYM.set(code, symbol); if (SYM.size > 2000) SYM.delete(SYM.keys().next().value);
+  try { const c = typeof caches !== 'undefined' ? caches.default : null; if (c) waitUntil(c.put(symReq(code), new Response(symbol, { headers: { 'Cache-Control': 'public, max-age=86400' } })).catch(() => { })); } catch (e) { } }
+// 快取裡沒有時查股票清單（只讀）：上市 .TW、上櫃 .TWO
+async function symDb(D, code) { try { const r = await D.get(`stocks?select=market&code=eq.${encodeURIComponent(code)}&limit=1`); const m = r && r[0] && r[0].market; return m === 'TWSE' ? `${code}.TW` : m === 'TPEx' ? `${code}.TWO` : null; } catch (e) { return null; } }
+
 export async function onRequestGet(ctx) {
   const { request, env } = ctx; const waitUntil = p => ctx.waitUntil(p);
   const json = (o, s = 200, cache = 'private, max-age=60') => new Response(JSON.stringify(o), { status: s, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': cache } });
@@ -151,9 +162,12 @@ export async function onRequestGet(ctx) {
   const C0 = typeof caches !== 'undefined' && P.get('sim') !== 'rand' ? caches.default : null; const tw = new Date(Date.now() + 8 * 3600e3), hm = tw.toISOString().slice(11, 16), wd = tw.getUTCDay();
   const ttl = until ? 3600 : (wd >= 1 && wd <= 5 && hm >= '08:55' && hm <= '13:40') ? 30 : 600;
   const ck = new Request('https://lines-cache.stock-lines/v5?' + [...P.entries()].filter(([k]) => k !== '_').sort().map(([k, v]) => k + '=' + encodeURIComponent(v)).join('&'));
-  if (C0) { try { const hit = await C0.match(ck); if (hit) return new Response(hit.body, { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'private, max-age=20', 'X-Lines-Cache': 'hit' } }); } catch (e) { } }
-  const out = (o, cc) => { const body = JSON.stringify(P.get('z') === '1' ? pack(o) : o); if (C0 && waitUntil) { try { waitUntil(C0.put(ck, new Response(body, { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': `public, max-age=${ttl}` } }))); } catch (e) { } }
-    return new Response(body, { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': cc, 'X-Lines-Cache': 'miss' } }); };
+  if (C0) { try { const hit = await C0.match(ck); if (hit) return new Response(hit.body, { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': hit.headers.get('X-Live-Err') ? 'private, max-age=5' : 'private, max-age=20', 'X-Lines-Cache': 'hit' } }); } catch (e) { } }
+  // liveErr：這次沒拿到即時報價（降級）→ 回應最後多一個 liveErr 欄位；deg：降級或用到降級的資料 → 只快取 15 秒（不要把降級結果留 10 分鐘）
+  let liveErr = null, deg = false;
+  const out = (o, cc) => { if (liveErr) o = { ...o, liveErr }; const short = deg || !!liveErr;
+    const body = JSON.stringify(P.get('z') === '1' ? pack(o) : o); if (C0 && waitUntil) { try { waitUntil(C0.put(ck, new Response(body, { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': `public, max-age=${short ? Math.min(ttl, DEG_TTL) : ttl}`, ...(short ? { 'X-Live-Err': '1' } : {}) } }))); } catch (e) { } }
+    return new Response(body, { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': short ? 'private, max-age=5' : cc, 'X-Lines-Cache': 'miss', ...(short ? { 'X-Live-Err': '1' } : {}) } }); };
   if (!env.SUPABASE_SERVICE_KEY) return json({ error: '伺服器還沒設定好' }, 503);
   const D = vdb(env.SUPABASE_URL || URL_, env.SUPABASE_SERVICE_KEY);
   try {
@@ -168,7 +182,16 @@ export async function onRequestGet(ctx) {
       let raw = db.map(r => ({ d: r.d, o: +r.o || +r.c, h: +r.h || +r.c, l: +r.l || +r.c, c: +r.c, v: +r.v || 0, ref: r.ref == null ? null : +r.ref }));
       const IX = Object.fromEntries(ix.map(r => [r.d, +r.c]));
       if (!until) { // 最新的日子（今天盤中、資料庫還沒有的）用 Yahoo 補；資料庫沒有的較早日子也補在前面
-        const Q = await Y.quotes([code]); const q = Q[code];
+        let Q = null; try { Q = await Y.quotes([code]); } catch (e) { liveErr = LIVE_ERR; } // 報價被限流（Yahoo 999）或失敗：不要整個失敗，下面改用資料庫的日線
+        const q = Q && Q[code]; if (q) symPut(code, q.symbol, waitUntil);
+        if (liveErr) { // 降級：資料庫沒有的日子仍用 Yahoo 日線補（知道代號、而且讀得到才補），但今天這根一律不放（沒有即時報價，盤中的 K 棒不能當成已收盤）
+          try { const sy = await symGet(code) || await symDb(D, code);
+            if (sy) { const YD = await Y.charts([sy, '^TWII'], 'd'); const today = tw.toISOString().slice(0, 10);
+              const yb = (YD[code] || []).filter(b => b.d < today).map(b => ({ d: b.d, o: b.o, h: b.h, l: b.l, c: b.c, v: code === 't00' ? null : b.v * 1000, ref: null }));
+              const last = raw.length ? raw.at(-1).d : '', first = raw.length ? raw[0].d : '9999';
+              const v20 = raw.slice(-20).reduce((a, r) => a + r.v, 0) / Math.max(1, Math.min(20, raw.length));
+              raw = yb.filter(b => b.d < first).concat(raw, yb.filter(b => b.d > last)).map(r => ({ ...r, v: r.v == null ? v20 : r.v }));
+              for (const b of YD.t00 || []) if (b.d < today && !(b.d in IX)) IX[b.d] = b.c; } } catch (e) { /* 補不到就只用資料庫的 */ } }
         if (q) { const YD = await Y.charts([q.symbol, '^TWII'], 'd'); const yb = (YD[code] || []).map(b => ({ d: b.d, o: b.o, h: b.h, l: b.l, c: b.c, v: code === 't00' ? null : b.v * 1000, ref: null }));
           const last = raw.length ? raw.at(-1).d : '', first = raw.length ? raw[0].d : '9999';
           const v20 = raw.slice(-20).reduce((a, r) => a + r.v, 0) / Math.max(1, Math.min(20, raw.length));
@@ -183,8 +206,16 @@ export async function onRequestGet(ctx) {
       if (raw.length < 30) return json({ error: '資料不足', n: raw.length }, 200);
       rows = adjust(raw); if (tf === 'w') { dayRows = rows; dayIdx = rows.map(r => IX[r.d] ?? null); rows = weekly(rows); } idx = rows.map(r => IX[r.d] ?? null);
     } else {
-      const Q = await Y.quotes([code]); const q = Q[code]; if (!q) return json({ error: '查不到這個代號' }, 404);
-      const YD = await Y.charts([q.symbol, '^TWII'], tf); const IX = Object.fromEntries((YD.t00 || []).map(x => [x.d + ' ' + x.hm, x.c]));
+      // 分 K 只需要 Yahoo 的真正代號：記得就直接抓 K 線（少打一次報價）；不記得、或用記得的代號抓不到，才查報價
+      const sy = await symGet(code); let YD = sy ? await Y.charts([sy, '^TWII'], tf).catch(() => null) : null;
+      if (!YD || !(YD[code] || []).length) {
+        let Q = null, qErr = false; try { Q = await Y.quotes([code]); } catch (e) { qErr = true; }
+        const q = Q && Q[code];
+        if (q) { symPut(code, q.symbol, waitUntil); if (!YD || q.symbol !== sy) YD = await Y.charts([q.symbol, '^TWII'], tf); }
+        else if (!qErr) return json({ error: '查不到這個代號' }, 404);
+        else if (!YD) { deg = true; const s2 = await symDb(D, code); if (!s2) return json({ error: LIVE_ERR + '，請稍後再試' }, 502); YD = await Y.charts([s2, '^TWII'], tf); }
+      }
+      const IX = Object.fromEntries((YD.t00 || []).map(x => [x.d + ' ' + x.hm, x.c]));
       rows = (YD[code] || []).map(b => ({ d: b.d + ' ' + b.hm, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v, ref: null, ro: b.o, rh: b.h, rl: b.l, rc: b.c, adj: 0 })); idx = rows.map(r => IX[r.d] ?? null);
       if (rows.length < 30) return json({ error: `這個週期資料不足（${rows.length} 根）` }, 200);
     }
@@ -212,6 +243,7 @@ export async function onRequestGet(ctx) {
     if (tf !== 'd' && code !== 't00' && code !== 'o00' && !until) { try {
       // 週 K：日 K 已經讀進來了，直接算（和另外呼叫 tf=d 的結果相同）；分 K 才呼叫 tf=d（有邊緣快取）
       const J = dayRows ? { brk: brkCalc(dayRows, compute(dayRows), dayRows.length, dayIdx) } : await (await fetch(new URL(`/api/lines?code=${encodeURIComponent(code)}&tf=d&n=5`, request.url), { headers: { Authorization: request.headers.get('Authorization') || '' } })).json();
+      if (J && J.liveErr) deg = true; // 日 K 是降級的（沒有今天那一根）：這份分 K 也只快取 15 秒
       if (J && J.brk) { const B = J.brk; brk = { b: {}, s: {}, wk: {} }; const keyOf = d => tf === 'w' ? (t => new Date(t - ((t.getUTCDay() + 6) % 7) * 864e5).toISOString().slice(0, 10))(new Date(d.slice(0, 10) + 'T00:00:00Z')) : d.slice(0, 10);
         const first = new Map(); for (const r of rows) { const k = keyOf(r.d); if (!first.has(k)) first.set(k, r.d); } // 每一週／每一天的第一根（週 K 每週只有一根）
         const at = d => first.get(keyOf(d)); for (const d of Object.keys(B.b || {})) { const x = at(d); if (x) { brk.b[x] = 1; if (B.wk && d in B.wk) brk.wk[x] = B.wk[d]; if (B.nw && B.nw[d]) (brk.nw = brk.nw || {})[x] = 1; } } for (const d of Object.keys(B.s || {})) { const x = at(d); if (x) brk.s[x] = 1; } } } catch (e) { } }

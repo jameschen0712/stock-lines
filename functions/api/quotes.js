@@ -5,8 +5,8 @@
 // Cloudflare 環境變數 SUPABASE_URL、SUPABASE_ANON_KEY 覆蓋。
 const DEFAULT_URL = 'https://diifvlgkysbikxqkvnxc.supabase.co';
 const DEFAULT_ANON = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRpaWZ2bGdreXNiaWt4cWt2bnhjIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY5MzM1MDgsImV4cCI6MjExMjUwOTUwOH0.KsaLJ_o-V3_yTHaq8giS9QEE_Mnp2UNjjhWqoeTN5U0';
-const UA = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36', Accept: 'application/json' };
 import { authorized } from '../../shared/edgeauth.js';
+import { stockList } from '../../shared/yahoo.js';
 const SPECIAL = { t00: '^TWII', o00: '^TWOII' };
 const BACK = { '^TWII': 't00', '^TWOII': 'o00' };
 
@@ -14,14 +14,15 @@ const raw = x => { if (x == null) return null; const v = parseFloat(typeof x ===
 // UTC 時間 → 台北日期 YYYYMMDD、時間 HH:MM:SS
 const taipei = iso => { const ms = Date.parse(iso); if (!iso || !Number.isFinite(ms)) return [null, null]; /* 盤前 Yahoo 的時間可能是空的或不是日期 */ const t = new Date(ms + 8 * 3600e3).toISOString(); return [t.slice(0, 10).replace(/-/g, ''), t.slice(11, 19)]; };
 
-async function yahoo(codes, log) {
-  const out = {};
-  for (let i = 0; i < codes.length; i += 50) {
-    const part = codes.slice(i, i + 50); const syms = part.map(c => SPECIAL[c] || `${c}.TW`);
+// 每 50 檔一批（代號先排序，同一組代號的批次才會相同）：同一批 2 秒內只打 Yahoo 一次（和 /api/wlive 共用同一份）；
+// Yahoo 限流（999）或失敗時用上一份成功的（最多 60 秒前）並記在 st.stale；一批失敗後，後面的批次不再重試（不要越打越兇）
+async function yahoo(codes, log, st, waitUntil) {
+  const out = {}; const sorted = codes.slice().sort(); let failed = false;
+  for (let i = 0; i < sorted.length; i += 50) {
+    const part = sorted.slice(i, i + 50); const syms = part.map(c => SPECIAL[c] || `${c}.TW`);
     try {
-      const r = await fetch(`https://tw.stock.yahoo.com/_td-stock/api/resource/StockServices.stockList;fields=avgPrice;symbols=${encodeURIComponent(syms.join(','))}`, { headers: UA });
-      const t = await r.text(); let j; try { j = JSON.parse(t); } catch (e) { log.push(`yahoo ${r.status} ${t.slice(0, 100)}`); continue; }
-      if (!Array.isArray(j)) { log.push('yahoo 格式不符'); continue; }
+      const R = await stockList(syms, { fresh: 2, keep: 60, retry: !failed, waitUntil }); const j = R.list;
+      if (R.err) failed = true; if (!j) { log.push('yahoo ' + R.err); continue; } if (R.stale) st.stale++;
       for (const m of j) {
         const code = BACK[m.symbol] || m.systexId || String(m.symbol).split('.')[0];
         const price = raw(m.price); const [date, time] = taipei(m.regularMarketTime);
@@ -44,9 +45,10 @@ export async function onRequestGet({ request, env, waitUntil }) {
   // 15 秒快取：同時有好幾個人開網頁，也不會一直打行情來源
   const cacheKey = new Request(`https://cache.local/quotes?c=${codes.slice().sort().join(',')}`);
   const cache = caches.default; const hit = await cache.match(cacheKey); if (hit) return hit;
-  const log = []; const quotes = await yahoo(codes, log);
-  const missing = codes.filter(c => !quotes[c]).length;
-  const res = json({ at: new Date().toISOString(), source: 'yahoo', failed: log.length, missing, ...(log.length ? { debug: log.slice(0, 3) } : {}), quotes }, 200, { 'Cache-Control': 'max-age=15' });
-  if (!log.length) waitUntil(cache.put(cacheKey, res.clone()));
+  const log = [], st = { stale: 0 }; const quotes = await yahoo(codes, log, st, p => waitUntil(p));
+  const missing = codes.filter(c => !quotes[c]).length; const bad = log.length || st.stale;
+  // 全部正常：快取 15 秒（和原本一樣）。有批次失敗或用了稍早的資料（stale）：只快取 3 秒，這 3 秒內同一組代號不再打 Yahoo，之後再試
+  const res = json({ at: new Date().toISOString(), source: 'yahoo', failed: log.length, missing, ...(st.stale ? { stale: true } : {}), ...(log.length ? { debug: log.slice(0, 3) } : {}), quotes }, 200, { 'Cache-Control': bad ? 'max-age=3' : 'max-age=15' });
+  waitUntil(cache.put(cacheKey, res.clone()));
   return res;
 }

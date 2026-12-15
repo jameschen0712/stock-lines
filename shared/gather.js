@@ -11,7 +11,8 @@ export async function checkup(positions, extra = [], opts = {}) {
   const now = taipeiNow();
   const held = {};
   for (const p of positions || []) {
-    const h = held[p.code] || (held[p.code] = { shares: 0, costV: 0, stop: null, target: null, alert: null, rules: [], ids: [], buy_date: p.buy_date, dip: p.code === '0050' || /急跌/.test(p.note || '') });
+    const h = held[p.code] || (held[p.code] = { shares: 0, costV: 0, stop: null, target: null, alert: null, rules: [], ids: [], buy_date: p.buy_date, dip: p.code === '0050' || /急跌/.test(p.note || ''), byRule: true });
+    if (!/導師/.test(p.note || '')) h.byRule = false; // 只有導師模式登記的（note 含「導師」）才確定是照買點買的；其他一律當成分不出來
     h.shares += +p.shares; h.costV += p.shares * p.buy_price;
     h.stop = p.stop_price ?? h.stop; h.target = p.target_price ?? h.target; h.alert = p.alert_price ?? h.alert;
     if (p.rule) h.rules.push(p.rule); h.ids.push(p.id); if (p.buy_date < h.buy_date) h.buy_date = p.buy_date;
@@ -43,7 +44,7 @@ export async function checkup(positions, extra = [], opts = {}) {
   for (const c of codes) {
     const q = Q[c]; if (!q) { cards.push({ code: c, error: '查不到報價' }); continue; }
     const h = held[c];
-    const hold = h ? { shares: h.shares, cost: h.costV / h.shares, stop: h.stop, target: h.target, alert: h.alert, rules: h.rules, ids: h.ids, buy_date: h.buy_date, dip: !!h.dip } : null;
+    const hold = h ? { shares: h.shares, cost: h.costV / h.shares, stop: h.stop, target: h.target, alert: h.alert, rules: h.rules, ids: h.ids, buy_date: h.buy_date, dip: !!h.dip, byRule: !!h.byRule } : null;
     const isOtc = q.exchange === 'TWO';
     try {
       cards.push(diagnose({ q, bars: D[c], ix: isOtc ? otc : taiex, taiex, inst: chip[c] && chip[c].i, cred: chip[c] && chip[c].r,

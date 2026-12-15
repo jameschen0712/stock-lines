@@ -136,7 +136,7 @@ async function preMarket(env) {
       hold = (P ? P.cards : []).filter(c => !c.error).map(c => { const q = Q[c.code]; const pre = q && q.ymd === now.ymd && q.hm < '09:00' && q.price ? `，試撮 ${fmt(q.price)}（${pct(ch(q), 2)}）` : '';
         return `• ${nm(c)} 昨收 ${fmt(c.price)}${pre}\n  ${keyLv(c) || '—'}`; }).join('\n'); }
     items.push(['pre-brief', `🌅 <b>盤前快報 ${now.date.slice(5).replace('-', '/')}</b>\n\n台指期夜盤 ${fmt(fut.price, 0)}（${pct(night, 2)}）→ ${dir}${estOpen ? `，加權約 ${fmt(estOpen, 0)}` : ''}。\n昨晚美股：${us}${fx ? `；美元兌台幣 ${fx.toFixed(3)}` : ''}。\n\n<i>過去兩年：夜盤漲跌超過 0.5% 時，開盤 98% 同方向，開盤點位誤差約 0.2%。但開盤之後會漲還是跌，跟夜盤無關（約一半一半）——開高不代表會收高，不要因為開高就追。</i>` +
-      (hold ? `\n\n<b>今天的持股功課（要注意的價位）</b>\n${hold}\n<i>季線、20 日線是參考；突破新高的賣點是「月線跌破季線」。</i>` : '')]);
+      (hold ? `\n\n<b>今天的持股功課（要注意的價位）</b>\n${hold}\n<i>季線、20 日線是參考；突破新高的賣點以收盤為準：月線跌破季線，或賺過 30% 後 K 棒連 2 天多頭整理、賺過 50% 後連 2 天收在 20 日線下。</i>` : '')]);
     // 2) 試撮跳空：持股和自選股預估開盤漲跌超過 6%
     if (now.hm >= '08:32') for (const code of new Set([...u.pos.map(p => p.code), ...wl.filter(w => w.user_id === u.user_id).map(w => w.code)])) {
       const q = Q[code]; if (!q || q.ymd !== now.ymd || !(q.hm < '09:00') || !q.price || !q.prev) continue; const g = ch(q);

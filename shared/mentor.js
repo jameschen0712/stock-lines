@@ -1,4 +1,4 @@
-// 導師模式（突破新高＋大盤濾網；2026-12 用 2016–2026 資料重測，含股息年化 31.4%、大盤 19.1%）：依學員的持股與現金，排出下一個交易日開盤要賣、要買的股票
+// 導師模式（突破新高＋大盤濾網；2026-12 用 2016–2026 資料重測：含股息、扣成本，200 次小變動年化約 37～45%、中位數約 41%，同期大盤含息約 19%；最大回檔約 −33%～−39%；實際下單有滑價，成績會再低一些）：依學員的持股與現金，排出下一個交易日開盤要賣、要買的股票
 // 規則（全部看 K 線圖的客觀條件，跟買價無關）：
 //   賣：持股的 20 日線跌破 60 日線；買進後最高賺過 30% 的，K 棒連 2 天多頭整理；最高賺過 50% 的，連 2 天「收盤低於 20 日線、K 棒不是多頭強」；或大盤跌破 120 日線 3%（全部賣）。
 //   買：大盤在 60 日線上、而且沒跌破 120 日線 3% 時，突破新高名單（收盤創 20 日新高、站上季線、月線在季線上，成交值大的先）補滿 10 檔，每檔「總資產的 1/10」，可買零股。
@@ -37,7 +37,7 @@ export function advise({ pos, cash, plan }, hist) {
   // 急跌買進：加權比季線低 10%、手上沒有急跌部位 → 空手的錢平均買成交值前 10 大（大盤站回季線全部賣）
   const hasDip = pos.some(p => p.code === '0050' || /急跌/.test(p.note || ''));
   if (mk && mk.dipBuy && !hasDip && avail > 0 && mk.dipList && mk.dipList.length) { const DL = mk.dipList.filter(x => !held.has(x.code)); const each = avail / Math.max(1, DL.length);
-    for (const x of DL) { const sh = Math.floor(each / (x.close * (1 + FEE))); if (sh < 1) continue; buys.push({ code: x.code, name: x.name, shares: sh, close: x.close, limit: Math.round(x.close * 1.1 * 100) / 100, why: `急跌買進：大盤比季線低 10% 以上，空手的錢平均買成交值前 10 大，大盤站回季線再全部賣（2015 起 6 次，4 次比買 0050 好；樣本少，跌不回頭會虧更多）` }); avail -= sh * x.close * (1 + FEE); } }
+    for (const x of DL) { const sh = Math.floor(each / (x.close * (1 + FEE))); if (sh < 1) continue; buys.push({ code: x.code, name: x.name, shares: sh, close: x.close, limit: Math.round(x.close * 1.1 * 100) / 100, why: `急跌買進：大盤比季線低 10% 以上，空手的錢平均買成交值前 10 大，大盤站回季線再全部賣（2015 年以來只觸發過 8 次：前 7 次都賺，第 8 次還在進行中、目前帳面虧損；次數很少，跌不回頭會虧更多）` }); avail -= sh * x.close * (1 + FEE); } }
   const spare = L.filter(x => !held.has(x.code) && !buys.some(b => b.code === x.code)).slice(0, 8).map(x => ({ code: x.code, name: x.name, close: x.close }));
   return { spare, d: plan.d, equity: Math.round(equity), cash: Math.round(cash), per: Math.round(per), sells, buys, hold, mkUp, mkSell, ixSellBelow: port.tx120 ? Math.round(port.tx120 * 0.97) : port.ixSellBelow, ixBuyAbove: port.ixBuyAbove };
 }

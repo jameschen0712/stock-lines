@@ -116,6 +116,32 @@ export function diagnose({ q, bars, ix, taiex, inst, cred, peers, hold, plan, st
   const odds = cell ? { n: cell.n, up5: cell.up5, med5: cell.med5, up20: cell.up20, med20: cell.med20, lo20: cell.r20q[0], hi20: cell.r20q[4], ddMed: cell.dd20q[2], ddBad: cell.dd20q[0],
     text: `歷史上和現在相似的情況（${STATE_NAMES[st]}、動能 ${pct(L.mom[n])}、加權${above ? '在' : '在'} 60 日線${above ? '上' : '下'}）共 ${cell.n.toLocaleString()} 次，20 個交易日後上漲機率 ${p0(cell.up20)}，中位數 ${pct(cell.med20)}。` } : null;
 
+  // ---- 賣點是哪一天出現的（導師建議用）----
+  // 注意：上面 ind 的 st3[2]、c0、m10、m20、m60 都算到最後一根 K 棒 n；盤中時那一根是用即時價補的、還沒收盤（c1、m20p、st3[0..1] 才是已收盤的）。
+  // 賣點以收盤為準，所以這裡用「最後一根已收盤的 K 棒 nc」判斷；盤中那一根只當「收盤如果還成立」的預告。
+  try {
+    const hmNow = String((now && now.hm) || ''), hmQ = String((q && q.hm) || '');
+    const unclosed = live && !(hmQ >= '13:30' || hmNow >= '13:35'); // 今天那根還沒收盤
+    const nc = unclosed ? n - 1 : n;
+    const M20 = sma(C, 20), M60 = sma(C, 60), ST = L.state;
+    const cond = {
+      m2060: i => i >= 0 && M20[i] < M60[i],
+      weak2: i => i >= 1 && ST[i] === 1 && ST[i - 1] === 1,
+      weakma: i => i >= 1 && C[i] < M20[i] && ST[i] !== 0 && C[i - 1] < M20[i - 1] && ST[i - 1] !== 0,
+    };
+    const enough = { m2060: i => i >= 0 && Number.isFinite(M60[i]), weak2: i => i >= 1 && ST[i] != null && ST[i - 1] != null, weakma: i => i >= 2 && Number.isFinite(M20[i - 1]) }; // 這一天的資料夠不夠判斷
+    const pack = (i, known) => ({ i, d: B[i].d, known, fresh: i === nc, nextD: i + 1 <= n ? B[i + 1].d : null, nextOpen: i + 1 <= n ? B[i + 1].o : null, since: i + 1 <= n && B[i + 1].o > 0 ? price / B[i + 1].o - 1 : null,
+      beforeBuy: !!(hold && hold.buy_date && B[i].d < hold.buy_date) });
+    // 條件成立的這一段是從哪一天開始的（往回找到第一天；找到資料開頭還在成立＝資料不夠長，說不出日期）
+    const since = key => { if (!cond[key](nc)) return null; let i = nc; while (i > 0 && cond[key](i - 1)) i--; return pack(i, enough[key](i - 1)); };
+    // (乙)(丙) 另外要「買進後最高賺過 30%／50%」：賣點是兩個條件都成立的第一天
+    const afterPeak = (o, thr) => { if (!o || !(hold && hold.buy_date && hold.cost > 0)) return null; let pk = -Infinity;
+      for (let j = 0; j <= nc; j++) { if (B[j].d < hold.buy_date) continue; pk = Math.max(pk, C[j]); if (j >= o.i && pk / hold.cost - 1 >= thr) return j === o.i ? o : pack(j, true); } return null; };
+    ind.sp = { unclosed, hasToday: live, lastD: B[nc].d, today: today || null, dow: now && now.dow != null ? now.dow : null, hm: hmNow,
+      on: { m2060: since('m2060'), weak2: afterPeak(since('weak2'), 0.3), weakma: afterPeak(since('weakma'), 0.5) },
+      live: unclosed ? { m2060: cond.m2060(n), weak2: cond.weak2(n), weakma: cond.weakma(n) } : null };
+  } catch (e) { ind.sp = null; }
+
   // ---- 籌碼 ----
   let chips = null;
   if ((inst && inst.length) || (cred && cred.length)) {
@@ -149,10 +175,12 @@ export function diagnose({ q, bars, ix, taiex, inst, cred, peers, hold, plan, st
     try { const p = x => `${x >= 0 ? '+' : ''}${(x * 100).toFixed(1)}%`; const parts = [`目前 ${p(H.pnlPct)}`];
       if (hold.buy_date) { const pk = Math.max(price, ...B.filter(r => r.d >= hold.buy_date).map(r => r.c)); const pkPct = pk / hold.cost - 1, give = price / pk - 1;
         H.peakPct = pkPct; H.give = give; if (pkPct > 0.005) parts.push(`買進後最高 ${p(pkPct)}${give < -0.005 ? `，已從高點回落 ${(-give * 100).toFixed(1)}%` : '（現在就在高點）'}`); }
-      const hc = hist.map(r => r.c), k = hc.length; if (k >= 60) { const s19 = hc.slice(k - 19).reduce((a, b) => a + b, 0), s59 = hc.slice(k - 59).reduce((a, b) => a + b, 0); const thr = (s59 - 3 * s19) / 2;
+      // 用已收盤的 K 棒算（盤中那根還沒收）：下一個收盤低於多少，月線就會跌破季線
+      const SP = ind.sp, hc = (SP && !SP.unclosed ? B : hist).map(r => r.c), k = hc.length; if (k >= 60) { const s19 = hc.slice(k - 19).reduce((a, b) => a + b, 0), s59 = hc.slice(k - 59).reduce((a, b) => a + b, 0); const thr = (s59 - 3 * s19) / 2;
         H.thr = thr > 0 ? thr : null;
-        parts.push(sma(C, 20)[n] < sma(C, 60)[n] ? '月線已在季線下（照規則該賣）' : thr > 0 ? `下一個收盤低於 ${fmt(Math.round(thr * 100) / 100)} 月線就會跌破季線（照規則要賣）` : '月線離跌破季線還遠'); }
-      H.refTxt = '獲利參考：' + parts.join('；') + '。'; } catch (e) { }
+        const below = SP ? !!SP.on.m2060 : sma(C, 20)[n] < sma(C, 60)[n], tmp = SP && !SP.on.m2060 && SP.live && SP.live.m2060;
+        parts.push(below ? '月線已在季線下（照規則該賣）' : tmp ? '盤中月線暫時低於季線（收盤還在下面才算賣點）' : thr > 0 ? `下一個收盤低於 ${fmt(Math.round(thr * 100) / 100)} 月線就會跌破季線（照規則要賣）` : '月線離跌破季線還遠'); }
+      H.refTxt = (H.pnlPct < 0 ? '損益參考：' : '獲利參考：') + parts.join('；') + '。'; } catch (e) { }
   }
 
   // ---- 關鍵價位 ----
@@ -248,7 +276,7 @@ export function diagnose({ q, bars, ix, taiex, inst, cred, peers, hold, plan, st
   if (light === 'red') head = H && H.pnlPct < -0.2 ? '趨勢和籌碼偏弱，先別攤平；守住防守價，反彈再考慮調整' : '偏弱，先守防守價';
   else if (light === 'yellow') head = up1 ? `方向未明，守 ${fmt(guard ? guard.price : NaN)}、等站回 ${fmt(up1.price)} 再說` : '方向未明，守防守價觀察';
   else head = guard ? `走勢偏強，續抱；跌破 ${fmt(guard.price)} 再檢討` : '走勢偏強，續抱';
-  if (H && H.weight != null && H.weight > 0.4) head += `。這檔占你持股 ${Math.round(H.weight * 100)}%，太集中`;
+  if (H && H.weight != null && H.weight > 0.4) head += `。這檔占你持股 ${Math.round(H.weight * 100)}%，偏集中（提醒，不是賣出訊號）`;
 
   // 需要動作的事（給首頁「3 秒」那行和 Telegram）
   const alerts = [];
@@ -276,7 +304,7 @@ export function portfolio(cards) {
   const weights = C.map(c => ({ code: c.code, name: c.name, w: value ? c.hold.value / value : 0 })).sort((a, b) => b.w - a.w);
   const sectors = Object.entries(bySec).map(([k, v]) => ({ name: k, w: value ? v / value : 0 })).sort((a, b) => b.w - a.w);
   const notes = [];
-  if (weights[0] && weights[0].w > 0.4) notes.push(`${weights[0].name} 占持股市值 ${Math.round(weights[0].w * 100)}%：一檔出事就影響全部，建議單檔不超過 30%～40%`);
+  if (weights[0] && weights[0].w > 0.4) notes.push(`${weights[0].name} 占持股市值 ${Math.round(weights[0].w * 100)}%，偏集中：這檔大跌對整體影響大（只是提醒，不是賣出訊號）`);
   const semi = sectors.filter(s => /半導體|電子/.test(s.name)).reduce((a, s) => a + s.w, 0);
   if (semi > 0.7) notes.push(`電子／半導體類合計 ${Math.round(semi * 100)}%：同一個產業循環，跌的時候會一起跌`);
   const reds = C.filter(c => c.light === 'red');
@@ -300,27 +328,52 @@ export function headline(cards, market, plan) {
 //   大盤在季線下：深套股平均 +12.8%（上漲機率 69%，集中在大跌後的反彈），強勢股 +5.2% 但一半以上下跌 → 不宜殺低換股
 //   弱勢股等反彈到 20 日線再賣：比馬上賣平均多 0.6%，60% 的情況比較好；45% 等不到（20 個交易日後照賣）
 //   強勢股：平均報酬高、中位數為負，20 個交易日內跌逾 20% 的機率約 9%（一般股票 3%）
-export const MENTOR_CAP = 0.3;
+export const MENTOR_CAP = 0.3; // 一檔占持股超過這個比例（再加 2 個百分點）就提醒「偏集中」；只提醒，不叫人賣
+// 回測數字（和 web/strategies.js 同一份重算結果；改數字時兩邊一起改）
+export const BT_TXT = '2016–2026 回測（含股息、扣成本，200 次小變動）年化約 37～45%、中位數約 41%，同期大盤含息約 19%；最大回檔約 −33%～−39%；實際下單有滑價，成績會再低一些';
+const DIP_HIST = '2015 年以來急跌買進只觸發過 8 次：前 7 次都賺（+1%～+25%），第 8 次（2026 年 11 月）還在進行中、目前帳面虧損。次數很少，不能保證下次也賺；遇到跌不回頭的空頭會虧更多。';
+const CAVEAT = '這套賣法只驗證過照買點買進的情況；這檔如果不是照買點買的，只能當參考。';
+const CAVEAT_ALL = '這套賣法只驗證過照買點買進的情況；不是照買點買的持股，只能當參考。';
+const FOOT = '以上是照規則算出來的提示，不是針對你個人的投資建議。';
 const lotsTxt = sh => sh >= 1000 ? `約 ${Math.floor(sh / 1000)} 張${sh % 1000 >= 100 ? ` ${Math.round((sh % 1000) / 100) * 100} 股` : ''}` : `約 ${sh} 股（零股）`;
+const mdTxt = d => `${+d.slice(5, 7)}/${+d.slice(8, 10)}`;
+const prevDay = d => new Date(Date.parse(d + 'T00:00:00Z') - 864e5).toISOString().slice(0, 10);
+const nextOpenTxt = sp => sp && (sp.dow === 5 || sp.dow === 6) ? '下一個交易日開盤' : '明天開盤';
+// 已收盤確認的賣點：是最近一次收盤才出現（new）、更早就出現（old）、還是資料不夠長說不出日期（unknown）
+function sellWhen(sp, o) {
+  if (!sp || !o) return { t: 'plain', when: '明天開盤' };
+  if (!o.known) return { t: 'unknown' };
+  if (!o.fresh) return { t: 'old' };
+  if (sp.hasToday && !sp.unclosed) return { t: 'new', day: '今天', when: nextOpenTxt(sp) };
+  const wk = sp.dow >= 1 && sp.dow <= 5;
+  return { t: 'new', day: sp.today && o.d === prevDay(sp.today) ? '昨天' : mdTxt(o.d) + ' ', when: sp.hasToday || (wk && sp.hm < '13:30') ? '今天開盤' : '下一個交易日開盤' };
+}
+const sinceTxt = o => { if (!o || o.since == null || !o.nextD) return ''; const a = Math.abs(o.since * 100).toFixed(1);
+  return `如果照規則在 ${mdTxt(o.nextD)} 開盤（${fmt(o.nextOpen)}）賣掉：到現在股價${Math.abs(o.since) < 0.005 ? '和那時差不多' : o.since < 0 ? `又跌了 ${a}%，沒賣多賠了這一段` : `反而漲了 ${a}%，這次沒賣比較好，但不代表下次也是`}。`; };
+const SELL_LAB = { m2060: '月線跌破季線', weak2: '賺過 30% 後 K 棒連 2 天多頭整理', weakma: '賺過 50% 後連 2 天收在 20 日線下' };
+const SELL_WHY = {
+  m2060: `月線跌破季線代表這一段漲勢結束。這套規則不設買價停損，只看這個條件出場。${BT_TXT}。`,
+  weak2: '賺過 30% 後，多頭轉弱（K 棒從多頭強變多頭整理、連 2 天）就收手，不等月線跌破季線。回測的報酬不輸原本的賣法，最大回檔略小，大賺的交易吐回比較少；但差距不大，還不算驗證有效。',
+  weakma: '賺過 50% 後，連 2 天收盤都在 20 日線（月線）下面、K 棒也不是多頭強（紅色），就收手，不等月線跌破季線。回測的報酬不輸原本的賣法，大賺的交易吐回少約 3～4 個百分點；但差距不大，還不算驗證有效。',
+};
 export function advise(cards, market, plan, cap = MENTOR_CAP) {
   const C = cards.filter(c => !c.error && c.hold);
   const total = C.reduce((a, c) => a + c.hold.value, 0); if (!total) return { items: [], strong: [] };
   const bull = market && market.t00 ? market.t00.above60 : null;
   const held = new Set(C.map(c => c.code));
   const strong = ((plan && plan.strong) || []).filter(s => !held.has(s.code)).slice(0, 5);
-  const strongTxt = strong.length ? strong.slice(0, 3).map(s => `${s.name}（${s.code}）`).join('、') : '強勢股觀察名單裡的股票';
   const items = [];
   for (const c of C) {
     if (c.hold && (c.hold.dip || c.code === '0050')) continue; // 急跌買進的部位：大盤站回季線才賣，不照個股規則
-    const H = c.hold, I = c.ind, w = H.value / total; const m20 = I.m20, belowM20 = c.price < m20;
-    const deep = I.hi250 && c.price < 0.6 * I.hi250;
-    const weak = c.light === 'red' || (I.state === 3 && c.price < I.m60 && I.ixRet20 > I.ret20);
-    const sellAt = belowM20 ? `反彈到 ${fmt(rnd(m20))}（20 日線）附近分批賣` : '已經在 20 日線之上，可以直接分批賣';
+    const H = c.hold, I = c.ind, w = H.value / total, sp = I.sp || null;
+    const caveat = H.byRule ? '' : CAVEAT; // 分不出是不是照買點買的，一律加這句
+    const concTxt = w > cap + 0.02 ? `這檔占你持股 ${Math.round(w * 100)}%，偏集中` : '';
     const gs = SellSig.good(c.sells || []);
     if (gs.length) {
       let sh = Math.floor(H.shares / 2); if (sh >= 1000) sh = Math.floor(sh / 1000) * 1000; if (sh < 1) sh = H.shares;
       const T = SellSig.TYPES; const nm = gs.map(t => T[t].name).join('、'); const gain = c.price / H.cost - 1;
-      items.push({ kind: 'sellsig', level: gs.includes('top') || gs.includes('fade') ? 'red' : 'yellow', code: c.code, name: c.name, sh, price: c.price,
+      items.push({ kind: 'sellsig', level: gs.includes('top') || gs.includes('fade') ? 'red' : 'yellow', code: c.code, name: c.name, sh, price: c.price, caveat,
+        short: `出現賣點（${nm}），今天賣一半（${fmt(sh)} 股）`,
         title: `${c.name} 出現賣點：${nm}`,
         action: `今天賣一半（${lotsTxt(sh)}，約 ${fmt(Math.round(sh * c.price))} 元）${gain > 0 ? '，先鎖住獲利' : ''}；剩下的設防守價 ${fmt(rnd(Math.min(c.price * 0.92, I.m20)))}，跌破再賣。`,
         why: gs.map(t => `${T[t].name}：${T[t].stat}`).join('。') + '。這是風險變高的訊號，不是一定會跌；所以建議先賣一半，而不是全部賣掉。',
@@ -328,46 +381,68 @@ export function advise(cards, market, plan, cap = MENTOR_CAP) {
         ifWrong: '如果賣掉後繼續漲，你還有一半在手上；如果之後大跌，你已經先收回一半。' });
       continue;
     }
-    if (w > cap + 0.02) {
-      const sh = Math.floor((w - cap) * total / c.price);
-      items.push({ kind: 'trim', level: w > 0.5 ? 'red' : 'yellow', code: c.code, name: c.name,
-        title: `${c.name} 占 ${Math.round(w * 100)}%，建議降到 ${Math.round(cap * 100)}% 以下`,
-        action: `減碼 ${lotsTxt(sh)}（約 ${fmt(Math.round(sh * c.price))} 元）：${sellAt}；20 個交易日內等不到就照賣。`,
-        why: `一檔占太多，它出事你的整體資產就跟著大傷。這一步不是預測它會跌，而是控制風險：單檔不超過 ${Math.round(cap * 100)}%，任何一檔腰斬，總資產最多少 ${Math.round(cap * 50)}%。`,
-        history: belowM20 ? '回測：弱勢股等反彈到 20 日線再賣，比馬上賣平均多賣到 0.6%，60% 的情況比較好；但約 45% 的時候 20 個交易日內等不到反彈。' : '',
-        ifWrong: `如果之後它大漲，你少賺的只有超出 ${Math.round(cap * 100)}% 的那部分；如果大跌，損失會小很多。`,
-        sh, price: belowM20 ? rnd(m20) : c.price });
+    // 突破新高的三種賣法（什麼條件算賣點沒有改；這裡只分清楚「哪一天出現的」）：
+    //   (甲) 月線（20 日線）跌破季線（60 日線）；(乙) 最高賺過 30%：K 棒連 2 天多頭整理；(丙) 最高賺過 50%：連 2 天「收盤低於 20 日線、K 棒不是多頭強」
+    //   (乙)(丙) 前後段互考沒有通過「兩段都贏 1 個百分點」，屬於報酬不輸、回檔略小、大賺的交易吐回比較少。
+    // 賣點以收盤為準：先看已收盤的 K 棒（sp.on）；都沒有，才看盤中那根是不是暫時碰到（sp.live，黃燈、不叫人賣）。
+    let key = null, o = null, pend = null;
+    if (sp) {
+      if (sp.on.m2060) { key = 'm2060'; o = sp.on.m2060; } else if (H.peakPct >= 0.3 && sp.on.weak2) { key = 'weak2'; o = sp.on.weak2; } else if (H.peakPct >= 0.5 && sp.on.weakma) { key = 'weakma'; o = sp.on.weakma; }
+      else if (sp.live) pend = sp.live.m2060 ? 'm2060' : H.peakPct >= 0.3 && sp.live.weak2 ? 'weak2' : H.peakPct >= 0.5 && sp.live.weakma ? 'weakma' : null;
+    } else { // 舊資料（沒有 sp）：照原本的判斷，說不出日期
+      const s3 = I.st3;
+      if (Number.isFinite(I.m20) && Number.isFinite(I.m60) && I.m20 < I.m60) key = 'm2060';
+      else if (H.peakPct >= 0.3 && s3 && s3[1] === 1 && s3[2] === 1) key = 'weak2';
+      else if (H.peakPct >= 0.5 && s3 && s3[1] !== 0 && s3[2] !== 0 && I.c0 < I.m20 && I.c1 < I.m20p) key = 'weakma';
     }
-    // 賺過一段之後的兩種賣法（2026-12-14 改版；前後段互考沒有通過「兩段都贏 1 個百分點」，屬於報酬不輸、回檔略小、大賺的交易吐回比較少）
-    //   (乙) 最高賺過 30%：K 棒連 2 天多頭整理（多頭轉弱）；(丙) 最高賺過 50%：連 2 天「收盤低於 20 日線、K 棒不是多頭強」
-    { const s3 = I.st3, free = !(I.m20 < I.m60) && !items.some(x => x.code === c.code && x.kind === 'sellsig');
-      const weak2 = free && H.peakPct >= 0.3 && s3 && s3[1] === 1 && s3[2] === 1;
-      const weakma = free && !weak2 && H.peakPct >= 0.5 && s3 && s3[1] !== 0 && s3[2] !== 0 && I.c0 < I.m20 && I.c1 < I.m20p;
-      if (weak2) items.push({ kind: 'brksell', sub: 'weak2', level: 'red', code: c.code, name: c.name, sh: H.shares, price: c.price,
-        title: `${c.name} 買進後最高賺過 ${Math.round(H.peakPct * 100)}%，K 棒已經連 2 天多頭整理（多頭轉弱）`,
-        action: `照「突破新高」的賣法：明天開盤賣出 ${lotsTxt(H.shares)}，先把獲利收起來。`,
-        why: '賺過 30% 之後，多頭轉弱（K 棒從多頭強變多頭整理、連 2 天）就收手，不等月線跌破季線。回測的報酬不輸原本的賣法，最大回檔略小，大賺的交易吐回比較少；但差距不大，還不算驗證有效。',
-        history: '', ifWrong: '如果賣了又漲，等它重新創 20 日新高、站上季線、K 棒是多頭強時再買回來。' });
-      else if (weakma) items.push({ kind: 'brksell', sub: 'weakma', level: 'red', code: c.code, name: c.name, sh: H.shares, price: c.price,
-        title: `${c.name} 買進後最高賺過 ${Math.round(H.peakPct * 100)}%，已經連 2 天收盤低於 20 日線、K 棒不是多頭強`,
-        action: `照「突破新高」的賣法：明天開盤賣出 ${lotsTxt(H.shares)}，先把獲利收起來。`,
-        why: '賺過 50% 之後，連 2 天收盤都在 20 日線（月線）下面、K 棒也不是多頭強（紅色），就收手，不等月線跌破季線。回測的報酬不輸原本的賣法，大賺的交易吐回少約 3～4 個百分點；但差距不大，還不算驗證有效。',
-        history: '', ifWrong: '如果賣了又漲，等它重新創 20 日新高、站上季線、K 棒是多頭強時再買回來。' }); }
-    // 突破新高的賣點：20 日線（月線）跌破 60 日線（季線）→ 明天開盤賣（2026-12 重測：這套買賣法含股息年化 31.4%，大盤 19.1%）
-    if (Number.isFinite(I.m20) && Number.isFinite(I.m60) && I.m20 < I.m60 && !items.some(x => x.code === c.code && x.kind === 'sellsig')) {
-      items.push({ kind: 'brksell', level: 'red', code: c.code, name: c.name, sh: H.shares, price: c.price,
-        title: `${c.name} 月線（${fmt(rnd(I.m20))}）已經在季線（${fmt(rnd(I.m60))}）下面`,
-        action: `照「突破新高」的賣法：明天開盤賣出 ${lotsTxt(H.shares)}。`,
-        why: '月線跌破季線代表這一段漲勢結束。這套規則不設買價停損，只看這個條件出場；回測（2016–2026，含股息、扣成本）年化 31.4%，同期大盤 19.1%。',
-        history: '單看一次出場不一定賣在好位置（月線跌破季線比較慢，常已從高點回落一段），但整套規則長期比抱大盤好。', ifWrong: '如果賣了又漲，等它重新創 20 日新高、站上季線再買回來。' });
+    const lab = SELL_LAB[key || pend], lots = lotsTxt(H.shares), pk = Math.round((H.peakPct || 0) * 100);
+    const maTxt = `月線 ${fmt(rnd(I.m20))}`, qTxt = `季線 ${fmt(rnd(I.m60))}`;
+    if (key) {
+      const W = sellWhen(sp, o), back = key === 'm2060' ? '如果賣了又漲，等它重新創 20 日新高、站上季線再買回來。' : '如果賣了又漲，等它重新創 20 日新高、站上季線、K 棒是多頭強時再買回來。';
+      const what = key === 'm2060' ? '月線跌破季線' : key === 'weak2' ? `買進後最高賺過 ${pk}%，K 棒連 2 天多頭整理（多頭轉弱）` : `買進後最高賺過 ${pk}%，連 2 天收盤低於 20 日線、K 棒不是多頭強`;
+      let short, title, action, extra = '', noNow = false;
+      if (W.t === 'new') { short = `${W.day}收盤出現賣點（${lab}），照規則${W.when}賣`;
+        title = `${c.name} ${W.day}收盤出現賣點：${what}`; action = `照「突破新高」的賣法：${W.when}賣出${lots}。`; }
+      else if (W.t === 'old') { const d = mdTxt(o.d);
+        if (o.beforeBuy) { short = `月線在 ${d} 就跌破季線（在你買進之前），照這套規則現在不該持有`; title = `${c.name} 月線在 ${d} 就跌破季線，比你買進的日子還早`; action = `照「突破新高」的賣法，這種時候不會持有這檔。要照規則做的話，就是下一次開盤賣出${lots}。`; }
+        else { short = key === 'm2060' ? `月線在 ${d} 就跌破季線，照規則隔天開盤就該賣，到現在還沒賣` : `${d} 收盤就出現賣點（${lab}），照規則隔天開盤就該賣，到現在還沒賣`;
+          title = `${c.name} 在 ${d} 收盤就出現賣點：${what}`; action = `照「突破新高」的賣法，這檔在${o.nextD ? ` ${mdTxt(o.nextD)} ` : '隔天'}開盤就該賣了。要照規則補做的話，就是下一次開盤賣出${lots}。`; extra = sinceTxt(o); } }
+      else if (W.t === 'unknown') { short = key === 'm2060' ? '月線已經在季線下面很久，照規則早就該賣，到現在還沒賣' : `賣點已經出現一段時間（${lab}），照規則早就該賣`;
+        title = `${c.name}：${what}，已經持續一段時間（手上的歷史資料不夠長，查不到是哪一天開始的）`; noNow = true; action = `照「突破新高」的賣法，這檔早就該賣了。要照規則補做的話，就是下一次開盤賣出${lots}。`; }
+      else { short = `${lab}，照規則明天開盤賣`; title = `${c.name}：${what}`; action = `照「突破新高」的賣法：明天開盤賣出${lots}。`; }
+      if (key === 'm2060') title += noNow ? `；目前${maTxt}、${qTxt}` : `（目前${maTxt}、${qTxt}）`;
+      items.push({ kind: 'brksell', sub: key === 'm2060' ? undefined : key, when: W.t, since: o ? o.d : null, level: 'red', code: c.code, name: c.name, sh: H.shares, price: c.price, caveat, short, title, action,
+        why: SELL_WHY[key] + extra,
+        history: key === 'm2060' ? '單看一次出場不一定賣在好位置（月線跌破季線比較慢，常已從高點回落一段），但整套規則長期比抱大盤好。' : '', ifWrong: back });
+      continue;
     }
+    if (pend) { // 盤中那根 K 棒還沒收：只是預告，黃燈，不帶賣出動作
+      const nx = nextOpenTxt(sp);
+      const short = pend === 'm2060' ? `盤中月線暫時跌破季線，收盤如果還在下面，${nx}賣` : pend === 'weak2' ? `盤中 K 棒暫時是連 2 天多頭整理（賺過 30% 後的賣點），收盤如果還成立，${nx}賣` : `盤中暫時連 2 天低於 20 日線（賺過 50% 後的賣點），收盤如果還成立，${nx}賣`;
+      items.push({ kind: 'brksell', sub: pend === 'm2060' ? undefined : pend, when: 'pending', pending: true, level: 'yellow', code: c.code, name: c.name, price: c.price, caveat, short,
+        title: pend === 'm2060' ? `${c.name} 盤中月線暫時低於季線（${maTxt}、${qTxt}），還沒收盤` : `${c.name} 盤中暫時碰到賣點（${lab}），還沒收盤`,
+        action: `今天先不用賣。收盤後再看一次：條件還成立才算賣點，${nx}賣出${lots}；收盤時不成立就不算。`,
+        why: '賣點以收盤為準。現在是用盤中的價格先算的，收盤前還會變；回測顯示盤中一碰到就賣，成績會差很多，所以這裡只是先提醒你。' + (concTxt ? `另外，${concTxt}（只是提醒）。` : ''),
+        history: '', ifWrong: '' });
+      continue;
+    }
+    // 集中度：只提醒，不叫人賣（使用者的決定；所以沒有股數、沒有「帶入賣出」）
+    if (concTxt) items.push({ kind: 'conc', level: 'yellow', code: c.code, name: c.name, w, short: concTxt, title: `${c.name} 占你持股 ${Math.round(w * 100)}%，偏集中`,
+      action: '不用因為這個賣。這只是提醒，不是賣出訊號。',
+      why: '策略本身是每檔約 1/10；集中度高時，這檔大跌對整體影響大。這只是提醒，不是賣出訊號。', history: '', ifWrong: '' });
   }
-  const MK = plan && plan.strat && plan.strat.mkt;
+  const MK = plan && plan.strat && plan.strat.mkt; const SP0 = (C.find(c => c.ind && c.ind.sp) || { ind: {} }).ind.sp;
   const DIPC = C.filter(c => c.hold && (c.hold.dip || c.code === '0050'));
-  if (MK && MK.dipExit && DIPC.length) items.unshift({ kind: 'dipsell', level: 'yellow', code: DIPC[0].code, name: DIPC.map(c => c.name).join('、'), title: '大盤已站回季線', action: `照「急跌買進」：${DIPC.map(c => c.name).join('、')} 明天開盤全部賣出，資金回到突破新高。`, why: '急跌買進只抓大跌後的反彈那段，站回季線就收手。', history: '2015 起 6 次急跌，買成交值前 10 大有 4 次比買 0050 好（樣本少）。', ifWrong: '' });
-  if (MK && MK.dipBuy && !DIPC.length) { const L = (MK.dipList || []).map(x => x.name).join('、'); items.unshift({ kind: 'dipbuy', level: 'yellow', title: `大盤比季線低 10% 以上（約 ${fmt(MK.dipLine)} 以下）`, action: `照「急跌買進」：空手的錢平均分成 10 份，明天開盤買成交值前 10 大${L ? `（${L}）` : ''}；等大盤站回季線再全部賣。`, why: '大跌後的反彈常常很快，成交值最大的股票反彈通常比大盤多。突破新高這時已經空手，這筆錢先放這裡。', history: '2016–2026 回測：急跌改買成交值前 10 大，整套年化比買 0050 多約 3 個百分點；但只有 6 次急跌，2018、2024 年那兩次比 0050 差。', ifWrong: '如果跌不回頭（像 2008 年），會比買 0050 虧更多；照規則抱到大盤站回季線，不另外停損。' }); }
-  if (MK && MK.stop120 && C.some(c => !(c.hold.dip || c.code === '0050'))) items.unshift({ kind: 'mkstop', level: 'red', title: `大盤跌破 120 日線（約 ${fmt(Math.round(MK.ma120))}）3%`, action: '照「突破新高」的大盤濾網：持股全部出場、先不買，等大盤站回 120 日線再開始。',
-    why: '大盤濾網是這套規則裡唯一能明顯降低回檔的部分（回測最大回檔從 −45% 降到 −37% 左右，報酬還變高）。', history: '', ifWrong: '如果出場後大盤馬上反彈，等站回再進場，少賺一段是為了避開大跌。' });
-  if (!items.length) items.push({ kind: 'ok', level: 'green', title: '持股配置目前沒問題', action: '照每檔卡片上的防守價和轉強線操作即可。', why: `沒有單檔超過 ${Math.round(cap * 100)}%，也沒有需要換掉的弱勢股。`, history: '', ifWrong: '' });
-  return { items, strong, bull, cap };
+  if (MK && MK.dipExit && DIPC.length) items.unshift({ kind: 'dipsell', level: 'red', short: `大盤站回季線：急跌買的股票${nextOpenTxt(SP0)}全部賣`, code: DIPC[0].code, name: DIPC.map(c => c.name).join('、'), title: '大盤已站回季線', action: `照「急跌買進」：${DIPC.map(c => c.name).join('、')} ${nextOpenTxt(SP0)}全部賣出，資金回到突破新高。`, why: '急跌買進只抓大跌後的反彈那段，站回季線就收手。', history: DIP_HIST, ifWrong: '' });
+  if (MK && MK.dipBuy && !DIPC.length) { const L = (MK.dipList || []).map(x => x.name).join('、'); items.unshift({ kind: 'dipbuy', level: 'yellow', short: '大盤急跌：空手的錢平均買成交值前 10 大', title: `大盤比季線低 10% 以上（約 ${fmt(MK.dipLine)} 以下）`, action: `照「急跌買進」：空手的錢平均分成 10 份，明天開盤買成交值前 10 大${L ? `（${L}）` : ''}；等大盤站回季線再全部賣。`, why: '大跌後的反彈常常很快，成交值最大的股票反彈通常比大盤多。突破新高這時已經空手，這筆錢先放這裡。', history: DIP_HIST, ifWrong: '如果跌不回頭（像 2008 年），會比買 0050 虧更多；照規則抱到大盤站回季線，不另外停損。' }); }
+  if (MK && MK.stop120 && C.some(c => !(c.hold.dip || c.code === '0050'))) items.unshift({ kind: 'mkstop', level: 'red', short: '大盤跌破 120 日線 3%，持股全部出場', caveat: C.some(c => !(c.hold.dip || c.code === '0050') && !c.hold.byRule) ? CAVEAT_ALL : '', title: `大盤跌破 120 日線（約 ${fmt(Math.round(MK.ma120))}）3%`, action: '照「突破新高」的大盤濾網：持股全部出場、先不買，等大盤站回 120 日線再開始。',
+    why: '大盤濾網是這套規則裡唯一能明顯降低回檔的部分（回測裡加了它，最大回檔明顯變小，報酬還變高；加了之後最大回檔仍約 −33%～−39%）。', history: '', ifWrong: '如果出場後大盤馬上反彈，等站回再進場，少賺一段是為了避開大跌。' });
+  // 同一檔只留一條：有賣出類的建議（賣點、月線跌破季線、大盤濾網全部出場…）就不再另外提醒「偏集中」，免得一句說賣、一句說不用動
+  const SELLK = new Set(['sellsig', 'brksell', 'dipsell', 'switch']);
+  const allOut = items.some(x => x.kind === 'mkstop'), sellCodes = new Set(items.filter(x => SELLK.has(x.kind) && x.code).map(x => x.code)), used = new Set(), out = [];
+  for (const x of items) { if (x.kind === 'conc' && (allOut || sellCodes.has(x.code))) continue;
+    if (x.code && x.kind !== 'dipsell') { if (used.has(x.code)) continue; used.add(x.code); } out.push(x); }
+  items.length = 0; items.push(...out);
+  if (!items.length) items.push({ kind: 'ok', level: 'green', short: '今天不用動', title: '持股目前沒有要處理的事', action: '照每檔卡片上的防守價和轉強線操作即可。', why: '沒有出現照規則的賣點，也沒有哪一檔占比特別高。', history: '', ifWrong: '' });
+  return { items, strong, bull, cap, note: FOOT };
 }

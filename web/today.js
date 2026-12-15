@@ -201,9 +201,12 @@
     const cards = P.cards.filter(c => !c.error && c.hold);
     const bad = P.cards.filter(c => c.error);
     // 一句話總結：導師有要處理的事就講要處理的事，不再說「不用動作」
-    const ACT = (P.advice && P.advice.items || []).filter(x => (x.level === 'red' || x.level === 'yellow') && x.kind !== 'ok' && x.kind !== 'hold');
-    const sells = ACT.filter(x => /sell|stop|trim/.test(x.kind) && x.name).map(x => x.name), dipB = ACT.some(x => x.kind === 'dipbuy');
-    const hl = ACT.length ? { level: 'red', text: `今天要處理 ${ACT.length} 件事：${[sells.length ? `賣 ${[...new Set(sells)].join('、')}` : '', dipB ? '空手的錢可以買成交值前 10 大（急跌買進）' : '', ACT.filter(x => !/sell|stop|trim|dipbuy/.test(x.kind)).map(x => x.title).slice(0, 2).join('、')].filter(Boolean).join('；')}。細節看下面「導師建議」。` } : h;
+    const ACT = (P.advice && P.advice.items || []).filter(x => (x.level === 'red' || x.level === 'yellow') && x.kind !== 'ok' && x.kind !== 'hold' && x.kind !== 'conc' && !x.pending); // 「偏集中」只是提醒、盤中暫時碰到賣點還沒收盤確認：都不算要處理的事
+    const PEND = [...new Set((P.advice && P.advice.items || []).filter(x => x.pending && x.name).map(x => x.name))];
+    const pendTxt = PEND.length ? `${PEND.join('、')} 盤中暫時碰到賣點，收盤還成立才算數` : '';
+    const sells = ACT.filter(x => /sell/.test(x.kind) && x.name).map(x => x.name), dipB = ACT.some(x => x.kind === 'dipbuy'), mkS = ACT.some(x => x.kind === 'mkstop');
+    const hl = ACT.length ? { level: 'red', text: `今天要處理 ${ACT.length} 件事：${[mkS ? '大盤跌破 120 日線 3%，持股全部出場' : '', sells.length ? `照規則該賣 ${[...new Set(sells)].join('、')}` : '', dipB ? '空手的錢可以買成交值前 10 大（急跌買進）' : '', ACT.filter(x => !/sell|stop|dipbuy/.test(x.kind)).map(x => x.title).slice(0, 2).join('、')].filter(Boolean).join('；')}。${pendTxt ? pendTxt + '。' : ''}細節看下面「導師建議」。` }
+      : pendTxt ? { level: h.level, text: `${h.text}（${pendTxt}，細節看下面「導師建議」）` } : h;
     const top = `<div class="brief b-${hl.level}"><div class="bt">${hl.level === 'red' ? '🔔' : '✅'} ${esc(hl.text)}</div>
       <div class="bs">${P.marketOpen ? '盤中' : '最近收盤'}｜更新 ${esc(new Date(P.at).toLocaleTimeString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false }).slice(0, 5))}<button id="pRefresh" class="ghost small">重新把脈</button></div></div>`;
     const port = cards.length ? `<div class="port">
@@ -223,8 +226,9 @@
     const A = P.advice; if (!A || !A.items) return '';
     // 先講今天要做什麼（一句話），細節和原因收在「怎麼做、為什麼」
     const card = code => (P.cards || []).find(c => c.code === code);
-    const today = x => { const c = card(x.code); const px = c && c.price;
-      if (x.kind === 'trim') { const sh = x.sh >= 1000 ? Math.floor(x.sh / 1000) * 1000 : x.sh; return px && x.price && px >= x.price * 0.995 ? `今天賣 ${fmt(sh, 0)} 股，比重降到 ${Math.round(A.cap * 100)}% 以下` : `今天先不動，漲到 ${fmt(x.price)} 再賣 ${fmt(sh, 0)} 股`; }
+    // 一句話由 shared/doctor.js 的 advise 產生（x.short），這裡不再自己拼，免得和詳細說明講的不一樣；下面是舊資料沒有 short 時的後備
+    const today = x => { if (x.short) return x.short;
+      if (x.kind === 'conc' || x.kind === 'trim') return '這檔占你持股比例偏高（提醒，不用賣）';
       if (x.kind === 'sellsig') return `出現賣點，今天賣一半（${fmt(x.sh, 0)} 股）`;
       if (x.kind === 'switch') return '今天可以賣出，換到強勢股';
       if (x.kind === 'switch-wait') return '今天續抱，不殺低換股';
@@ -238,13 +242,13 @@
     const listed = new Set(A.items.map(x => x.code).filter(Boolean)); const ST4 = ['多頭強', '多頭整理', '空頭反彈', '空頭'];
     const HC = (P.cards || []).filter(c => !c.error && c.hold); const tot = HC.reduce((a, c) => a + c.hold.value, 0);
     const extra = HC.filter(c => !listed.has(c.code)).map(c => { const w = tot ? c.hold.value / tot : 0; const lv = k => (c.levels || []).find(l => l.key === k); const lo = lv('lo20'), m20 = lv('m20');
-      const why = [`占持股 ${Math.round(w * 100)}%（上限 ${Math.round(A.cap * 100)}%）`, '沒有出現回測有效的賣點', w < 0.03 ? '比重很小（不到 3%），不需要換股' : c.light === 'red' ? '' : '不算弱勢股'].filter(Boolean).join('，');
+      const why = [`占持股 ${Math.round(w * 100)}%`, '沒有出現照規則的賣點'].filter(Boolean).join('，');
       return { kind: 'hold', level: 'green', code: c.code, name: c.name, title: `${c.name}：今天不用動`,
         action: `續抱。${lo ? `防守價 ${fmt(lo.price)}（近 20 個交易日低點），收盤跌破再處理。` : ''}${m20 ? `20 日線 ${fmt(m20.price)}。` : ''}`,
         why: why + (c.ind && c.ind.state != null ? `。K 棒目前是「${ST4[c.ind.state]}」。` : '。') }; });
     const ITEMS = A.items.filter(x => !(x.kind === 'ok' && extra.length)).concat(extra);
     const it = ITEMS.map(x => `<div class="adv a-${x.level}">
-      <div class="at">${x.level === 'red' ? '🔴' : x.level === 'yellow' ? '🟡' : '🟢'} ${x.name ? esc(x.name) + '：' : ''}<b>${esc(today(x))}</b></div>${(() => { const c = x.code && HC.find(c => c.code === x.code); return c && c.hold.refTxt ? `<div class="small muted">${esc(c.hold.refTxt)}</div>` : ''; })()}
+      <div class="at">${x.level === 'red' ? '🔴' : x.level === 'yellow' ? '🟡' : '🟢'} ${x.name ? esc(x.name) + '：' : ''}<b>${esc(today(x))}</b></div>${(() => { const c = x.code && HC.find(c => c.code === x.code); return c && c.hold.refTxt ? `<div class="small muted">${esc(c.hold.refTxt)}</div>` : ''; })()}${x.caveat ? `<div class="small muted">※ ${esc(x.caveat)}</div>` : ''}
       <details><summary>怎麼做、為什麼？</summary>
         <p><b>${esc(x.title)}</b></p><p><b>怎麼做：</b>${esc(x.action)}</p>
         <p><b>白話：</b>${esc(x.why)}</p>${x.history ? `<p><b>歷史上：</b>${esc(x.history)}</p>` : ''}${x.ifWrong ? `<p><b>如果判斷錯：</b>${esc(x.ifWrong)}</p>` : ''}
@@ -252,8 +256,9 @@
     const S = []; // 強勢股觀察名單（換股候選）沒有回測證明，已拿掉
     const st = S.length ? `<details class="strong"><summary>強勢股觀察名單（換股候選，${esc((P.plan && P.plan.d) || '')} 收盤）</summary>
       <div class="scroll"><table class="tbl"><tr><th>股票</th><th>收盤</th><th>半年漲幅</th><th>近 20 個交易日</th><th>20 日線</th></tr>${S.map(s => `<tr><td><a href="pulse.html#${esc(s.code)}">${esc(s.name)} ${esc(s.code)}</a></td><td>${fmt(s.close)}</td><td class="upc">${pct(s.r120, 0)}</td><td class="${cls(s.r20)}">${pct(s.r20)}</td><td>${fmt(s.m20)}</td></tr>`).join('')}</table></div>
-      <p class="muted small">條件：半年漲幅最強、長線趨勢向上、在季線上、還沒過熱。<b>這不是買進訊號</b>：回測中這類股票平均報酬高，但一半以上 20 個交易日後是跌的，20 個交易日內跌逾 20% 的機率約 9%。換進去要設防守價（20 日線或近 20 個交易日低點），買點建議等拉回 20 日線附近。</p></details>` : '<p class="muted small">強勢股觀察名單：等收盤更新程式跑完後出現。</p>';
-    return `<div class="mentor"><h3>導師建議 <span class="muted small">大盤${A.bull === false ? '在季線下（空頭）' : A.bull ? '在季線上（多頭）' : ''}｜單檔上限 ${Math.round(A.cap * 100)}%</span></h3><p class="muted small advlegend">燈號是這檔持股今天要你注意的程度（不是漲跌）：🔴 <b>紅燈</b>＝風險高，今天要處理（一檔占持股超過 50%，或出現回測證明危險的賣點）；🟡 <b>黃燈</b>＝要留意，照建議裡的條件做（比重超過上限、一般賣點、偏弱股）；🟢 <b>綠燈</b>＝今天不用動，照防守價續抱。點「怎麼做、為什麼？」看價位和原因。</p>${it}${st}</div>`;
+      <p class="muted small">條件：半年漲幅最強、長線趨勢向上、在季線上、還沒過熱。<b>這不是買進訊號</b>：回測中這類股票平均報酬高，但一半以上 20 個交易日後是跌的，20 個交易日內跌逾 20% 的機率約 9%。換進去要設防守價（20 日線或近 20 個交易日低點），買點建議等拉回 20 日線附近。</p></details>` : '';
+    const foot = `<p class="muted small advfoot">${esc(A.note || '以上是照規則算出來的提示，不是針對你個人的投資建議。')}</p>`;
+    return `<div class="mentor"><h3>導師建議${A.bull == null ? '' : ` <span class="muted small">大盤${A.bull ? '在季線上（多頭）' : '在季線下（空頭）'}</span>`}</h3><p class="muted small advlegend">燈號是這檔持股今天要你注意的程度（不是漲跌）：🔴 <b>紅燈</b>＝照規則已經出現賣點（以收盤為準），句子裡會寫是哪一天出現的、什麼時候賣；🟡 <b>黃燈</b>＝提醒，還不用賣（盤中暫時碰到賣點但還沒收盤、或某一檔占持股比例偏高），大盤急跌時的買進提示也用黃燈；🟢 <b>綠燈</b>＝今天不用動，照防守價續抱。點「怎麼做、為什麼？」看價位和原因。</p>${it}${st}${foot}</div>`;
   }
 
   async function loadPulse(force) {

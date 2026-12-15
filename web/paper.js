@@ -150,8 +150,10 @@
     const lots = px => Math.max(1, Math.floor(per / (px * 1000)));
     // 模擬操作只講「今天要做什麼」，一句話＋一鍵帶入
     const todayAct = x => { const q = Q[x.code] || {}; const px = q.price; const p = P.find(y => y.code === x.code);
-      if (x.kind === 'trim') { const sh = x.sh >= 1000 ? Math.floor(x.sh / 1000) * 1000 : x.sh; const ready = px && x.price && px >= x.price * 0.995;
-        return ready ? { t: `今天賣出 ${fmt(sh, 0)} 股，把比重降到 ${Math.round(A.cap * 100)}% 以下`, sell: [x.code, sh] } : { t: `今天先不動；漲到 ${fmt(x.price)} 再賣 ${fmt(sh, 0)} 股` }; }
+      // 一句話用 shared/doctor.js 算好的 x.short（和「今日」頁同一句）；「偏集中」只是提醒、盤中還沒收盤確認的賣點：都沒有「帶入賣出」
+      if (x.kind === 'conc' || x.kind === 'trim') return { t: x.short || '這檔占你持股比例偏高（提醒，不用賣）' };
+      if (x.pending) return { t: x.short || '盤中暫時碰到賣點，收盤還成立才算數' };
+      if (x.short) return { t: x.short, sell: x.kind === 'sellsig' ? [x.code, x.sh] : x.kind === 'brksell' && p ? [x.code, +p.shares] : null };
       if (x.kind === 'sellsig') return { t: `出現賣點，今天賣一半（${fmt(x.sh, 0)} 股）`, sell: [x.code, x.sh] };
       if (x.kind === 'switch') return { t: `今天賣出${p ? ` ${fmt(+p.shares, 0)} 股` : ''}，錢換到強勢股`, sell: p ? [x.code, +p.shares] : null };
       if (x.kind === 'switch-wait') return { t: '今天續抱，不換股' };
@@ -163,10 +165,10 @@
     // 沒有需要動作的模擬持股也列出來（綠燈）
     const PC = ((S.pulse && S.pulse.cards) || []).filter(c => !c.error && c.hold); const listed = new Set(((A && A.items) || []).map(x => x.code).filter(Boolean)); const totV = PC.reduce((a, c) => a + c.hold.value, 0);
     const extra = PC.filter(c => !listed.has(c.code)).map(c => { const lo = (c.levels || []).find(l => l.key === 'lo20'); const w = totV ? c.hold.value / totV : 0;
-      return { kind: 'hold', level: 'green', code: c.code, name: c.name, title: `${c.name}：今天不用動`, why: `占持股 ${Math.round(w * 100)}%，沒有出現回測有效的賣點${w < 0.03 ? '，比重很小不需要換股' : ''}。${lo ? `防守價 ${fmt(lo.price)}（近 20 個交易日低點），收盤跌破再處理。` : ''}` }; });
+      return { kind: 'hold', level: 'green', code: c.code, name: c.name, title: `${c.name}：今天不用動`, why: `占持股 ${Math.round(w * 100)}%，沒有出現照規則的賣點。${lo ? `防守價 ${fmt(lo.price)}（近 20 個交易日低點），收盤跌破再處理。` : ''}` }; });
     const AI = A && A.items ? A.items.filter(x => !(x.kind === 'ok' && extra.length)).concat(extra) : extra;
     const adv = AI.length ? AI.map(x => { const d = x.kind === 'hold' ? { t: '今天不用動，續抱' } : todayAct(x);
-      return `<div class="adv a-${x.level}"><div class="at">${x.level === 'red' ? '🔴' : x.level === 'yellow' ? '🟡' : '🟢'} ${esc(x.name || '')}${x.name ? '：' : ''}<b>${esc(d.t)}</b>${d.sell ? ` <button class="small" data-qsell="${esc(d.sell[0])}" data-sh="${d.sell[1]}">帶入賣出</button>` : ''}</div>${(() => { const c = x.code && PC.find(c => c.code === x.code); return c && c.hold.refTxt ? `<div class="small muted">${esc(c.hold.refTxt)}</div>` : ''; })()}<details><summary>為什麼？</summary><p>${esc(x.title)}。${esc(x.why)}</p>${x.history ? `<p class="small muted">${esc(x.history)}</p>` : ''}</details></div>`; }).join('') : (P.length ? '<p class="muted small">模擬持股今天不用動。</p>' : '');
+      return `<div class="adv a-${x.level}"><div class="at">${x.level === 'red' ? '🔴' : x.level === 'yellow' ? '🟡' : '🟢'} ${esc(x.name || '')}${x.name ? '：' : ''}<b>${esc(d.t)}</b>${d.sell ? ` <button class="small" data-qsell="${esc(d.sell[0])}" data-sh="${d.sell[1]}">帶入賣出</button>` : ''}</div>${(() => { const c = x.code && PC.find(c => c.code === x.code); return c && c.hold.refTxt ? `<div class="small muted">${esc(c.hold.refTxt)}</div>` : ''; })()}${x.caveat ? `<div class="small muted">※ ${esc(x.caveat)}</div>` : ''}<details><summary>為什麼？</summary><p>${esc(x.title)}。${x.action ? esc(x.action) : ''}${esc(x.why)}</p>${x.history ? `<p class="small muted">${esc(x.history)}</p>` : ''}</details></div>`; }).join('') + '<p class="muted small">以上是照規則算出來的提示，不是針對你個人的投資建議。</p>' : (P.length ? '<p class="muted small">模擬持股今天不用動。</p>' : '');
     // 波段持有到期提醒（波段買點抱 40 個交易日，約 8 週）
     // 抱了幾個交易日：用加權指數有交易的日子來數（含國定假日、颱風假），不是日曆天
     const due = P.filter(p => p.signal === 'swing' && p.first_buy).map(p => ({ p, days: tdays(p.first_buy) })).filter(x => x.days != null);
@@ -175,7 +177,7 @@
       return `<tr><td><a href="chart.html#${esc(x.code)}">${esc(x.name)} ${esc(x.code)}</a> <span class="tag" style="background:#ff1f1f;color:#fff">${x.rules.includes('P') ? '恐慌日' : ''}${x.rules.includes('A') ? '強勢急殺' : ''}</span></td><td>${fmt(x.close)}</td><td>${q.price ? fmt(q.price) : '—'}</td><td>${has ? '已持有' : `${lots(px)} 張（約 ${fmt(lots(px) * px * 1000, 0)}）`}</td><td>${has ? '' : `<button class="small" data-qbuy="${esc(x.code)}" data-lots="${lots(px)}">帶入下單</button>`}</td></tr>`; }).join('')}</table></div>
       <p class="muted small">系統規則：下午 1 點左右進場，抱 40 個交易日。每筆約總資產 10%（最多 10 萬），最多同時 10 檔。回測勝率約 85%，但也出現過單筆 −37%。</p>` : `<p class="muted small">${TD ? `${esc(TD.d)} 收盤沒有波段買點。` : '計畫還沒產生。'}沒有買點時，照回測把閒置資金放在大盤（例如 0050）表現最好。</p>`;
     return `<section class="block vttoday" id="vttoday"><h2>今天建議的操作 <span class="muted small">${TD ? `大盤${TD.bull ? '在季線上（多頭）' : TD.bull === false ? '在季線下（空頭）' : ''}` : ''}</span></h2>
-      ${P.length ? `<h3>模擬持股怎麼調整</h3><p class="muted small">燈號是這檔持股今天要你注意的程度（不是漲跌）：🔴 紅燈＝風險高，今天要處理；🟡 黃燈＝要留意，照建議的條件做；🟢 綠燈＝今天不用動。</p>${S.pulse ? adv : '<p class="muted small">導師建議計算中…</p>'}${dueH}${perHold()}` : ''}
+      ${P.length ? `<h3>模擬持股怎麼調整</h3><p class="muted small">燈號是這檔持股今天要你注意的程度（不是漲跌）：🔴 紅燈＝照規則已經出現賣點（以收盤為準），句子裡會寫是哪一天出現的、什麼時候賣；🟡 黃燈＝提醒，還不用賣（盤中暫時碰到賣點但還沒收盤、或某一檔占持股比例偏高）；🟢 綠燈＝今天不用動。</p>${S.pulse ? adv : '<p class="muted small">導師建議計算中…</p>'}${dueH}${perHold()}` : ''}
       <p class="muted small">波段／短線買點已拿掉：重新回測後，選股本身的好處很小（勝率高主要是大跌後的時機）。</p>
       <div id="buyList" class="hidden"></div></section>`;
   }
@@ -225,9 +227,9 @@
     const P = S.positions || []; if (!P.length) return ''; const Q = S.quotes || {}; const A = (S.pulse && S.pulse.advice && S.pulse.advice.items) || []; const cards = (S.pulse && S.pulse.cards) || [];
     const tot = +S.account.cash + P.reduce((a, p) => a + pv(p, (Q[p.code] || {}).price), 0);
     const rows = P.map(p => { const q = Q[p.code] || {}; const px = q.price || +p.cost / +p.shares; const g = px * +p.shares / +p.cost - 1; const w = px * +p.shares / tot; const a = A.find(x => x.code === p.code); const c = cards.find(x => x.code === p.code);
-      let act; if (a) { const t = { sellsig: `出現賣點，賣一半（${fmt(a.sh, 0)} 股）`, trim: `比重太高，減碼 ${fmt(a.sh, 0)} 股`, switch: '偏弱，可以賣出換強勢股', 'switch-wait': '偏弱，但先續抱不殺低' }[a.kind] || a.title; act = t; }
+      let act; if (a) { const t = a.short || { sellsig: `出現賣點，賣一半（${fmt(a.sh, 0)} 股）`, switch: '偏弱，可以賣出換強勢股', 'switch-wait': '偏弱，但先續抱不殺低' }[a.kind] || a.title; act = t; }
       else { const lv = c && c.levels ? c.levels.find(l => l.key === 'lo20') : null; act = '續抱' + (lv ? `：跌破 ${fmt(lv.price)} 再處理` : ''); if (c && (c.sells || []).length && window.SellSig && !SellSig.good(c.sells).length) act += `（有${c.sells.map(t => SellSig.TYPES[t].name).join('、')}，回測沒用）`; }
-      return `<tr><td><a href="chart.html#${esc(p.code)}">${esc(p.name)}</a></td><td class="${cls(g)}">${pct(g)}</td><td>${Math.round(w * 100)}%</td><td>${c ? esc(c.ind.stateName) : '—'}</td><td><b>${esc(act)}</b></td><td>${a && a.sh ? `<button class="small" data-qsell="${esc(p.code)}" data-sh="${a.sh}">帶入賣出</button>` : ''}</td></tr>`; });
+      return `<tr><td><a href="chart.html#${esc(p.code)}">${esc(p.name)}</a></td><td class="${cls(g)}">${pct(g)}</td><td>${Math.round(w * 100)}%</td><td>${c ? esc(c.ind.stateName) : '—'}</td><td><b>${esc(act)}</b></td><td>${a && a.sh && !a.pending && /sell/.test(a.kind) ? `<button class="small" data-qsell="${esc(p.code)}" data-sh="${a.sh}">帶入賣出</button>` : ''}</td></tr>`; });
     return `<h3>每一檔今天怎麼做</h3><div class="scroll"><table class="tbl mct"><tr><th>股票</th><th>損益</th><th>占總資產</th><th>狀態</th><th>今天</th><th></th></tr>${rows.join('')}</table></div>${S.pulse ? '' : '<p class="muted small">建議計算中…</p>'}`;
   }
   let TD = null, TDL = false;

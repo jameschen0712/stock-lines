@@ -247,7 +247,7 @@
   }
   function ordHtml(P, O, T) {
     ORDLIST = []; if (!O) return '';
-    const refLab = P.marketOpen ? '現價' : '收盤', tags = x => [x.lu ? '<b class="olu">今天收盤漲停</b>' : '', x.wk === 1 ? '<b class="upc">週三線✓</b>' : x.wk === 0 ? '<span class="dnc">週三線✗</span>' : '', x.nw || x.wk === -1 ? '<span class="onw">新股</span>' : '', x.held ? '<span class="muted">已持有</span>' : ''].filter(Boolean).join('｜');
+    const refLab = P.marketOpen ? '現價' : '收盤', tags = x => [x.since ? `<span class="muted">${x.since === 'earlier' ? '買點更早就出現，今天又創新高' : `買點在 ${+x.since.slice(5, 7)}/${+x.since.slice(8, 10)}，今天又創新高`}</span>` : '', x.lu ? '<b class="olu">今天收盤漲停</b>' : '', x.wk === 1 ? '<b class="upc">週三線✓</b>' : x.wk === 0 ? '<span class="dnc">週三線✗</span>' : '', x.nw || x.wk === -1 ? '<span class="onw">新股</span>' : '', x.held ? '<span class="muted">已持有</span>' : ''].filter(Boolean).join('｜');
     const put = x => { if (!ORDLIST.some(y => y.code === x.code)) ORDLIST.push({ code: x.code, name: x.name }); }; // 上一檔／下一檔照卡片由上到下：先賣後買
     const row = (x, o) => { put(x); return `<div class="ordr" data-ord="${esc(x.code)}" role="button" tabindex="0"><span class="on">${o.star ? '<b class="upc">★</b> ' : ''}<b>${esc(x.name)}</b> <span class="cd">${esc(x.code)}</span>${o.sub ? `<span class="sub">${o.sub}</span>` : ''}</span><span class="oq">${o.qty ? `<b>${o.qty}</b>` : ''}<span class="sub">${o.px}</span></span></div>`; };
     const sellRow = x => row(x, { sub: esc(x.why), qty: lotTxt(x.shares), px: `${refLab} ${fmt(x.ref)}` });
@@ -264,9 +264,9 @@
     if (!O.mk.known) buy = '<p class="muted ordnone">大盤資料還沒更新，先不列。</p>';
     else if (!O.mk.ok) buy = `<p class="ordwarn">${O.mk.stop120 ? '大盤濾網沒過（加權跌破 120 日線 3%）' : '大盤濾網沒過（加權在季線下）'}，照規則${T.day}不買。</p>` + (O.nRef ? `<details class="ordmore"><summary>只供參考的名單 ${O.nRef} 檔</summary>${O.refOnly.map(x => buyRow(x, false)).join('')}${O.nRef > O.refOnly.length ? `<p class="muted small">只列成交值最大的 ${O.refOnly.length} 檔。</p>` : ''}</details>` : '');
     else if (O.stars.length) buy = `<p class="muted small">照成交值大的先買，補到 10 檔；<b class="upc">★</b> 是照策略會買的。${O.per ? '' : '還沒設定資金，所以沒寫股數（按右上角「資金」設定，每檔會照 1/10 算）。'}</p>` + O.stars.map(x => buyRow(x, true)).join('');
-    else buy = `<p class="muted ordnone">${O.nNew ? `這次收盤有 ${O.nNew} 檔新買點，但${O.full ? '你的 10 檔名額已經滿了' : '現金不夠再買一檔'}，照規則不買。` : '這次收盤沒有新買點。'}</p>`;
+    else buy = `<p class="muted ordnone">${O.nNew ? `這次收盤有 ${O.nNew} 檔符合買進條件，但${O.full ? '你的 10 檔名額已經滿了' : '現金不夠再買一檔'}，照規則不買。` : '這次收盤沒有符合買進條件的股票。'}</p>`;
     if (O.dip) { nBuy += O.dip.items.length; buy += `<p class="ordwarn">但「急跌買進」的條件成立：大盤比季線低 10% 以上，空手的錢平均買成交值前 10 大，等大盤站回季線再全部賣。</p>` + O.dip.items.map(x => row(x, { sub: '急跌買進', qty: x.shares ? '約 ' + lotTxt(x.shares) : '', px: `收盤 ${fmt(x.close)}` })).join(''); }
-    if (O.mk.ok && O.nRest) buy += `<details class="ordmore"><summary>其他新買點 ${O.nRest} 檔（名額滿了或已持有，照規則不買）</summary>${O.rest.map(x => buyRow(x, false)).join('')}${O.nRest > O.rest.length ? `<p class="muted small">只列成交值最大的 ${O.rest.length} 檔。</p>` : ''}</details>`;
+    if (O.mk.ok && O.nRest) buy += `<details class="ordmore"><summary>其他符合買進條件的 ${O.nRest} 檔（名額滿了或已持有，照規則不買）</summary>${O.rest.map(x => buyRow(x, false)).join('')}${O.nRest > O.rest.length ? `<p class="muted small">只列成交值最大的 ${O.rest.length} 檔。</p>` : ''}</details>`;
     const anyLu = [...O.stars, ...O.rest, ...O.refOnly].some(x => x.lu);
     return `<div class="ord"><h3 class="ordt">🧾 ${esc(T.title)}</h3>
       ${T.sub || O.per ? `<p class="muted small ordsub">${[T.sub ? esc(T.sub) : '', O.per ? `每檔約 ${fmt(O.per, 0)} 元（${O.cash != null ? '現金＋持股' : '總資金'} ${fmt(O.equity, 0)} 的 1/10）` : ''].filter(Boolean).join('｜')}</p>` : ''}

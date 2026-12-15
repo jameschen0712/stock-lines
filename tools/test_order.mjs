@@ -7,7 +7,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? '  ✓ ' : '  ✗ ') + m)
 const D = '2026-12-15'; // 週二
 const mkt = o => ({ above60: true, stop120: false, close: 28000, ma60: 27000, ma120: 26000, dipBuy: false, dipExit: true, dipLine: 24300, dipList: ['2330 台積電 1550', '2317 鴻海 230.5', '2454 聯發科 1430'].map(s => { const [code, name, close] = s.split(' '); return { code, name, close: +close }; }), ...o });
 const NEW = [['3481', '群創', 17.05, 2513462025, 0, 0, 0], ['3363', '上詮', 457.5, 1662230315, 0, 1, 1], ['3006', '晶豪科', 118, 1442964011, 0, 1, 1], ['3563', '牧德', 512, 900000000, 1, 0, -1], ['3455', '由田', 96.3, 700000000, 0, 0, 1], ['6116', '彩晶', 8.9, 600000000, 0, 0, 0]];
-const plan = (m = {}, list = NEW) => ({ d: D, strat: { brk: [{ code: '8299', name: '群聯', close: 1450, chg: 0.099, val20: 9e9, new: false }, { code: '3481', name: '群創', close: 17.05, chg: 0.03, val20: 2.5e9, new: true }], mkt: mkt(m), near: list ? { brkNew: { d: D, list } } : {} }, port: {} });
+const plan = (m = {}, list = NEW) => ({ d: D, strat: { brk: (m.above60 === false || m.stop120) ? [] : [{ code: '8299', name: '群聯', close: 1450, chg: 0.099, val20: 9e15, new: false }, ...(list || NEW).map(z => ({ code: z[0], name: z[1], close: z[2], chg: z[5] ? 0.099 : 0.03, val20: z[3], new: true }))].sort((x, y) => y.val20 - x.val20), /* 回測用的名單＝新買點＋更早就出現買點、今天又創新高的（群聯）；大盤濾網沒過時是空的 */ mkt: mkt(m), near: list ? { brkNew: { d: D, list } } : {} }, port: {} });
 // 假日線：前面平盤、最後一路跌；cut＝月線跌破季線之後再過幾天（0＝最後一根才跌破）
 function hist(base, cut) { const C = []; for (let i = 0; i < 260; i++) C.push(i < 200 ? base : base * (1 - (i - 199) * 0.012)); const s = (n, k) => { let t = 0; for (let j = k - n + 1; j <= k; j++) t += C[j]; return t / n; };
   let k = 200; while (!(s(20, k) < s(60, k))) k++; const n = k + cut + 1; const t0 = Date.parse('2026-01-01'); return C.slice(0, n).map((c, i) => ({ d: new Date(t0 + (i - n + 349) * 864e5).toISOString().slice(0, 10), o: c, h: c, l: c, c, v: 1000, ref: null })); }
@@ -23,11 +23,11 @@ console.log('一、Telegram（worker 的 mentorPlan：shared/mentor.js advise �
   ok(r.V.sells.length === 1 && r.V.sells[0].code === '2303' && r.V.late.length === 1 && r.V.late[0].code === '2337', '這次收盤才出現的賣點放「開盤賣」，更早就該賣的另外列');
   ok(r.V.stars.length === r.A.buys.length && r.V.stars.every((b, i) => b.code === r.A.buys[i].code), `★ 和 mentor.js 算出來要買的完全相同（${r.V.stars.length} 檔）`);
   ok(/明天（12\/16 週三）開盤的單/.test(r.s) && /今天收盤漲停/.test(r.s) && /約 7% 開盤就漲停買不到/.test(r.s) && /chart\.html#3481/.test(r.s), '標題、漲停標籤與小字、K 線圖連結'); }
-{ const r = tg('只有買（沒有持股）', [], 1000000, plan()); ok(r.V.sells.length === 0 && r.V.stars.length === 6 && /沒有要賣的/.test(r.s), '沒有持股：沒有要賣的，6 檔新買點都買'); }
+{ const r = tg('只有買（沒有持股）', [], 1000000, plan()); ok(r.V.sells.length === 0 && r.V.stars.length === 7 && /沒有要賣的/.test(r.s), '沒有持股：沒有要賣的，7 檔符合條件的都買（含買點更早就出現的群聯）'); }
 { const r = tg('大盤濾網沒過（加權在季線下）', [POS[2]], 800000, plan({ above60: false })); ok(r.V.stars.length === 0 && r.V.nRef === 6 && /大盤濾網沒過（加權在季線下），照規則明天不買/.test(r.s), '不買，名單只供參考'); }
 { const r = tg('大盤跌破 120 日線 3%（stop120）', POS, 600000, plan({ above60: false, stop120: true })); ok(r.V.sells.length + r.V.late.length === 3 && /照規則持股全部賣出/.test(r.s) && r.V.stars.length === 0, '持股全部賣出、不買'); }
 { const r = tg('急跌買進', [], 900000, plan({ above60: false, dipBuy: true, dipExit: false })); ok(r.V.dip && r.V.dip.items.length === 3 && r.V.stars.length === 0, '大盤濾網沒過但急跌買進成立：列出成交值前幾大'); }
-{ const r = tg('舊的計畫資料（還沒有新買點名單）', [], 1000000, plan({}, null)); ok(!r.V.exact && /還沒有「新買點」名單/.test(r.s) && r.V.stars[0].lu === 1, '退回 strat.brk 並說明；漲停用漲幅 ≥ 9.5% 近似'); }
+{ const r = tg('舊的計畫資料（還沒有新買點名單）', [], 1000000, plan({}, null)); ok(!r.V.exact && /還沒有週三線、新股/.test(r.s) && r.V.stars[0].lu === 1, '退回 strat.brk 並說明；漲停用漲幅 ≥ 9.5% 近似'); }
 { const r = tg('10 檔名額滿了', Array.from({ length: 10 }, (_, i) => ({ ...POS[2], id: 20 + i, code: String(9900 + i), name: '持股' + i })), 500000, plan()); ok(r.V.stars.length === 0 && /名額已經滿了/.test(r.s), '名額滿了不買'); }
 tg('使用者自己下 /mentor：盤中', POS, 600000, plan(), { date: '2026-12-16', hm: '10:30' });
 
@@ -53,9 +53,9 @@ const S = { both: { plan: plan(), cards: CARDS, advice: ADV, funds: { capital: 1
   dip: { plan: plan({ above60: false, dipBuy: true, dipExit: false }), cards: [], advice: { items: [], strong: [] }, funds: { capital: 900000, cash: 900000 } },
   none: { plan: plan({}, []), cards: [CARDS[2]], advice: { items: [ADV.items[3]], strong: [] }, funds: { capital: 1000000, cash: null } } };
 { const O = fromPulse(S.both); ok(O.sells.map(x => x.code).join() === '2303' && O.late.map(x => x.code).join() === '2337' && !O.sells.some(x => x.code === '6770'), '已收盤確認的賣點才進單子：聯電進、旺宏（更早就該賣）另外提醒、力積電（盤中預告）不算');
-  ok(O.per === Math.round((600000 + CARDS.reduce((a, c) => a + c.hold.value, 0)) / 10) && O.stars.length === 6 && O.stars.every(b => b.shares > 0), `每檔金額＝（現金＋持股）÷ 10＝${O.per}，★ ${O.stars.length} 檔都有股數`); show('網站版的同一張單（有賣有買）', O); }
-{ const O = fromPulse(S.nofunds); ok(O.per == null && O.stars.length === 6 && O.stars.every(b => b.shares == null), '沒設定資金：照樣標 ★，不寫股數'); show('沒設定資金', O); }
-{ const O = fromPulse(S.buyonly); ok(O.per === 100000 && O.stars[0].shares === Math.floor(100000 / (17.05 * 1.001425)), `只有總資金：每檔 10 萬，群創 ${O.stars[0].shares} 股`); }
+  ok(O.per === Math.round((600000 + CARDS.reduce((a, c) => a + c.hold.value, 0)) / 10) && O.stars.length === 7 && O.stars.every(b => b.shares > 0), `每檔金額＝（現金＋持股）÷ 10＝${O.per}，★ ${O.stars.length} 檔都有股數`); show('網站版的同一張單（有賣有買）', O); }
+{ const O = fromPulse(S.nofunds); ok(O.per == null && O.stars.length === 7 && O.stars.every(b => b.shares == null), '沒設定資金：照樣標 ★，不寫股數'); show('沒設定資金', O); }
+{ const O = fromPulse(S.buyonly); ok(O.per === 100000 && O.stars[0].shares === Math.floor(100000 / (1450 * 1.001425)), `只有總資金：每檔 10 萬，群聯 ${O.stars[0].shares} 股`); }
 { const O = fromPulse(S.stop120); ok(O.sells.length === 3 && O.stars.length === 0 && O.nRef === 6, 'stop120：三檔持股全部進「開盤賣」，買的只供參考'); }
 { const O = fromPulse({ ...S.both, advice: { items: [{ ...ADV.items[0], since: '2026-12-16' }], strong: [] } }); ok(O.sells.length === 0 && O.pend.length === 1, '比計畫日還新的收盤才出現的賣點（收盤更新還沒跑完）：先提醒，不混進舊的單'); }
 ok(candidates(plan()).exact && FOOT.includes('先賣後買') && FOOT.includes('不要隔天追'), '底部小字是最新版');

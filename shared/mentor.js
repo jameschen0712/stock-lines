@@ -11,15 +11,24 @@ const sma = (a, n, k) => { let t = 0; for (let j = k - n + 1; j <= k; j++) t += 
 //   名單本身只看個股的 K 線，不含大盤濾網；大盤濾網由 advise／shared/order.js 另外判斷。
 //   lu 今天收漲停、wk 週三線（1 翻多／0 沒有／−1 上市太短）、nw 新股；exact＝是不是新買點名單。
 //   舊的計畫資料沒有 brkNew：退回 strat.brk（今天收盤創 20 日新高的全部，含更早就出現買點、今天再創新高的；沒有漲停價，用「收盤漲幅 ≥ 9.5%」近似漲停）
-export function candidates(plan) { const S = (plan && plan.strat) || {}, N = S.near && S.near.brkNew;
-  if (N && Array.isArray(N.list) && (!N.d || N.d === plan.d)) return { exact: true, list: N.list.map(z => ({ code: z[0], name: z[1], close: z[2], val20: z[3], nw: z[4] ? 1 : 0, lu: z[5] ? 1 : 0, wk: z[6] == null ? null : z[6] })) };
-  return { exact: false, list: (S.brk || []).map(x => ({ code: x.code, name: x.name, close: x.close, val20: x.val20, nw: null, lu: x.chg >= 0.095 ? 1 : 0, wk: null })) }; }
+// 買的候選名單＝回測用的那一份：今天收盤創 20 日新高、站上季線、月線在季線上、K 棒不是空頭反彈的全部（strat.brk，成交值大的先），
+//   不管 K 線圖上這檔是不是更早就出現過買點（回測就是這樣買：手上沒有、今天符合條件就可以買）。
+//   brkNew（今天收盤才出現的新買點）只用來補標籤：週三線、新股、收盤漲停；不在 brkNew 裡的，從 brkHeld 找出 K 線圖上的買點日（since），標「買點在 M/D，今天又創新高」。
+//   大盤濾網沒過時 strat.brk 是空的，這時用 brkNew 當「只供參考」的名單（order.js 不會拿它補名額）。
+export function candidates(plan) { const S = (plan && plan.strat) || {}, near = S.near || {}, N = near.brkNew, H = near.brkHeld;
+  const okN = N && Array.isArray(N.list) && (!N.d || N.d === plan.d), NM = new Map(okN ? N.list.map(z => [z[0], z]) : []);
+  const HM = new Map(H && Array.isArray(H.list) ? H.list.map(z => [z[0], z[2]]) : []);
+  const fromN = z => ({ code: z[0], name: z[1], close: z[2], val20: z[3], nw: z[4] ? 1 : 0, lu: z[5] ? 1 : 0, wk: z[6] == null ? null : z[6], since: null });
+  const B = S.brk || [];
+  if (B.length) return { exact: okN, list: B.map(x => { const z = NM.get(x.code); if (z) return { ...fromN(z), close: x.close, val20: x.val20 };
+    return { code: x.code, name: x.name, close: x.close, val20: x.val20, nw: null, lu: x.chg >= 0.095 ? 1 : 0, wk: null, since: okN ? (HM.get(x.code) || 'earlier') : null }; }) };
+  return { exact: okN, list: okN ? N.list.map(fromN) : [] }; }
 // 照名單補滿名額（買的邏輯只有這一份，網站「明天開盤的單」和 Telegram 共用）：
 //   keep 留下來的持股檔數、held 已持有的代號、per 每檔金額、avail 可以用的現金。
 //   per 是 null（沒設定資金）就只排名額、不算股數；avail 是 null（只知道總資金、不知道現金）就不受現金限制。
 export function fillBuys(L, { held, keep, per, avail }) { const buys = [];
   for (const x of L) { if (keep + buys.length >= SLOTS) break; if (held.has(x.code)) continue;
-    const base = { code: x.code, name: x.name, close: x.close, limit: Math.round(x.close * 1.1 * 100) / 100, why: '創 20 日新高、站上季線', lu: x.lu, wk: x.wk, nw: x.nw };
+    const base = { code: x.code, name: x.name, close: x.close, limit: Math.round(x.close * 1.1 * 100) / 100, why: '創 20 日新高、站上季線', lu: x.lu, wk: x.wk, nw: x.nw, since: x.since };
     if (per == null) { buys.push({ ...base, shares: null }); continue; }
     const amt = avail == null ? per : Math.min(per, avail); if (amt < per * 0.3) break; const sh = Math.floor(amt / (x.close * (1 + FEE))); if (sh < 1) continue;
     buys.push({ ...base, shares: sh }); if (avail != null) avail -= sh * x.close * (1 + FEE); }

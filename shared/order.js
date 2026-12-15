@@ -1,7 +1,7 @@
 // 「明天開盤的單」：收盤後看一張單、前一晚掛預約單、隔天開盤成交。網站（/api/pulse → 今日操作頁）和 Telegram（worker 的 mentorPlan）共用。
 // 這裡只是把現有的結果整理成一張單，**沒有任何買賣點規則**：
 //   賣：網站用 shared/doctor.js advise 的結果（已收盤確認的賣點；盤中預告 pending 不算），Telegram 用 shared/mentor.js advise 的 sells
-//   買：最新一個收盤才出現的新買點（shared/mentor.js candidates：每日更新照 K 線圖同一套狀態機算好的 strat.near.brkNew），
+//   買：回測用的名單（shared/mentor.js candidates：今天收盤符合突破新高條件的全部，strat.brk；brkNew／brkHeld 只拿來補標籤），
 //       大盤濾網（strat.mkt.above60／stop120）和補名額（shared/mentor.js fillBuys：最多補到 10 檔、每檔總資產 1/10）都沿用原本那一份
 import { candidates, fillBuys, lot, SLOTS, FEE, TAX } from './mentor.js';
 
@@ -17,7 +17,7 @@ const MAXLIST = 30;
 export const FOOT = '照規則，這些單是隔天開盤成交（可以前一晚掛預約單）。回測測過訊號當天就買賣：年化少 2～7 個百分點以上，不建議。開盤沒辦法下單的話，隔天中午到收盤前再買賣是可接受的替代做法，但要守三條：先賣後買、賣出的錢當天就拿去買；「大盤全賣」和「急跌買進」的進出場還是要在開盤做；中午已經漲停買不到就放棄、不要隔天追（這種情況越多，成績越會低於回測）。這是照規則算出來的提示，不是針對你個人的投資建議。';
 export const FOOT_TG = '照規則是隔天開盤成交（可以前一晚掛預約單）；訊號當天就買賣，回測年化少 2～7 個百分點以上，不建議。開盤沒辦法下單，隔天中午到收盤前再做也可以（先賣後買；大盤全賣和急跌買進還是要開盤做；中午已漲停就放棄）。照規則算的提示，不是投資建議。';
 export const LU_NOTE = '收盤漲停的買點，隔天開盤平均再跳空約 2.5%～2.9%，約 7% 開盤就漲停買不到（2016–2026 回測）。';
-const INEXACT = '這份計畫資料還沒有「新買點」名單，暫時列的是今天收盤創 20 日新高的全部股票（含更早就出現買點、今天再創新高的）；下一次收盤更新後只會列新買點。';
+const INEXACT = '這份計畫資料還沒有週三線、新股和「買點是不是今天才出現」的資料，下一次收盤更新後會補上；收盤漲停是用漲幅 9.5% 以上估的。';
 
 // 計畫日的下一個平日（國定假日這裡判斷不出來）
 export function nextOpen(d) { let t = Date.parse(d + 'T00:00:00Z'); do { t += 864e5; } while ([0, 6].includes(new Date(t).getUTCDay()));
@@ -42,11 +42,11 @@ export function titleOf(d, next, now, closed) {
 export function buyPart(plan, { held, keep, per, avail, hasDip }) {
   const mk = (plan && plan.strat && plan.strat.mkt) || null, C = candidates(plan);
   const stop120 = !!(mk && mk.stop120), below60 = !!mk && !mk.above60, ok = !!mk && !stop120 && !below60;
-  const tag = x => ({ code: x.code, name: x.name, close: x.close, lu: x.lu, wk: x.wk, nw: x.nw, held: held.has(x.code) || undefined });
+  const tag = x => ({ code: x.code, name: x.name, close: x.close, lu: x.lu, wk: x.wk, nw: x.nw, since: x.since, held: held.has(x.code) || undefined });
   const out = { mk: { ok, stop120, below60, known: !!mk }, exact: C.exact, nNew: C.list.length, stars: [], rest: [], nRest: 0, refOnly: [], nRef: 0, dip: null };
   if (!ok) { out.refOnly = C.list.slice(0, MAXLIST).map(tag); out.nRef = C.list.length; }
   else { const r = fillBuys(C.list, { held, keep, per, avail }); avail = r.avail; const S = new Set(r.buys.map(b => b.code));
-    out.stars = r.buys.map(b => ({ code: b.code, name: b.name, close: b.close, shares: b.shares, limit: b.limit, lu: b.lu, wk: b.wk, nw: b.nw }));
+    out.stars = r.buys.map(b => ({ code: b.code, name: b.name, close: b.close, shares: b.shares, limit: b.limit, lu: b.lu, wk: b.wk, nw: b.nw, since: b.since }));
     const rest = C.list.filter(x => !S.has(x.code)); out.rest = rest.slice(0, MAXLIST).map(tag); out.nRest = rest.length; out.full = keep + out.stars.length >= SLOTS; }
   // 急跌買進（和 shared/mentor.js advise 同一個條件）：加權比季線低 10%、手上沒有急跌部位 → 空手的錢平均買成交值前 10 大
   if (mk && mk.dipBuy && !hasDip && mk.dipList && mk.dipList.length) { const DL = mk.dipList.filter(x => !held.has(x.code)); const each = avail != null && avail > 0 ? avail / Math.max(1, DL.length) : null;
@@ -82,7 +82,7 @@ export function fromMentor(A, plan) {
   const row = p => ({ code: p.code, name: p.name, shares: p.shares, ref: p.last || null, why: p.short || p.why });
   const S = A.buys.filter(b => !b.dip), D = A.buys.filter(b => b.dip), SS = new Set(S.map(b => b.code)), held = new Set([...A.hold, ...A.sells].map(p => p.code));
   const mk = A.mk, stop120 = !!A.mkSell, below60 = !!mk && !A.mkUp, ok = !!mk && !stop120 && !below60;
-  const tag = x => ({ code: x.code, name: x.name, close: x.close, lu: x.lu, wk: x.wk, nw: x.nw, held: held.has(x.code) || undefined });
+  const tag = x => ({ code: x.code, name: x.name, close: x.close, lu: x.lu, wk: x.wk, nw: x.nw, since: x.since, held: held.has(x.code) || undefined });
   const rest = ok ? A.cands.filter(x => !SS.has(x.code)) : [], ref = ok ? [] : A.cands;
   return { d: plan.d, next: nextOpen(plan.d), sells: A.sells.filter(p => p.fresh !== false).map(row), late: A.sells.filter(p => p.fresh === false).map(row), pend: [],
     mk: { ok, stop120, below60, known: !!mk }, exact: A.exact, nNew: A.cands.length, stars: S, rest: rest.slice(0, MAXLIST).map(tag), nRest: rest.length, refOnly: ref.slice(0, MAXLIST).map(tag), nRef: ref.length,
@@ -90,7 +90,8 @@ export function fromMentor(A, plan) {
 }
 
 // 每一列後面的小標籤（網站和 Telegram 同一套字）
-export const tagsOf = x => [x.lu ? '今天收盤漲停' : '', x.wk === 1 ? '週三線✓' : x.wk === 0 ? '週三線✗' : '', x.nw || x.wk === -1 ? '新股' : '', x.held ? '已持有' : ''].filter(Boolean);
+export const sinceTxt = x => x.since ? (x.since === 'earlier' ? '買點更早就出現，今天又創新高' : `買點在 ${+x.since.slice(5, 7)}/${+x.since.slice(8, 10)}，今天又創新高`) : '';
+export const tagsOf = x => [sinceTxt(x), x.lu ? '今天收盤漲停' : '', x.wk === 1 ? '週三線✓' : x.wk === 0 ? '週三線✗' : '', x.nw || x.wk === -1 ? '新股' : '', x.held ? '已持有' : ''].filter(Boolean);
 export const mkWhy = (V, day) => V.mk.stop120 ? `大盤濾網沒過（加權跌破 120 日線 3%），照規則${day}不買。` : `大盤濾網沒過（加權在季線下），照規則${day}不買。`;
 
 // Telegram 文字（HTML）。每檔的名稱就是 K 線圖連結。
@@ -106,10 +107,10 @@ export function tgText(V, now) {
   if (V.late.length) L.push('更早就該賣、到現在還沒賣的（照規則補做也是開盤賣）：', V.late.map(sl).join('\n'));
   L.push('', '<b>開盤買</b>');
   if (!V.mk.known) L.push('大盤資料還沒更新，先不列。');
-  else if (!V.mk.ok) L.push(mkWhy(V, day) + (V.nRef ? `\n只供參考的新買點 ${V.nRef} 檔：${names(V.refOnly, V.nRef)}` : ''));
+  else if (!V.mk.ok) L.push(mkWhy(V, day) + (V.nRef ? `\n只供參考、符合買進條件的 ${V.nRef} 檔：${names(V.refOnly, V.nRef)}` : ''));
   else if (V.stars.length) { L.push(`★ 照成交值大的先買，補到 ${SLOTS} 檔（這次買 ${V.stars.length} 檔）：`, V.stars.map(b => `★ ${a(b)}${b.shares ? `　${lot(b.shares)}` : ''}｜收盤 ${fmt(b.close)}${tagsOf(b).length ? '｜' + tagsOf(b).join('｜') : ''}`).join('\n'));
-    if (V.nRest) L.push(`其他新買點 ${V.nRest} 檔（名額滿了或已持有，不買）：${names(V.rest, V.nRest)}`); }
-  else L.push(V.nNew ? `這次收盤有 ${V.nNew} 檔新買點，但${V.full ? `你的 ${SLOTS} 檔名額已經滿了` : '現金不夠再買一檔'}，不買：${names(V.rest, V.nRest)}` : '這次收盤沒有新買點。');
+    if (V.nRest) L.push(`其他符合買進條件的 ${V.nRest} 檔（名額滿了或已持有，不買）：${names(V.rest, V.nRest)}`); }
+  else L.push(V.nNew ? `這次收盤有 ${V.nNew} 檔符合買進條件，但${V.full ? `你的 ${SLOTS} 檔名額已經滿了` : '現金不夠再買一檔'}，不買：${names(V.rest, V.nRest)}` : '這次收盤沒有符合買進條件的股票。');
   if (V.dip) L.push(`但「急跌買進」的條件成立：大盤比季線低 10% 以上，空手的錢平均買成交值前 10 大，大盤站回季線再全部賣（2015 年以來只觸發過 8 次，次數很少，跌不回頭會虧更多）：`, V.dip.items.map(b => `🔺 ${a(b)}${b.shares ? `　${lot(b.shares)}` : ''}｜收盤 ${fmt(b.close)}`).join('\n'));
   if ([...V.stars, ...V.rest, ...V.refOnly].some(x => x.lu)) L.push(`<i>${LU_NOTE}</i>`);
   if (!V.exact && V.nNew) L.push(`<i>${INEXACT}</i>`);

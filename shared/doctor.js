@@ -130,8 +130,10 @@ export function diagnose({ q, bars, ix, taiex, inst, cred, peers, hold, plan, st
       weakma: i => i >= 1 && C[i] < M20[i] && ST[i] !== 0 && C[i - 1] < M20[i - 1] && ST[i - 1] !== 0,
     };
     const enough = { m2060: i => i >= 0 && Number.isFinite(M60[i]), weak2: i => i >= 1 && ST[i] != null && ST[i - 1] != null, weakma: i => i >= 2 && Number.isFinite(M20[i - 1]) }; // 這一天的資料夠不夠判斷
+    // 登記的買進日可不可信：成本要落在買進日之後的價格範圍內（很多持股是事後登記的，買進日其實是登記日）
+    const buyDateOk = (() => { if (!hold || !hold.buy_date || !(hold.cost > 0)) return false; const A = B.filter(r => r.d >= hold.buy_date); if (!A.length) return false; const lo = Math.min(...A.map(r => r.l ?? r.c)), hi = Math.max(...A.map(r => r.h ?? r.c)); return hold.cost >= lo * 0.97 && hold.cost <= hi * 1.03; })();
     const pack = (i, known) => ({ i, d: B[i].d, known, fresh: i === nc, nextD: i + 1 <= n ? B[i + 1].d : null, nextOpen: i + 1 <= n ? B[i + 1].o : null, since: i + 1 <= n && B[i + 1].o > 0 ? price / B[i + 1].o - 1 : null,
-      beforeBuy: !!(hold && hold.buy_date && B[i].d < hold.buy_date) });
+      beforeBuy: !!(hold && hold.buy_date && B[i].d < hold.buy_date && buyDateOk) });
     // 條件成立的這一段是從哪一天開始的（往回找到第一天；找到資料開頭還在成立＝資料不夠長，說不出日期）
     const since = key => { if (!cond[key](nc)) return null; let i = nc; while (i > 0 && cond[key](i - 1)) i--; return pack(i, enough[key](i - 1)); };
     // (乙)(丙) 另外要「買進後最高賺過 30%／50%」：賣點是兩個條件都成立的第一天

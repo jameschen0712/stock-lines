@@ -51,7 +51,7 @@ async function quotes(codes) {
     try {
       const r = await fetch(`https://tw.stock.yahoo.com/_td-stock/api/resource/StockServices.stockList;fields=avgPrice;symbols=${encodeURIComponent(syms.join(','))}`, { headers: UA });
       const j = await r.json(); if (!Array.isArray(j)) continue;
-      for (const m of j) { const code = BACK[m.symbol] || BYSYM[m.symbol] || m.systexId || String(m.symbol).split('.')[0]; const t = m.regularMarketTime ? new Date(Date.parse(m.regularMarketTime) + 8 * 3600e3).toISOString() : '';
+      for (const m of j) { const code = BACK[m.symbol] || BYSYM[m.symbol] || m.systexId || String(m.symbol).split('.')[0]; const ms = Date.parse(m.regularMarketTime); const t = Number.isFinite(ms) ? new Date(ms + 8 * 3600e3).toISOString() : ''; // 盤前 Yahoo 的時間可能是空的或不是日期，不能直接轉（會丟 Invalid time value，整批報價就沒了）
         out[code] = { code, name: m.symbolName, price: raw(m.price), open: raw(m.regularMarketOpen), high: raw(m.regularMarketDayHigh), low: raw(m.regularMarketDayLow), prev: raw(m.regularMarketPreviousClose), ymd: t.slice(0, 10).replace(/-/g, ''), hm: t.slice(11, 16) }; }
     } catch (e) { /* 這一批失敗就略過 */ }
   }

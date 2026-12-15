@@ -62,9 +62,11 @@ export async function onRequestGet({ request, env, waitUntil }) {
       const g = last.rc && q.prev && last.rc - q.prev > 0.011 ? last.rc - q.prev : 0;
       const rows = B.map(r => g ? { ...r, o: r.o - g, h: r.h - g, l: r.l - g, c: r.c - g } : r);
       const bar = { d: q.date, o: q.open, h: Math.max(q.high, q.price), l: Math.min(q.low, q.price), c: q.price, v: (q.vol || 0) * 1000 };
+      // 自選股清單的「即時強弱」用：昨天的高低、前 20 個交易日的最高收盤（和今天的價格同一個尺度）
+      const y = rows[rows.length - 1]; let h20 = -Infinity; for (let i = Math.max(0, rows.length - 20); i < rows.length; i++) h20 = Math.max(h20, rows[i].c);
       rows.push(bar);
       const L = compute(rows); const k = rows.length - 1;
-      S[code] = { d: bar.d, o: r2(bar.o), h: r2(bar.h), l: r2(bar.l), c: r2(bar.c), v: Math.round(bar.v), g: r2(g),
+      S[code] = { d: bar.d, o: r2(bar.o), h: r2(bar.h), l: r2(bar.l), c: r2(bar.c), v: Math.round(bar.v), g: r2(g), yh: r2(y.h), yl: r2(y.l), h20: r2(h20),
         trend: r4(L.trend[k]), flow: r4(L.flow[k]), mom: r4(L.mom[k]), state: L.state[k], m26: r2(L.m26[k]) };
     }));
     return json({ at: new Date().toISOString(), q: Q, s: S });

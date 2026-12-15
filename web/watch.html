@@ -7,7 +7,7 @@
 <title>股脈｜自選股</title>
 <meta name="claude:search" content="股脈自選股：使用者自己記錄想追蹤的台股清單，顯示即時股價、漲跌、多空狀態與是否出現波段或短線買點，可寫備註，點開直接看 K 線走勢。深色看盤風格。">
 <link rel="stylesheet" href="style.css">
-<link rel="stylesheet" href="today.css">
+<link rel="stylesheet" href="today.css?v=20261215w">
 </head>
 <body>
 <div id="login" class="screen hidden">
@@ -29,27 +29,32 @@
   </header>
   <section id="status" class="status"></section>
   <section class="block">
-    <h2>自選股 <span class="count" id="wCount"></span></h2>
+    <h2>自選股 <span class="count" id="wCount"></span><button id="ledit" class="ghost small lonly" title="調整順序、移除自選股">編輯</button><span class="mseg" role="group" aria-label="檢視模式"><button data-mode-btn="list" title="清單：一頁看很多檔">清單</button><button data-mode-btn="card" title="卡片：走勢小圖比較大">卡片</button><button data-mode-btn="k" title="K 線：展開每一檔的 K 線圖、備註">K 線</button></span></h2>
     <div class="wadd search">
       <input id="wq" placeholder="輸入代號或名稱加入，例如 2330、台積電" autocomplete="off" spellcheck="false">
       <ul id="wsugg" class="hidden"></ul>
       <button id="wgo">加入</button>
     </div>
-    <div class="wtools"><span class="muted small">排序：</span><button class="ghost small" data-sort="add">加入順序</button><button class="ghost small" data-sort="chg">今日漲跌</button><button class="ghost small" data-sort="sig">有買點的優先</button><button class="ghost small" data-sort="stars">紅星多的優先</button><span class="wsp"></span><button id="wopenall" class="ghost small">全部展開</button><button id="wcloseall" class="ghost small">全部收起</button></div>
-    <div id="wtfall" class="tfbar"></div>
-    <p class="muted small">點股票名稱就能展開／收起 K 線圖，可以同時打開很多檔；右邊 ✕ 可以移除。名稱旁的三顆星依序是趨勢線、資金線、動能線：紅星＝翻多、綠星＝翻空（盤中用即時價格算）。停在這頁，盤中每秒自動更新價格、三顆星和 K 線圖。</p>
+    <div class="wtools konly"><span class="muted small">排序：</span><button class="ghost small" data-sort="add">加入順序</button><button class="ghost small" data-sort="chg">今日漲跌</button><button class="ghost small" data-sort="sig">有買點的優先</button><button class="ghost small" data-sort="stars">紅星多的優先</button><span class="wsp"></span><button id="wopenall" class="ghost small">全部展開</button><button id="wcloseall" class="ghost small">全部收起</button></div>
+    <div id="wtfall" class="tfbar konly"></div>
+    <p class="muted small konly">點股票名稱就能展開／收起 K 線圖，可以同時打開很多檔；右邊 ✕ 可以移除。名稱旁的三顆星依序是趨勢線、資金線、動能線：紅星＝翻多、綠星＝翻空（盤中用即時價格算）。停在這頁，盤中每秒自動更新價格、三顆星和 K 線圖。</p>
     <p id="wmsg" class="muted small"></p>
-    <div id="wview" class="wview hidden">
+    <div id="wview" class="wview konly hidden">
       <div class="wvhead"><span id="wvname"></span><span class="knav"><button id="wvprev" class="ghost small">◀ 上一檔</button><span id="wvpos" class="muted small"></span><button id="wvnext" class="small">下一檔 ▶</button><button id="wvclose" class="ghost small">收起</button></span></div>
       <div id="wvtf" class="tfbar"></div>
       <div class="mini"><div class="mtitle muted small"></div><canvas></canvas></div>
       <div class="btns" id="wvbtns"></div>
       <p class="muted small">照目前的排序一檔一檔看；電腦上也可以按鍵盤 ← →。</p>
     </div>
-    <div id="wl" class="buylist"></div>
+    <div id="wl" class="buylist konly"></div>
+    <p class="muted small lonly lnote">即時強弱只是描述今天的走勢，沒有回測支持，不是買賣訊號。</p>
+    <p class="muted small lonly ledhint">按 ▲▼ 調整順序（順序記在這台裝置）；「移除」要按兩次才會刪。改好按上面的「完成」。</p>
+    <div id="lhead" class="lhead lonly"><button data-lsort="name" title="照自訂順序">股票<i></i></button><button data-lsort="chg">漲跌幅<i></i></button><span class="lh3">今日走勢</span><button data-lsort="str">即時強弱<i></i></button><button data-lsort="st">狀態<i></i></button></div>
+    <div id="ll" class="ll lonly"></div>
+    <p class="muted small lonly ltip">點任何一檔，就在這頁打開完整走勢（可以上一檔／下一檔）。點欄位標題排序，再點一次反過來。名稱前面是今天的 K 棒，顏色和「狀態」相同；走勢小圖的虛線是昨天收盤；代號旁的 <span style="color:#ff1f1f">▲</span>／<span style="color:#fb923c">△</span> 是最近出現過波段／短線買點。三顆星依序是趨勢線、資金線、動能線（紅＝翻多、綠＝翻空）。盤中每秒自動更新。要寫備註、同時攤開多張 K 線圖，請切到「K 線」。</p>
   </section>
-  <div id="wvbar" class="navbar hidden"><button id="wvbp" class="ghost">◀ 上一檔</button><span><b id="wvbname"></b><br><span id="wvbpos" class="muted small"></span></span><button id="wvbn">下一檔 ▶</button></div>
-  <footer><p class="muted small">點股票名稱那一列會在上方打開 K 線，可以上一檔／下一檔切換。</p></footer>
+  <div id="wvbar" class="navbar konly hidden"><button id="wvbp" class="ghost">◀ 上一檔</button><span><b id="wvbname"></b><br><span id="wvbpos" class="muted small"></span></span><button id="wvbn">下一檔 ▶</button></div>
+  <footer class="konly"><p class="muted small">點股票名稱那一列會在上方打開 K 線，可以上一檔／下一檔切換。</p></footer>
 </div>
 <script src="vendor/supabase.js"></script>
 <script src="config.js"></script>
@@ -59,7 +64,7 @@
 <script src="sellsig.js"></script>
 <script src="minichart.js"></script>
 <script src="viewer.js?v=20261214p"></script>
-<script src="watch.js"></script>
+<script src="watch.js?v=20261215w"></script>
 <script src="mnav.js"></script>
 </body>
 </html>

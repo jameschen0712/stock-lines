@@ -186,7 +186,7 @@
       const bp = nx ? (nx.ro ?? nx.o) : ib >= 0 ? (rows[ib].rc ?? rows[ib].c) : NaN, rr = nx ? (rows[il].c - nx.o) / bp : NaN, dd = BLAST.replace(/-/g, '/');
       const ps = Number.isFinite(bp) ? fmt(bp, bp >= 1000 ? 0 : 2) : '', rs = Number.isFinite(rr) ? `${rr >= 0 ? '+' : ''}${(rr * 100).toFixed(1)}%` : '';
       const TX = PD ? [`今天盤中出現買點 ${ps}（以收盤為準）`, `盤中買點 ${ps}（看收盤）`] : ib === il ? [`${dd} 收盤出現買點 ${ps}（照規則下一個交易日開盤買）`, `${dd} 收盤出現買點 ${ps}`]
-        : [`買點在 ${dd}（隔天開盤${ps ? ` ${ps}` : ''}），之後還沒出現賣點${rs ? `；照買點買的話到現在 ${rs}` : ''}`, `買點 ${dd}，隔天開盤${ps ? ` ${ps} ` : ''}買進${rs ? `，${rs}` : ''}`, `持有中：${dd} 買${ps ? ' ' + ps : ''}${rs ? ' ' + rs : ''}`];
+        : [`買點在 ${dd}（隔天開盤${ps ? ` ${ps}` : ''}），之後還沒出現賣點${rs ? `；照買點買的話到現在 ${rs}` : ''}`, `買點 ${dd}，隔天開盤${ps ? ` ${ps} ` : ''}買進${rs ? `，${rs}` : ''}`, `買點 ${dd}${ps ? ' ' + ps : ''}${rs ? '，至今 ' + rs : ''}`];
       g.font = 'bold 12px system-ui, -apple-system, sans-serif'; const avail = lay.x1 - lay.x0 - 18; // 手機上放不下就換短一點的說法
       const t = TX.find(s => g.measureText(s).width <= avail) || TX[TX.length - 1]; if (g.measureText(t).width > avail) g.font = 'bold 10px system-ui, -apple-system, sans-serif';
       const tw = g.measureText(t).width, ty = m0 + (XD && MK.cross !== false && !TF_INTRADAY(this.data) ? 30 : 14);

@@ -99,15 +99,20 @@ function pack(o) {
     return out; } catch (e) { return o; }
 }
 // 突破新高策略的買賣點（日 K）：抽成函式，週 K 也直接用已讀進來的日 K 算（不用再呼叫一次自己）
-function brkCalc(rows, L, E, idx) { const brk = { b: {}, s: {} }; const C = rows.map(r => r.c);
+// 日期（brk.b／brk.s 的 key）一律是「訊號日」（收盤出現買點／賣點的那天）；成交在隔天開盤：brk.bp／brk.sp 是那一筆的實際成交價（隔天開盤的原始價；還沒有隔天資料的不給），brk.sw 是賣出原因（m2060／weak2／weakma，和模擬帳號同一組代碼）
+function brkCalc(rows, L, E, idx) { const brk = { b: {}, s: {}, sw: {}, bp: {}, sp: {} }; const C = rows.map(r => r.c);
+      // 訊號日 i 的成交價：隔天開盤（a 還原尺度、r 當時實際股價、i 成交那根）；訊號日是最後一根（隔天還沒有資料）時，先用訊號日收盤暫代（nx = 0）
+      const px = i => { const n = i + 1 < E ? rows[i + 1] : null; return n && Number.isFinite(n.o) && (n.ro ?? n.o) > 0 ? { a: n.o, r: n.ro ?? n.o, i: i + 1, nx: 1 } : { a: C[i], r: rows[i].rc ?? C[i], i, nx: 0 }; };
       const ma = (A, n, i) => { if (i < n - 1) return NaN; let t = 0; for (let k = i - n + 1; k <= i; k++) { if (!Number.isFinite(A[k])) return NaN; t += A[k]; } return t / n; };
-      const IXv = idx.map(v => Number.isFinite(v) ? v : NaN); let holding = false, b0 = -1, pk = -Infinity;
+      const IXv = idx.map(v => Number.isFinite(v) ? v : NaN); let holding = false, b0 = -1, pk = -Infinity, e0 = null;
       for (let i = 61; i < E; i++) { const m60 = ma(C, 60, i), m20 = ma(C, 20, i), p20 = ma(C, 20, i - 1), p60 = ma(C, 60, i - 1); const ok = true, stop = false; // 圖上買賣點只看個股自己的 K 線（大盤濾網由使用者自己判斷，今日操作／雷達另外提醒）
         const hi = k => { let h = -Infinity; for (let q = k - 20; q < k; q++) h = Math.max(h, C[q]); return C[k] > h && C[k] > ma(C, 60, k) && ma(C, 20, k) > ma(C, 60, k) && L.state[k] !== 2; }; // K 棒還在空頭反彈的突破不算買點
-        if (!holding && ok && hi(i)) { brk.b[rows[i].d] = 1; holding = true; b0 = i; pk = C[i]; }
-        else if (holding) { pk = Math.max(pk, C[i]); const g = (pk - C[b0]) / (rows[b0].rc ?? C[b0]); const big = g >= 0.3 && L.state[i] === 1 && L.state[i - 1] === 1; // (乙) 賺過 30% 後：K 棒連 2 天多頭整理（多頭轉弱）就賣
+        if (!holding && ok && hi(i)) { brk.b[rows[i].d] = 1; holding = true; b0 = i; pk = -Infinity; e0 = null; }
+        else if (holding) { if (!e0) e0 = px(b0); pk = Math.max(pk, C[i]); const g = (pk - e0.a) / e0.r; // 買進後最高曾賺（和回測同一個定義）：買進價是訊號隔天的開盤價，最高收盤從買進那天起算
+          const big = g >= 0.3 && L.state[i] === 1 && L.state[i - 1] === 1; // (乙) 賺過 30% 後：K 棒連 2 天多頭整理（多頭轉弱）就賣
           const wk = g >= 0.5 && C[i] < m20 && L.state[i] !== 0 && C[i - 1] < p20 && L.state[i - 1] !== 0; // (丙) 賺過 50% 後：連 2 天「收盤低於 20 日線、K 棒不是多頭強」就賣
-          if (m20 < m60 || stop || big || wk) { brk.s[rows[i].d] = 1; holding = false; } } }
+          if (m20 < m60 || stop || big || wk) { brk.s[rows[i].d] = 1; brk.sw[rows[i].d] = m20 < m60 ? 'm2060' : big ? 'weak2' : 'weakma'; holding = false; } } }
+      for (const [M, P] of [[brk.b, brk.bp], [brk.s, brk.sp]]) for (let i = 61; i < E; i++) if (M[rows[i].d]) { const p = px(i); if (p.nx) P[rows[i].d] = r2(p.r); }
       // 突破但月線還在季線下（還不是買點）：只標每段的第一天，讓使用者看得到它在突破
       brk.w = {}; { let hold2 = false, prevW = false; for (let i = 61; i < E; i++) { const d = rows[i].d; if (brk.b[d]) hold2 = true; else if (brk.s[d]) hold2 = false;
         let h = -Infinity; for (let q = i - 20; q < i; q++) h = Math.max(h, C[q]); const w = !hold2 && !brk.b[d] && C[i] > h && C[i] > ma(C, 60, i) && !(ma(C, 20, i) > ma(C, 60, i));
@@ -122,13 +127,14 @@ function brkCalc(rows, L, E, idx) { const brk = { b: {}, s: {} }; const C = rows
         const L2 = W.length - 1; brk.wnow = { na: !(Number.isFinite(LW.trend[L2 - 1]) && Number.isFinite(LW.mom[L2 - 1])) ? 1 : 0, nw: W.length, done: w3(L2 - 1) ? 1 : 0, cur: w3(L2) ? 1 : 0, t: +(LW.trend[L2 - 1] ?? NaN).toFixed(2), f: +(LW.flow[L2 - 1] ?? NaN).toFixed(3), m: +(LW.mom[L2 - 1] ?? NaN).toFixed(4) }; } catch (e) { }
       // 最後一根是盤中的 K 棒：買點要等收盤確認
       { const d = rows[E - 1].d; if (rows[E - 1].live && brk.b[d]) brk.pend = { d, live: true, why: '', buy: true }; }
-      // 這檔照規則的歷史成績（用收盤價估、扣手續費和證交稅；實際只同時抱 10 檔，不一定每次都買得到）
+      // 這檔照規則的歷史成績（和回測同一個基準：訊號隔天開盤買、賣點訊號的隔天開盤賣；最後一天還沒有隔天資料時用收盤；扣手續費和證交稅；實際只同時抱 10 檔，不一定每次都買得到）
       // 報酬用「還原價差 ÷ 當時實際股價」算（含股息）；還原價是減法還原，早年可能很小甚至負，不能直接相除
-      const RT = (i0, i1) => (1 + (C[i1] - C[i0]) / (rows[i0].rc ?? C[i0])) * (1 - 0.00585) - 1;
-      const T = []; let bi = null, bd = null, bp = null; for (let i = 0; i < E; i++) { const d = rows[i].d; if (brk.b[d]) { bi = i; bd = d; bp = 1; } else if (brk.s[d] && bp) { let pk = -Infinity; for (let q = bi; q <= i; q++) pk = Math.max(pk, C[q]); T.push({ d0: bd, d1: d, r: RT(bi, i), pk: (pk - C[bi]) / (rows[bi].rc ?? C[bi]) }); bp = null; } }
+      const RT = (p0, p1) => (1 + (p1.a - p0.a) / p0.r) * (1 - 0.00585) - 1;
+      const T = []; let bi = null, bd = null, bp = null; for (let i = 0; i < E; i++) { const d = rows[i].d; if (brk.b[d]) { bi = i; bd = d; bp = 1; } else if (brk.s[d] && bp) { const p0 = px(bi), p1 = px(i); let pk = -Infinity; for (let q = p0.i; q <= i; q++) pk = Math.max(pk, C[q]); T.push({ d0: bd, d1: d, r: RT(p0, p1), pk: (pk - p0.a) / p0.r }); bp = null; } }
       if (T.length) { const W = T.filter(t => t.r > 0), Lo = T.filter(t => t.r <= 0); const tot = T.reduce((a, t) => a * (1 + t.r), 1) - 1;
         brk.st = { n: T.length, w: W.length, l: Lo.length, tot: r4(tot), aw: W.length ? r4(W.reduce((a, t) => a + t.r, 0) / W.length) : null, al: Lo.length ? r4(Lo.reduce((a, t) => a + t.r, 0) / Lo.length) : null,
-          pk: r4(T.reduce((a, t) => a + t.pk, 0) / T.length), avg: r4(T.reduce((a, t) => a + t.r, 0) / T.length), from: T[0].d0, hold: bp ? { d: bd, r: r4(RT(bi, E - 1) + 0.00585) } : null, bh: (() => { const i0 = rows.findIndex(r => r.d === T[0].d0); return r4((C[E - 1] - C[i0]) / (rows[i0].rc ?? C[i0])); })() }; } return brk; }
+          pk: r4(T.reduce((a, t) => a + t.pk, 0) / T.length), avg: r4(T.reduce((a, t) => a + t.r, 0) / T.length), from: T[0].d0, hold: bp ? (p0 => ({ d: bd, r: r4((C[E - 1] - p0.a) / p0.r) }))(px(bi)) : null, // 持有中：從買進價（隔天開盤）到最後一根收盤，還沒賣所以不扣費用
+          bh: (() => { const p0 = px(rows.findIndex(r => r.d === T[0].d0)); return r4((C[E - 1] - p0.a) / p0.r); })() }; } return brk; }
 
 export async function onRequestGet(ctx) {
   const { request, env } = ctx; const waitUntil = p => ctx.waitUntil(p);
@@ -144,7 +150,7 @@ export async function onRequestGet(ctx) {
   // z=1：回傳精簡格式（網頁 linesapi.js 會還原成原本的 rows）；快取鍵含 z，兩種格式分開存
   const C0 = typeof caches !== 'undefined' && P.get('sim') !== 'rand' ? caches.default : null; const tw = new Date(Date.now() + 8 * 3600e3), hm = tw.toISOString().slice(11, 16), wd = tw.getUTCDay();
   const ttl = until ? 3600 : (wd >= 1 && wd <= 5 && hm >= '08:55' && hm <= '13:40') ? 30 : 600;
-  const ck = new Request('https://lines-cache.stock-lines/v4?' + [...P.entries()].filter(([k]) => k !== '_').sort().map(([k, v]) => k + '=' + encodeURIComponent(v)).join('&'));
+  const ck = new Request('https://lines-cache.stock-lines/v5?' + [...P.entries()].filter(([k]) => k !== '_').sort().map(([k, v]) => k + '=' + encodeURIComponent(v)).join('&'));
   if (C0) { try { const hit = await C0.match(ck); if (hit) return new Response(hit.body, { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'private, max-age=20', 'X-Lines-Cache': 'hit' } }); } catch (e) { } }
   const out = (o, cc) => { const body = JSON.stringify(P.get('z') === '1' ? pack(o) : o); if (C0 && waitUntil) { try { waitUntil(C0.put(ck, new Response(body, { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': `public, max-age=${ttl}` } }))); } catch (e) { } }
     return new Response(body, { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': cc, 'X-Lines-Cache': 'miss' } }); };

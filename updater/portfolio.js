@@ -91,7 +91,8 @@ function step(prevPlan, plan, rowsByCode, index) {
   function plan_(key, st) {
     for (const h of st.hold) { const s = S(h.code); h.exit = null; h.px = s ? s.R[s.k].raw.c : h.ep; if (!s) continue; const { C, k, off } = s; h.name = h.name || names[h.code] || h.code;
       if (key === 'safe') { const i0 = days.indexOf(h.d); h.left = i0 >= 0 ? 40 - (n - 1 - i0) : null; continue; }
-      if (key === 'brk') { const m20 = sma(C, 20, k), m60 = sma(C, 60, k); const i0 = s.R.findIndex(r => r.d >= h.d); let pk = -Infinity; if (i0 >= 0) for (let q = i0; q <= k; q++) pk = Math.max(pk, C[q]); const g = i0 >= 0 ? (pk - C[i0]) / s.R[i0].raw.c : 0; h.pk = +g.toFixed(4);
+      if (key === 'brk') { const m20 = sma(C, 20, k), m60 = sma(C, 60, k); const i0 = s.R.findIndex(r => r.d >= h.d); let pk = -Infinity; if (i0 >= 0) for (let q = i0; q <= k; q++) pk = Math.max(pk, C[q]); const e0 = i0 >= 0 ? s.R[i0] : null, eo = e0 && e0.raw.o > 0 && Number.isFinite(e0.o); // 買進後最高曾賺（和回測、K 線圖同一個定義）：買進日起最高還原收盤 ÷ 買進價（買進日開盤價）− 1；沒有開盤價才用當天收盤
+        const g = e0 ? (pk - (eo ? e0.o : C[i0])) / (eo ? e0.raw.o : e0.raw.c) : 0; h.pk = +g.toFixed(4);
         const S3 = stK(s); if (m20 < m60) h.exit = 'm2060'; else if (g >= 0.3 && S3 && S3[k] === 1 && S3[k - 1] === 1) h.exit = 'weak2'; // (乙) 賺過 30% 後 K 棒連 2 天多頭整理（舊紀錄裡的 weak3 是連 3 天的舊版）
         else if (g >= 0.5 && S3 && C[k] < m20 && S3[k] !== 0 && C[k - 1] < sma(C, 20, k - 1) && S3[k - 1] !== 0) h.exit = 'weakma'; // (丙) 賺過 50% 後連 2 天「收盤低於 20 日線、K 棒不是多頭強」
         else if (stop120) h.exit = 'mk120';

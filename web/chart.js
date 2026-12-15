@@ -175,15 +175,18 @@
       const PD = BK.pend && BK.pend.d === d ? BK.pend : null;
       if (PD && !PD.buy) { box(`突破 ${pr(rows[i].rc ?? rows[i].c)}｜${PD.why ? '大盤濾網擋住，不買' : '收盤確認'}`, Y(rows[i].l), 1, '#6b7280'); continue; }
       const WK = (BK.nw && BK.nw[d] ? '｜新股' : '') + (BK.wk && d in BK.wk && !(BK.nw && BK.nw[d]) ? (BK.wk[d] ? '｜週三線✓' : '｜週三線✗') : '');
-      if (BK.b && BK.b[d]) box(PD ? `買? ${pr(rows[i].rc ?? rows[i].c)}｜收盤確認${WK}` : `買 ${pr(rows[i].rc ?? rows[i].c)}${WK}`, Y(rows[i].l), 1, PD ? '#f97316' : '#dc2626');
-      if (BK.s && BK.s[d]) box(`賣 ${pr(rows[i].rc ?? rows[i].c)}`, Y(rows[i].h), -1, '#16a34a'); }
+      // 方框標在訊號日（收盤出現買點／賣點的那根），價格寫實際成交價＝隔天開盤價（伺服器給的 bp／sp，和成績、持有中報酬同一個基準）；隔天還沒到的先寫訊號日收盤，並註明明天開盤才成交
+      const xp = (M, t) => NT ? t : M && M[d] != null ? `${t} ${pr(M[d])}` : `${t}點 ${pr(rows[i].rc ?? rows[i].c)}｜明天開盤${t}`;
+      if (BK.b && BK.b[d]) box(PD ? `買? ${pr(rows[i].rc ?? rows[i].c)}｜收盤確認${WK}` : `${xp(BK.bp, '買')}${WK}`, Y(rows[i].l), 1, PD ? '#f97316' : '#dc2626');
+      if (BK.s && BK.s[d]) box(xp(BK.sp, '賣'), Y(rows[i].h), -1, '#16a34a'); }
     // 照規則目前持有中（最後一個買點之後還沒有賣點）：圖上方寫一行字，縮小看好幾年也看得懂淡紅底色是什麼
     if (BK && BLAST && BK.b && BK.b[BLAST] && !this.data.mini && !this.data.blind && !(this.data.tf && this.data.tf !== 'd')) {
       const ib = rows.findIndex(r => r.d === BLAST), il = (this.data.ghostFrom ?? rows.length) - 1, PD = BK.pend && BK.pend.d === BLAST;
-      const bp = ib >= 0 ? (rows[ib].rc ?? rows[ib].c) : NaN, rr = ib >= 0 && il >= ib ? (rows[il].c - rows[ib].c) / bp : NaN, dd = BLAST.replace(/-/g, '/');
+      const nx = ib >= 0 && ib < il ? rows[ib + 1] : null; // 買進那天（訊號隔天）；買進價是那天的開盤價
+      const bp = nx ? (nx.ro ?? nx.o) : ib >= 0 ? (rows[ib].rc ?? rows[ib].c) : NaN, rr = nx ? (rows[il].c - nx.o) / bp : NaN, dd = BLAST.replace(/-/g, '/');
       const ps = Number.isFinite(bp) ? fmt(bp, bp >= 1000 ? 0 : 2) : '', rs = Number.isFinite(rr) ? `${rr >= 0 ? '+' : ''}${(rr * 100).toFixed(1)}%` : '';
       const TX = PD ? [`今天盤中出現買點 ${ps}（以收盤為準）`, `盤中買點 ${ps}（看收盤）`] : ib === il ? [`${dd} 收盤出現買點 ${ps}（照規則下一個交易日開盤買）`, `${dd} 收盤出現買點 ${ps}`]
-        : [`照規則持有中：${dd}${ps ? ` 以 ${ps}` : ''} 買進${rs ? `，到現在 ${rs}` : ''}（還沒出現賣點）`, `照規則持有中：${dd}${ps ? ` 以 ${ps}` : ''} 買進${rs ? `，${rs}` : ''}`, `持有中：${dd} 買${ps ? ' ' + ps : ''}${rs ? ' ' + rs : ''}`];
+        : [`照規則持有中：${dd} 出現買點，隔天開盤${ps ? `以 ${ps} ` : ''}買進${rs ? `，到現在 ${rs}` : ''}（還沒出現賣點）`, `照規則持有中：${dd} 買點，隔天開盤${ps ? ` ${ps} ` : ''}買進${rs ? `，${rs}` : ''}`, `持有中：${dd} 買${ps ? ' ' + ps : ''}${rs ? ' ' + rs : ''}`];
       g.font = 'bold 12px system-ui, -apple-system, sans-serif'; const avail = lay.x1 - lay.x0 - 18; // 手機上放不下就換短一點的說法
       const t = TX.find(s => g.measureText(s).width <= avail) || TX[TX.length - 1]; if (g.measureText(t).width > avail) g.font = 'bold 10px system-ui, -apple-system, sans-serif';
       const tw = g.measureText(t).width, ty = m0 + (XD && MK.cross !== false && !TF_INTRADAY(this.data) ? 30 : 14);

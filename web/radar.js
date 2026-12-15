@@ -202,7 +202,7 @@
   function holdState(c, ref) { const H = HOLD[c]; if (H === undefined) return 'wait'; if (!H || !H.b) return 'new';
     if (H.s && H.s >= ref && H.s > H.b) return 'sold'; if (H.b < ref && !(H.s && H.s > H.b)) return 'hold'; return 'new'; }
   const sd = d => d ? d.replace(/-/g, '/') : '';
-  function holdTag(x) { const H = HOLD[x.z[0]]; if (x.hs === 'hold') return `<b style="color:#f59e0b">持有中（${sd(H.b)} 已買，還沒出現賣點${Number.isFinite(H.r) ? `，到現在 ${pct(H.r, 0)}` : ''}）</b>｜`;
+  function holdTag(x) { const H = HOLD[x.z[0]]; if (x.hs === 'hold') return `<b style="color:#f59e0b">持有中（${sd(H.b)} 出現買點、隔天開盤已買，還沒出現賣點${Number.isFinite(H.r) ? `，到現在 ${pct(H.r, 0)}` : ''}）</b>｜`;
     if (x.hs === 'sold') return `<b style="color:#f59e0b">今天出現賣點（${sd(H.b)} 買的這次已經賣出），照規則今天不再買</b>｜`; if (x.hs === 'wait' && x.ok) return '<span class="muted">確認是不是已經持有中…</span>｜'; return ''; }
   async function loadWk(codes) { if (wkBusy) return; const todo = codes.filter(c => !(c in WK3)); if (!todo.length) return; wkBusy = true;
     for (let i = 0; i < todo.length; i += 6) await Promise.all(todo.slice(i, i + 6).map(async c => { try { const J = await LinesAPI(sb, c, { tf: 'd', n: 5 }); WK3[c] = J.brk && J.brk.wnow ? (J.brk.wnow.na ? 'na' : J.brk.wnow.done) : null; T2060[c] = J.brk && J.brk.t2060 != null ? J.brk.t2060 : NaN; STL[c] = J.brk ? J.brk.stl : null; HOLD[c] = J.brk ? lastBS(J.brk) : null; } catch (e) { WK3[c] = null; T2060[c] = NaN; HOLD[c] = null; } }));

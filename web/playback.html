@@ -31,12 +31,12 @@
     <h2>操作回放</h2>
     <p class="muted">選一檔股票和一段期間，K 線一天一根地長出來，系統照「股脈的買賣規則」自動操作給你看；買賣的當下會停下來說明原因，你按「繼續」才往下播。</p>
     <div class="pbmode fl"><label class="tchip on" style="--c:#facc15"><input type="radio" name="pbm" value="one" checked>單一股票</label><label class="tchip" style="--c:#facc15"><input type="radio" name="pbm" value="pf">全市場（自動選股、分配資金）</label></div>
-    <p class="muted small" id="pbModeNote">看一檔股票照策略怎麼買賣。</p>
+    <p class="muted small" id="pbModeNote">看一檔股票照策略怎麼買賣：和個股走勢圖上的買／賣同一套（只看這檔的 K 線，不含大盤濾網）。</p>
     <div class="pbform">
       <label id="pbCodeL" style="position:relative">股票<input id="pbCode" placeholder="代號或名稱，例如 2454、聯發科" autocomplete="off" spellcheck="false"><ul id="pbSugg" class="hidden"></ul></label>
       <label>開始<input id="pbFrom" type="date"></label>
       <label>結束<input id="pbTo" type="date"></label>
-      <label>策略<select id="pbStrat" class="sel"><option value="gm">股脈祕法（最強）</option><option value="safe">撿便宜（保守）</option><option value="mom">強勢順勢（積極）</option><option value="brk">突破新高（客觀）</option></select></label>
+      <label>策略<select id="pbStrat" class="sel"><option value="brk">突破新高</option></select></label>
       <button id="pbGo">開始回放</button>
     </div>
     <details id="pbFilt" class="explain hidden" open><summary>加篩選條件（只買同時符合的股票）</summary>
@@ -53,17 +53,21 @@
     </details>
     <div class="pbquick muted small">快速選：<button class="ghost small" data-q="3">近 3 個月</button><button class="ghost small" data-q="6">近半年</button><button class="ghost small" data-q="12">近一年</button><button class="ghost small" data-q="24">近兩年</button><button class="ghost small" data-q="36">近三年</button></div>
     <details class="explain"><summary>系統照什麼規則操作？</summary>
+      <p>目前只有<b>突破新高</b>這個策略（其他策略重測後沒有穩定贏大盤，已經拿掉）。兩種模式用的規則差在<b>看不看大盤</b>：</p>
       <ul>
-        <li><b>撿便宜（保守）</b>用下面兩種買點：</li>
-        <li><b>波段買點</b>（強勢股急殺、恐慌反轉日）：當天 13:00 尾盤買（用收盤價），抱 40 個交易日收盤賣，中間不停損不停利。2015–2026 回測 581 次、85% 賺錢、平均 +23%。</li>
-        <li><b>短線買點</b>（強勢股急殺 A、超跌跳空 B、恐慌反轉日 P）：訊號隔天開盤買，A、P 漲 5%、B 漲 3% 就賣（開盤就超過停利價用開盤價賣），最多抱 20 個交易日。勝率 95%～97%，但偶爾大賠。</li>
-        <li><b>賣點風險警示</b>（高檔爆量長黑、過熱後轉弱、過熱）：持有短線單時出現，會提醒但不自動賣。</li>
-        <li><b>強勢順勢（積極）</b>：只買上市；大盤在季線上、這檔近半年漲幅排全市場前 5%、三條線多頭 → 隔天開盤買；收盤跌破 60 日線、或大盤跌破季線 3%，隔天開盤賣（不用買價停損）。</li>
-        <li><b>股脈祕法（最強）</b>：大盤在季線上，買近三個月漲幅全市場最前面的股票（分散 10 檔），隔天開盤買；收盤跌破 60 日線、或大盤跌破季線 3%，隔天開盤賣；空檔資金放 0050。</li>
-        <li><b>突破新高（客觀）</b>：大盤在季線上、收盤創 20 日新高、站在季線上 → 隔天開盤買；月線跌破季線就隔天開盤賣。</li>
-        <li>資金 100 萬，一次只持有這一檔一筆；持有中又出現新訊號就略過。扣手續費 0.1425% 和證交稅 0.3%。</li>
+        <li><b>買點</b>（收盤確認，隔天開盤買）：收盤比前 20 天的收盤都高（創 20 日新高）、收盤站在 60 日線（季線）上、20 日線（月線）在 60 日線上面，而且 K 棒不是「空頭反彈」。</li>
+        <li><b>賣點</b>（收盤確認，隔天開盤賣），哪個先到算哪個：
+          <ul>
+            <li>20 日線跌破 60 日線（月線跌破季線）。</li>
+            <li>買進後最高曾賺 30% 以上，而且 K 棒連 2 天是「多頭整理」（多頭轉弱）。</li>
+            <li>買進後最高曾賺 50% 以上，而且連續 2 天「收盤低於 20 日線、K 棒不是多頭強」。</li>
+          </ul>
+          不設「買價跌幾 % 停損」。「最高曾賺」＝買進後最高收盤（含股息）÷ 買進價（隔天開盤價）− 1。</li>
+        <li><b>單一股票</b>：和「個股走勢」圖上的買／賣<b>完全同一套</b>，只看這檔自己的 K 線，<b>不含大盤濾網</b>。資金 100 萬全部做這一檔，一次只持有一筆。如果期間開始時圖上已經是持有中，回放不補做那一筆，會提醒你可以改從那個買點開始看。</li>
+        <li><b>全市場</b>：用<b>模擬帳號那一套，含大盤濾網</b>——加權指數在 60 日線上、而且沒有跌破 120 日線 3% 才買；大盤跌破 120 日線 3% 就全部隔天開盤賣。每天符合買點的股票照成交值大小排，最多同時 10 檔、每檔分總資產的 1/10。和模擬帳號不同的是這裡<b>沒有做「急跌買進」</b>（大盤比季線低 10% 時買成交值前 10 大），所以結果不會和策略說明裡的回測數字相同。</li>
+        <li>費用：手續費 0.1425%、賣出證交稅 0.3%。配息：單一股票當現金領，全市場當作再投入。</li>
       </ul>
-      <p class="muted small">用的是收盤後才確定的訊號和歷史資料，實際操作會有滑價；這不是投資建議。</p>
+      <p class="muted small">用的是收盤後才確定的訊號和歷史資料，沒有算滑價、漲跌停買不到或賣不掉，實際操作通常會比較差；這不是投資建議。</p>
     </details>
   </section>
 

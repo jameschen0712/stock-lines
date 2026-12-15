@@ -14,7 +14,7 @@ export async function onRequestGet({ request, env }) {
       const r = await fetch(`https://tw.stock.yahoo.com/_td-stock/api/resource/StockServices.stockList;fields=avgPrice;symbols=${encodeURIComponent(batch.join(','))}`, { headers: UA });
       const j = await r.json().catch(() => []);
       for (const m of Array.isArray(j) ? j : []) { const k = Object.keys(SYMS).find(k => SYMS[k] === m.symbol); if (!k) continue; const p = num(m.price), pv = num(m.regularMarketPreviousClose);
-        out[k] = { price: p, prev: pv, chg: p && pv ? p / pv - 1 : null, t: m.regularMarketTime ? new Date(Date.parse(m.regularMarketTime) + 8 * 3600e3).toISOString().slice(0, 16).replace('T', ' ') : null }; }
+        out[k] = { price: p, prev: pv, chg: p && pv ? p / pv - 1 : null, t: Number.isFinite(Date.parse(m.regularMarketTime)) ? new Date(Date.parse(m.regularMarketTime) + 8 * 3600e3).toISOString().slice(0, 16).replace('T', ' ') : null }; }
     }
     const tw = out.twii, f = out.fut; const today = new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
     const ixPrev = tw ? (tw.t && tw.t.slice(0, 10) === today && tw.t.slice(11) >= '09:00' ? tw.prev : tw.price) : null;

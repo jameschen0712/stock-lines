@@ -12,7 +12,7 @@ const BACK = { '^TWII': 't00', '^TWOII': 'o00' };
 
 const raw = x => { if (x == null) return null; const v = parseFloat(typeof x === 'object' ? x.raw : x); return Number.isFinite(v) && v > 0 ? v : null; };
 // UTC 時間 → 台北日期 YYYYMMDD、時間 HH:MM:SS
-const taipei = iso => { if (!iso) return [null, null]; const t = new Date(Date.parse(iso) + 8 * 3600e3).toISOString(); return [t.slice(0, 10).replace(/-/g, ''), t.slice(11, 19)]; };
+const taipei = iso => { const ms = Date.parse(iso); if (!iso || !Number.isFinite(ms)) return [null, null]; /* 盤前 Yahoo 的時間可能是空的或不是日期 */ const t = new Date(ms + 8 * 3600e3).toISOString(); return [t.slice(0, 10).replace(/-/g, ''), t.slice(11, 19)]; };
 
 async function yahoo(codes, log) {
   const out = {};

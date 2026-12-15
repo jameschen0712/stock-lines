@@ -349,3 +349,15 @@ details.block.fold{padding-top:12px;padding-bottom:12px}details.fold[open]>summa
   .ll.wv-card{grid-template-columns:repeat(auto-fill,minmax(200px,1fr))}.ll.wv-card .spk{height:64px}
   .ll:not(.edit) .lrow:hover{background:#131c28}
 }
+
+/* 明天開盤的單 */
+.ord{background:var(--panel);border:1px solid #2f6f9f;border-radius:12px;padding:10px 14px;margin:0 0 10px}
+.ord .ordt{margin:0 0 2px;font-size:17px;line-height:1.4}.ord .ordsub{margin:0 0 4px}.ord .ordnote{margin:4px 0;color:#fcd34d;line-height:1.55}
+.ord h4{margin:12px 0 2px;font-size:15px;padding-bottom:4px;border-bottom:1px solid #22324a;display:flex;align-items:center;gap:8px}
+.ord p{margin:6px 0;line-height:1.55}.ord .ordnone{font-size:14px}.ord .ordwarn{color:#fcd34d}
+.ordr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;padding:8px 2px;border-bottom:1px solid #1d2a3a;cursor:pointer;font-size:15px}
+.ordr:hover,.ordr:focus{background:#13212f;outline:0}.ordr .cd{color:var(--muted);font-size:13px}.ordr .sub{display:block;font-size:12.5px;color:#8aa0b5;line-height:1.5;margin-top:1px}
+.ordr .oq{text-align:right;white-space:nowrap}.ordr .olu{color:#f59e0b}.ordr .onw{color:#f59e0b}
+.ordmore{margin:6px 0}.ordmore>summary{cursor:pointer;color:var(--accent);font-size:13.5px;padding:4px 0}
+.ord .ordfoot{margin-top:10px;line-height:1.6}
+@media (max-width:480px){.ord{padding:10px 12px}.ord .ordt{font-size:16px}.ordr{font-size:14.5px;gap:8px}}

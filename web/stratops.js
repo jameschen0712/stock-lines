@@ -68,7 +68,7 @@
         <div><span class="muted small">我的資金</span><b><input id="opsCap" type="number" min="10000" step="10000" value="${CAP}" style="width:9em"></b><span class="small">每檔 ${fmt(CAP / 10, 0)} 元</span></div>
         <div><span class="muted small">更新</span><b>${esc(P.d)} 收盤</b><span class="small">${QAT ? `即時價 ${QAT}` : '盤中每分鐘更新'}</span></div></div>
       ${mk}
-      <h4>今天開盤要做（${esc(P.d)} 收盤算好的）</h4>${todo}
+      <h4>系統模擬帳戶開盤的動作（${esc(P.d)} 收盤算好的；不是你的單）</h4>${todo}
       ${pre}
       <h4>系統的模擬持股</h4>${rows ? `<div class="scroll"><table class="tbl mct"><tr><th>股票</th><th>買進</th><th>成本</th><th>現價</th><th>損益</th><th>賣點</th></tr>${rows}</table></div>` : '<p class="muted">目前空手。</p>'}
       ${done ? `<details><summary class="small">最近賣出的</summary><div class="scroll"><table class="tbl mct"><tr><th>股票</th><th>期間</th><th>報酬</th><th>原因</th></tr>${done}</table></div></details>` : ''}

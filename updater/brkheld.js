@@ -23,7 +23,17 @@ function heldOf(raw, L_ = lib()) { if (raw.length < 62) return null; const rows 
   const M = L_.brkMachine(rows, C, L.state, E); if (!M.holding) return null; const p = L_.brkPx(rows, C, E)(M.b0), d = rows[M.b0].d;
   let q = -1, key = ''; for (let i = 0; i <= M.b0; i++) { const k = wkOf(rows[i].d); if (k !== key) { key = k; q++; } } // 買點那一週是第幾週（和 lines.js 的 brk.nw 同一個算法）
   let s19 = 0, s59 = 0; for (let j = E - 19; j < E; j++) s19 += C[j]; for (let j = E - 59; j < E; j++) s59 += C[j]; const off = (rows[E - 1].rc ?? C[E - 1]) - C[E - 1];
-  return { d, bp: p.nx ? r2(p.r) : null, nw: q < 150 && rows[0].d > '2015-02-01' ? 1 : 0, close: rows[E - 1].rc, thr: +((s59 - 3 * s19) / 2 + off).toFixed(2), ...lateOf(rows, C, L.state, M.b0, E, L_) }; }
+  return { d, bp: p.nx ? r2(p.r) : null, nw: q < 150 && rows[0].d > '2015-02-01' ? 1 : 0, close: rows[E - 1].rc, thr: +((s59 - 3 * s19) / 2 + off).toFixed(2), ...lateOf(rows, C, L.state, M.b0, E, L_), ...(p.nx ? {} : freshOf(rows, E, L_)) }; }
+
+// 買點就是最後一根（今天收盤才出現、明天開盤買）的，多算兩樣給「明天開盤的單」用：
+//   wk 週三線：上一週已收完的週 K 三線是否都翻多（1／0；−1＝上市太短算不出來）——和 lines.js 的 brk.wnow（na／done）同一個算法
+//   lu 今天是不是收在漲停：漲停價＝參考價 × 1.1 往下取到升降單位；參考價用當天的 ref（除權息日），沒有就用前一天收盤。
+//      （資料庫沒有存交易所公布的漲停價，所以是自己算的；處置、新上市前五日無漲跌幅等特殊情況不會剛好一樣）
+const tick = p => p < 10 ? 0.01 : p < 50 ? 0.05 : p < 100 ? 0.1 : p < 500 ? 0.5 : p < 1000 ? 1 : 5;
+const limitUp = base => { const x = base * 1.1, t = tick(x); return +(Math.floor(x / t + 1e-6) * t).toFixed(2); };
+function freshOf(rows, E, L_) { let wk = -1; try { const W = L_.weekly(rows.slice(0, E)), LW = L_.compute(W), q = W.length - 2;
+    if (Number.isFinite(LW.trend[q]) && Number.isFinite(LW.mom[q])) wk = q >= 0 && LW.trend[q] > 0 && LW.flow[q] > 0 && LW.mom[q] > 0 ? 1 : 0; } catch (e) { }
+  const r = rows[E - 1], base = r.ref > 0 ? r.ref : rows[E - 2].rc; return { wk, lu: base > 0 && r.rc >= limitUp(base) - 1e-6 ? 1 : 0 }; }
 
 // 「晚幾天才進場」的分類要用的四個數字（都以最後一根＝上一個收盤那天為準），定義和回測研究對齊：
 //   k  買點後第幾個交易日：買點日隔天（照規則買進那天）算第 1 天，所以＝最後一根的位置 − 買點那根的位置
@@ -43,6 +53,7 @@ function lateOf(rows, C, state, b0, E, L_) { const k = E - 1 - b0, m20 = L_.brkM
 // 還原價是從最後一天往回減，所以這段期間的還原價、均線和用完整歷史算出來的完全相同。
 function maybe(win, L_) { const n = win.length; if (n < 62) return true; const rows = L_.adjust(win), C = rows.map(r => r.c), ma = L_.brkMa;
   if (ma(C, 20, n - 1) < ma(C, 60, n - 1)) return false;
+  { const k = n - 1; let h = -Infinity; for (let q = k - 20; q < k; q++) h = Math.max(h, C[q]); if (C[k] > h && C[k] > ma(C, 60, k)) return true; } // 最後一根自己就可能是買點（今天收盤才出現的新買點，給「明天開盤的單」用）
   let s = -1; for (let i = n - 1; i >= 60; i--) if (ma(C, 20, i) < ma(C, 60, i)) { s = i; break; }
   if (s < 0) return true; // 整段都沒有空手的確定時點：買點可能在更早以前
   const last = rows[n - 1].rc; for (let k = s + 1; k < n - 1; k++) { let h = -Infinity; for (let q = k - 20; q < k; q++) h = Math.max(h, C[q]);
@@ -55,14 +66,17 @@ async function build({ plan, win, loadOlder, histDir = path.join(__dirname, '..'
   for (const r of plan.scan || []) { const code = r[0], w = (win[code] || []).map(norm); if (!w.length || w[w.length - 1].d !== plan.d) continue;
     const val20 = w.slice(-20).reduce((a, x) => a + x.c * x.v, 0) / 20; if (w.length < 20 || val20 < MIN_VALUE) continue;
     if (maybe(w, L_)) cand.push({ code, name: r[1], w, val20 }); }
-  const list = []; let nFull = 0;
+  const list = [], fresh = []; let nFull = 0;
   for (let i = 0; i < cand.length; i += 40) { const part = cand.slice(i, i + 40); const older = await loadOlder(part.map(x => x.code));
     for (const x of part) { const db = (older[x.code] || []).filter(r => r.d < x.w[0].d).map(norm).concat(x.w); const h = heldOf(fullRaw(readHist(x.code, histDir), db), L_); nFull++;
+      if (h && h.bp == null && h.d === plan.d) fresh.push([x.code, x.name, h.close, Math.round(x.val20), h.nw, h.lu, h.wk]); // 今天收盤才出現的新買點（還沒有隔天開盤價）
       if (!h || h.bp == null || !(Math.abs(h.close / h.bp - 1) <= BAND)) continue;
       list.push([x.code, x.name, h.d, h.bp, h.close, Math.round(x.val20), h.nw, h.thr, h.k, h.ab, h.st, h.mx]); } }
-  list.sort((a, b) => b[5] - a[5]);
+  list.sort((a, b) => b[5] - a[5]); fresh.sort((a, b) => b[3] - a[3]);
   // 每列：[代號, 名稱, 買點日, 買進價（買點隔天開盤的原始價）, 上一個收盤（原始價）, 20 日均成交值, 買點當時是新股 1/0, 明天收盤低於這個價就出現賣點（月線跌破季線）]
   //   後面四欄是「晚幾天才進場」的分類用的（見 lateOf；網頁 web/radar.js 用這四欄分成兩類）：[…, 買點後第幾個交易日, 上一個收盤 ≥ 月線 1/0, K 棒狀態 0–3（−1 資料不足）, 買進後最高曾賺（比例）]
-  return { d: plan.d, band: BAND, scanned: (plan.scan || []).length, checked: nFull, list }; }
+  // fresh：今天收盤才出現買點的（K 線圖上最後一根標買點），照成交值大到小。每列：[代號, 名稱, 今天收盤（原始價）, 20 日均成交值, 新股 1/0, 今天收漲停 1/0, 週三線 1/0/−1]
+  //   只看個股自己的 K 線、不含大盤濾網（和 K 線圖一樣）；大盤濾網由用的地方另外判斷（shared/order.js）
+  return { d: plan.d, band: BAND, scanned: (plan.scan || []).length, checked: nFull, list, fresh }; }
 
 module.exports = { build, heldOf, lateOf, maybe, fullRaw, readHist, norm, BAND, MIN_VALUE };

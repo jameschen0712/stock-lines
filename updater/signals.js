@@ -33,8 +33,8 @@ async function makePlan() {
   // 雷達「買點已過、現價離買進價近」：照 K 線圖的買賣點規則，到今天為止買點之後、賣點之前的股票（要完整歷史才對得上，見 updater/brkheld.js）
   try { const win = {}; for (const r of plan.scan || []) { const c = r[0]; win[c] = off[c] ? rows[c].concat(off[c]).sort((a, b) => a.d < b.d ? -1 : 1) : rows[c]; }
     const loadOlder = async codes => { const o = {}; for (const r of await selectAll(`prices?select=code,d,o,h,l,c,v,ref&code=in.(${codes.join(',')})&d=lt.${from}&order=code,d`)) (o[r.code] = o[r.code] || []).push(r); return o; };
-    const H = await require('./brkheld').build({ plan, win, loadOlder }); if (plan.strat && plan.strat.near) plan.strat.near.brkHeld = H;
-    console.log('買點已過、還沒賣（離買進價 12% 內）', H.list.length, '檔｜補讀完整歷史', H.checked, '檔'); } catch (e) { console.log('買點已過名單計算失敗：', e.message); }
+    const H = await require('./brkheld').build({ plan, win, loadOlder }); const fresh = H.fresh || []; delete H.fresh; if (plan.strat && plan.strat.near) { plan.strat.near.brkHeld = H; plan.strat.near.brkNew = { d: plan.d, list: fresh }; } // brkNew：今天收盤才出現的新買點（「明天開盤的單」用，見 shared/order.js）
+    console.log('買點已過、還沒賣（離買進價 12% 內）', H.list.length, '檔｜補讀完整歷史', H.checked, '檔｜今天的新買點', fresh.length, '檔'); } catch (e) { console.log('買點已過名單計算失敗：', e.message); }
   // 策略模擬持股：接續前一個交易日的計畫
   try { const prev = (await db.select(`daily_plan?select=d,data->port&d=lt.${plan.d}&order=d.desc&limit=1`))[0];
     plan.port = require('./portfolio').step(prev ? { d: prev.d, port: prev.port } : null, plan, rows, index); } catch (e) { console.log('模擬持股計算失敗：', e.message); }

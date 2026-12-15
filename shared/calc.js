@@ -38,4 +38,10 @@ function compute(rows) {
 }
 
 
-export { adjust, compute, sma, ema };
+// 日 K（adjust 之後的）併成週 K：K 線圖的週線、週三線，以及每日更新的「新買點週三線」共用
+function weekly(rows) { const out = []; let w = null, key = '';
+  for (const r of rows) { const t = new Date(r.d + 'T00:00:00Z'); const mon = new Date(t - ((t.getUTCDay() + 6) % 7) * 864e5).toISOString().slice(0, 10);
+    if (mon !== key) { if (w) out.push(w); key = mon; w = { ...r, ref: null }; } else { w.h = Math.max(w.h, r.h); w.l = Math.min(w.l, r.l); w.rh = Math.max(w.rh, r.rh); w.rl = Math.min(w.rl, r.rl); w.c = r.c; w.rc = r.rc; w.v += r.v; w.d = r.d; } }
+  if (w) out.push(w); return out; }
+
+export { adjust, compute, sma, ema, weekly };

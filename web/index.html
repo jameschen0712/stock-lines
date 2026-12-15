@@ -7,7 +7,7 @@
 <title>股脈｜今日操作</title>
 <meta name="claude:search" content="股脈今日操作：台股短線操作提醒頁，列出今天開盤要買的股票、盤中即時符合條件的預備名單、手上持股的停利與到期賣出提醒，每檔附原因與建議張數。深色看盤風格的卡片列表，可登記持股與設定總資金。">
 <link rel="stylesheet" href="style.css">
-<link rel="stylesheet" href="today.css?v=20261214i">
+<link rel="stylesheet" href="today.css?v=20261215n">
 </head>
 <body>
 <div id="login" class="screen hidden">
@@ -49,10 +49,10 @@
     <div id="brief"><p class="muted">把脈中…</p></div>
   </section>
 
-  <section class="block" id="opsBlock">
-    <h2>今日買點：突破新高＋急跌買大盤 <a class="small" href="radar.html" style="font-weight:normal">雷達看完整名單 ›</a></h2>
+  <details class="block fold" id="opsBlock"><summary><h2>系統模擬帳戶 <span class="muted small">照規則操作 100 萬的持股與成績、盤中預覽</span></h2></summary>
+    <p class="muted small">你自己要買賣什麼，看最上面「開盤的單」。這裡是系統照同一套規則自己操作 100 萬的紀錄，持股和你的不一樣，所以買賣的股票也會不一樣。<a href="radar.html">雷達看盤中的完整名單 ›</a></p>
     <div id="stratOps"><p class="muted">讀取中…</p></div>
-  </section>
+  </details>
 
   <details class="block fold" id="mentorBlock"><summary><h2>🧭 導師模式設定 <span class="muted small">開關、現金、Telegram 進出場提醒</span></h2></summary>
     
@@ -139,9 +139,10 @@
 <script src="minichart.js"></script>
 <script src="pulsecard.js"></script>
 <script src="strategies.js"></script>
-<script src="stratops.js"></script>
+<script src="stratops.js?v=20261215n"></script>
 <script src="mentorui.js?v=20261214j"></script>
-<script src="today.js?v=20261215m"></script>
+<script src="viewer.js?v=20261214p"></script>
+<script src="today.js?v=20261215n"></script>
 <script src="radarline.js"></script>
 <script src="premarket.js"></script>
 <script src="mnav.js"></script>

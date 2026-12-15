@@ -63,11 +63,17 @@ ok(plan.d === TODAY && H.d === TODAY, `計畫日期 ${plan.d}`);
 
 // ---- 二、和 K 線圖逐檔比（範圍＝雷達的全部股票）----
 const mod = await import(pathToFileURL(path.join(ROOT, 'functions/api/lines.js')).href), old = OLD ? await import(pathToFileURL(path.join(OLD, 'functions/api/lines.js')).href) : null;
+const NEWL = (plan.strat.near.brkNew && plan.strat.near.brkNew.list) || null, FRESH = new Map((NEWL || []).map(z => [z[0], z])), badF = [], luDiff = []; let nFreshK = 0, nLu = 0;
 const THRB = []; const mine = new Map(H.list.map(z => [z[0], z])); const bad = []; let nLate = 0, nMaSkip = 0, mxErr = 0, nG2 = 0, nGood = 0, nWarn = 0; const cW = [0, 0, 0, 0, 0]; let nHeld = 0, nIn = 0, nCmp = 0, nOldDiff = 0, nOldCmp = 0, nThr = 0, nThrBad = 0; const allB = new Map((plan.strat.near.brkAll || []).map(z => [z[0], z]));
 for (const r of plan.scan) { const code = r[0]; const text = await lines(mod, code); const Jn = JSON.parse(text); nCmp++;
   if (old) { for (const qs of ['tf=d&n=5', 'tf=d&z=1', 'tf=w&n=60&z=1']) { nOldCmp++; if ((qs === 'tf=d&n=5' ? text : await lines(mod, code, qs)) !== await lines(old, code, qs)) { nOldDiff++; if (nOldDiff <= 5) console.log('  ✗ 和舊版回應不同：', code, qs); } } }
   const B = Jn.brk || {}; const lb = Object.keys(B.b || {}).sort().pop() || null, ls = Object.keys(B.s || {}).sort().pop() || null; const held = !!lb && !(ls && ls > lb); if (held) nHeld++;
   const bp = held && B.bp && Number.isFinite(B.bp[lb]) ? B.bp[lb] : null, rc = Jn.rows.at(-1).rc; const want = held && bp != null && Math.abs(rc / bp - 1) <= 0.12; if (want) nIn++;
+  { const f = FRESH.get(code), wantF = held && lb === TODAY && bp == null; if (wantF) nFreshK++; // 今天收盤才出現的新買點（strat.near.brkNew，「明天開盤的單」用）：也要和 K 線圖逐檔一致
+    if (!!f !== wantF) badF.push([code, wantF ? 'K 線圖今天是買點但新買點名單沒有' : '新買點名單有但 K 線圖今天不是買點', lb, ls]);
+    else if (f) { const wn = B.wnow ? (B.wnow.na ? -1 : B.wnow.done) : null, R2 = Jn.rows.filter(r => !r.ghost), chg = R2.at(-1).rc / R2.at(-2).rc - 1;
+      if (f[2] !== rc) badF.push([code, '新買點收盤不同', f[2], rc]); if (f[6] !== wn) badF.push([code, '新買點週三線不同', f[6], wn]); if (!!f[4] !== !!(B.nw && B.nw[lb])) badF.push([code, '新買點新股標籤不同', f[4]]);
+      if (f[5]) nLu++; if (!!f[5] !== (chg >= 0.095)) luDiff.push(`${code} 漲停 ${f[5]}／漲幅 ${(chg * 100).toFixed(2)}%`); } }
   const z = mine.get(code); if (Jn.rows.at(-1).d !== TODAY) bad.push([code, 'K 線圖最後一根不是今天', Jn.rows.at(-1).d]);
   if (!!z !== want) bad.push([code, want ? 'K 線圖持有中但名單沒有' : '名單有但 K 線圖不是持有中（或超過 12%）', lb, ls, bp, rc]);
   else if (z) { if (z[2] !== lb) bad.push([code, '買點日不同', z[2], lb]); if (z[3] !== bp) bad.push([code, '買進價不同', z[3], bp]); if (z[4] !== rc) bad.push([code, '收盤不同', z[4], rc]); if (!!z[6] !== !!(B.nw && B.nw[lb])) bad.push([code, '新股標籤不同', z[6], B.nw && B.nw[lb]]);
@@ -86,6 +92,8 @@ ok(nCmp === plan.scan.length && nCmp > 100, `比對 ${nCmp} 檔（雷達全部�
 ok(bad.length === 0, `不一致 ${bad.length} 檔`); ok(nLate === H.list.length, `分類用的四欄：名單 ${nLate} 檔每一檔都用 K 線圖的回應重算比對（月線剛好貼著收盤、因四捨五入不比的 ${nMaSkip} 檔；最高曾賺最大差 ${(mxErr * 100).toFixed(3)} 個百分點）`);
 console.log(`  （參考）照四欄分類：① 四條都符合 ${nGood} 檔、② 其他 ${nWarn} 檔（超過 20 天 ${cW[0]}、收盤跌破月線 ${cW[1]}、K 棒不是多頭強 ${cW[2]}〔其中資料不足 ${cW[4]}〕、漲過 10% 又跌回 ${cW[3]}；可重複）｜最高曾賺和 K 線圖賣點規則的算法差超過 1 個百分點的 ${nG2} 檔`); bad.slice(0, 20).forEach(b => console.log('     ', b.join(' ')));
 console.log(`  （參考）賣點臨界價和今日買點基準表 brkAll 比：${nThr} 檔裡不同 ${nThrBad} 檔${THRB.length ? '：' + THRB.slice(0, 5).join('、') + '（基準表用每日更新自己的還原，沒有參考價的除權息日算法和 K 線圖不同；名單用的是 K 線圖那一套）' : ''}`);
+ok(!!NEWL && plan.strat.near.brkNew.d === TODAY && badF.length === 0, `今天的新買點 strat.near.brkNew：名單 ${NEWL ? NEWL.length : '沒有'} 檔、K 線圖上今天是買點 ${nFreshK} 檔，不一致 ${badF.length} 檔（收盤、週三線、新股標籤逐檔比）；收漲停 ${nLu} 檔`); badF.slice(0, 20).forEach(b => console.log('     ', b.join(' ')));
+console.log(`  （參考）漲停判斷和「漲幅 ≥ 9.5%」不同的 ${luDiff.length} 檔${luDiff.length ? '：' + luDiff.slice(0, 8).join('、') : ''}`); if (NEWL) console.log('  例：' + NEWL.slice(0, 3).map(z => JSON.stringify(z)).join(' '));
 if (old) ok(nOldDiff === 0, `lines.js 的回應和舊版逐字相同：比 ${nOldCmp} 次、不同 ${nOldDiff} 次`);
 if (process.env.DUMP_PLAN) fs.writeFileSync(process.env.DUMP_PLAN, JSON.stringify(plan)); // 給畫面測試用的假資料
 // 名單內容抽看

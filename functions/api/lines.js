@@ -6,7 +6,7 @@
 import * as Y from '../../shared/yahoo.js';
 import { authorized } from '../../shared/edgeauth.js';
 import { vdb } from '../../shared/vtrade.js';
-import { adjust, compute } from '../../shared/calc.js';
+import { adjust, compute, weekly } from '../../shared/calc.js';
 import { brkMachine, brkPx, brkMa } from '../../shared/brkstate.js';
 import '../../shared/sellsig.js';
 const SellSig = globalThis.SellSig;
@@ -36,10 +36,7 @@ async function hist(env, request, code) {
     return j.d.map((d, i) => code === 't00' ? { d: ymd(d), c: j.c[i] } : { d: ymd(d), o: j.o[i], h: j.h[i], l: j.l[i], c: j.c[i], v: j.v[i], ref: j.r[i] }); } catch (e) { return null; }
 }
 async function paged(D, q) { const out = []; for (let f = 0; f < 6000; f += 1000) { const r = await D.get(`${q}&offset=${f}&limit=1000`); out.push(...r); if (r.length < 1000) break; } return out; }
-function weekly(rows) { const out = []; let w = null, key = '';
-  for (const r of rows) { const t = new Date(r.d + 'T00:00:00Z'); const mon = new Date(t - ((t.getUTCDay() + 6) % 7) * 864e5).toISOString().slice(0, 10);
-    if (mon !== key) { if (w) out.push(w); key = mon; w = { ...r, ref: null }; } else { w.h = Math.max(w.h, r.h); w.l = Math.min(w.l, r.l); w.rh = Math.max(w.rh, r.rh); w.rl = Math.min(w.rl, r.rl); w.c = r.c; w.rc = r.rc; w.v += r.v; w.d = r.d; } }
-  if (w) out.push(w); return out; }
+// weekly（日 K 併成週 K）搬到 shared/calc.js：每日更新算「新買點的週三線」也用同一份
 
 // 歷史相似情況（統計資料只放在伺服器）
 import { fcKey, fcCell } from '../../shared/forecast.js';

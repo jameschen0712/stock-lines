@@ -11,6 +11,7 @@ import stats from '../../web/data/stats.json';
 import { vdb, processPending as vtPending, snapshot as vtSnap, taipei as vtNow } from '../../shared/vtrade.js';
 import * as VY from '../../shared/yahoo.js';
 import { advise, lot as mlot } from '../../shared/mentor.js';
+import { fromMentor, tgText } from '../../shared/order.js';
 
 const UA = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36', Accept: 'application/json' };
 const SITE = 'https://stock-lines.pages.dev';
@@ -208,9 +209,12 @@ async function loadMentors(D, onlyUser) {
   return users.map(u => ({ ...u, cash: u.cash == null ? +u.capital || 0 : +u.cash, pos: pos.filter(p => p.user_id === u.user_id) }));
 }
 const btn = a => [[{ text: a.kind === 'buy' ? '✅ 買到了（開盤價）' : '✅ 賣掉了（開盤價）', callback_data: `m:${a.id}:y` }], [{ text: '✏️ 成交在別的價格', callback_data: `m:${a.id}:p` }, { text: a.kind === 'buy' ? '❌ 沒買到' : '❌ 沒賣', callback_data: `m:${a.id}:n` }]];
-// 收盤後：排出明天開盤要賣、要買的（每份計畫只送一次）
+// 收盤後：「明天開盤的單」（shared/order.js，和網站今日操作頁最上面那張同一份）：開盤賣什麼、開盤買什麼；每份計畫只送一次（alerts_sent 的 mentor-計畫日）
+// 排程：17:40 那次只有在今天的收盤更新已經完成（計畫日＝今天）才送；還沒完成就等 21:45 那次補送。已經送過的那一次會被 mentor-計畫日 擋掉，不會重複。
+// onlyUser（使用者自己下 /mentor）不看日期、不擋重複，標題會照時間寫清楚是照哪一天收盤算的。
 async function mentorPlan(env, onlyUser) {
-  const D = db(env); const plan = await latestPlan(D); if (!plan || !plan.strat || !plan.strat.brk) return 'no plan';
+  const D = db(env); const plan = await latestPlan(D); if (!plan || !plan.strat || !plan.strat.brk) return 'no plan'; const now = tpe();
+  if (!onlyUser && plan.d !== now.date) return `plan ${plan.d} is not today's, wait for the update`;
   const users = await loadMentors(D, onlyUser); let n = 0;
   for (const u of users) {
     if (!onlyUser && (await D.get(`alerts_sent?select=key&user_id=eq.${u.user_id}&key=eq.mentor-${plan.d}`)).length) continue;
@@ -223,11 +227,12 @@ async function mentorPlan(env, onlyUser) {
     const rows = [...A.sells.map(p => ({ user_id: u.user_id, plan_d: plan.d, kind: 'sell', code: p.code, name: p.name, shares: p.shares, pos_id: p.id, why: p.why })),
       ...A.buys.map(b => ({ user_id: u.user_id, plan_d: plan.d, kind: 'buy', code: b.code, name: b.name, shares: b.shares, why: b.why, price: b.close, limit_price: b.limit }))];
     const saved = rows.length ? await D.insert('mentor_actions', rows) : [];
-    const head = [`<b>🧭 導師（突破新高）${plan.d.slice(5).replace('-', '/')} 收盤後</b>`, `總資產約 ${fmt(A.equity)}（現金 ${fmt(A.cash)}），每檔 ${fmt(A.per)} 元。`,
-      A.mkSell ? '⚠ 大盤跌破 120 日線 3%，全部出場，等大盤站回再進場。' : A.mkUp ? `大盤在季線上，照突破新高名單補滿 10 檔。${A.ixSellBelow ? `大盤收盤跌破 ${fmt(A.ixSellBelow)} 就全部出場。` : ''}` : `大盤在季線下，先不買。收盤要站上 ${fmt(A.ixBuyAbove)} 才會有新買點。`];
-    if (!saved.length) head.push('明天開盤<b>不用動作</b>。' + (A.hold.length ? `\n持股 ${A.hold.length} 檔續抱；收盤低於下面的價就是賣點：\n` + A.hold.filter(h => h.thr).map(h => `· ${esc(h.name)} ${h.code}：${fmt(h.thr)}（${esc(h.thrWhy || '月線跌破季線')}）`).join('\n') : ''));
-    await send(env, u.tg_chat_id, head.join('\n'));
-    for (const a of saved) await tg(env, 'sendMessage', { chat_id: u.tg_chat_id, parse_mode: 'HTML', text: a.kind === 'sell' ? `🔻 明天開盤<b>賣</b> ${esc(a.name)} ${a.code} ${mlot(a.shares)}\n原因：${esc(a.why)}` : `🔺 明天開盤<b>買</b> ${esc(a.name)} ${a.code} ${mlot(a.shares)}（昨收 ${fmt(a.price)}，約 ${fmt(a.shares * a.price)} 元）\n原因：${esc(a.why)}\n開盤買：可以掛<b>限價 ${fmt(a.limit_price)}</b>（約漲停價，等於開盤價成交）。`, reply_markup: { inline_keyboard: btn(a) } });
+    // 一則訊息講完整張單；下面每個動作各一則短訊息，只是為了附「買到了／沒買到」的按鈕
+    const V = fromMentor(A, plan); let text = tgText(V, now);
+    if (!saved.length && A.hold.length) { const T = A.hold.filter(h => h.thr); if (T.length) text += `\n\n持股 ${A.hold.length} 檔續抱；收盤低於下面的價就是賣點：\n` + T.map(h => `· ${esc(h.name)} ${h.code}：${fmt(h.thr)}（${esc(h.thrWhy || '月線跌破季線')}）`).join('\n'); }
+    if (saved.length) text += '\n\n成交後請在下面每一檔按「買到了／賣掉了」，持股和現金會自動登記。';
+    await sendLong(env, u.tg_chat_id, text);
+    for (const a of saved) await tg(env, 'sendMessage', { chat_id: u.tg_chat_id, parse_mode: 'HTML', text: a.kind === 'sell' ? `🔻 開盤<b>賣</b> ${esc(a.name)} ${a.code} ${mlot(a.shares)}` : `🔺 開盤<b>買</b> ${esc(a.name)} ${a.code} ${mlot(a.shares)}（約 ${fmt(a.shares * a.price)} 元）\n預約單可以掛<b>限價 ${fmt(a.limit_price)}</b>（約漲停價，等於開盤價成交）。`, reply_markup: { inline_keyboard: btn(a) } });
     // 每週報告（週五）
     if (new Date(plan.d + 'T00:00:00Z').getUTCDay() === 5) { const E = await D.get(`mentor_equity?select=d,equity&user_id=eq.${u.user_id}&order=d.desc&limit=6`); const I = await D.get(`index_daily?select=d,c&order=d.desc&limit=6`);
       if (E.length >= 2) { const e0 = +E[E.length - 1].equity, e1 = +E[0].equity, i0 = +I[Math.min(I.length, E.length) - 1].c, i1 = +I[0].c; await send(env, u.tg_chat_id, `<b>📅 這週成績</b>\n總資產 ${fmt(e0)} → ${fmt(e1)}（${pct(e1 / e0 - 1, 2)}）\n同期大盤 ${pct(i1 / i0 - 1, 2)}`); } }

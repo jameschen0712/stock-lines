@@ -37,7 +37,7 @@
     addPos: async p => { const a = await api.positions(); a.push({ ...p, id: Date.now() }); LS.set('demo_positions', a); },
     updPos: async (id, ch) => { const a = await api.positions(); LS.set('demo_positions', a.map(p => p.id === id ? { ...p, ...ch } : p)); },
     delPos: async id => { const a = await api.positions(); LS.set('demo_positions', a.filter(p => p.id !== id)); },
-    pulse: async () => null,
+    pulse: () => fetch('demo/pulse.json').then(r => r.ok ? r.json() : null).catch(() => null), // 示範模式平常沒有這個檔（＝沒有把脈）；畫面測試時放假資料
     history: code => fetch(`demo/${code}.json`).then(r => r.ok ? r.json() : []).catch(() => []),
     recentPlans: () => fetch('demo/plan.json').then(r => r.json()).then(p => [{ d: p.d, buys: p.buys }]),
     capital: async () => LS.get('demo_capital', 1000000),
@@ -205,7 +205,14 @@
     const PEND = [...new Set((P.advice && P.advice.items || []).filter(x => x.pending && x.name).map(x => x.name))];
     const pendTxt = PEND.length ? `${PEND.join('、')} 盤中暫時碰到賣點，收盤還成立才算數` : '';
     const sells = ACT.filter(x => /sell/.test(x.kind) && x.name).map(x => x.name), dipB = ACT.some(x => x.kind === 'dipbuy'), mkS = ACT.some(x => x.kind === 'mkstop');
-    const hl = ACT.length ? { level: 'red', text: `今天要處理 ${ACT.length} 件事：${[mkS ? '大盤跌破 120 日線 3%，持股全部出場' : '', sells.length ? `照規則該賣 ${[...new Set(sells)].join('、')}` : '', dipB ? '空手的錢可以買成交值前 10 大（急跌買進）' : '', ACT.filter(x => !/sell|stop|dipbuy/.test(x.kind)).map(x => x.title).slice(0, 2).join('、')].filter(Boolean).join('；')}。${pendTxt ? pendTxt + '。' : ''}細節看下面「導師建議」。` }
+    // 「開盤的單」（伺服器照 shared/order.js 算好，和 Telegram 同一份）：單子裡已經有的事，上面這一句和下面導師建議都不再重講一次
+    const O = P.order || null, OT = O ? ordTitle(O.d, O.next, taipeiNow(), phase(taipeiNow()).k === 'closed' && isWeekday(taipeiNow().date)) : null;
+    ORDSET = O ? { codes: new Set(O.sells.map(x => x.code)), dip: !!O.dip, day: OT.day } : null;
+    const inOrd = x => !!ORDSET && (x.kind === 'mkstop' || x.kind === 'dipsell' || (x.kind === 'dipbuy' && ORDSET.dip) || (x.kind === 'brksell' && ORDSET.codes.has(x.code)));
+    const ACT2 = ACT.filter(x => !inOrd(x)), nS = O ? O.sells.length : 0, nB = O ? O.stars.length + (O.dip ? O.dip.items.length : 0) : 0;
+    const hl = O && (nS || nB) ? { level: 'red', text: `${OT.day}開盤：${[nS ? `賣 ${nS} 檔（${O.sells.slice(0, 4).map(x => x.name).join('、')}${nS > 4 ? '…' : ''}）` : '', nB ? `買 ${nB} 檔` : ''].filter(Boolean).join('、')}，單子在下面。${ACT2.length ? `另有 ${ACT2.length} 件提醒，看「導師建議」。` : ''}${pendTxt ? pendTxt + '。' : ''}` }
+      : O && ACT2.length ? { level: 'red', text: `${OT.day}開盤沒有要賣、要買的；但有 ${ACT2.length} 件提醒（${ACT2.map(x => x.name || x.title).slice(0, 3).join('、')}），看下面「導師建議」。${pendTxt ? pendTxt + '。' : ''}` }
+      : !O && ACT.length ? { level: 'red', text: `今天要處理 ${ACT.length} 件事：${[mkS ? '大盤跌破 120 日線 3%，持股全部出場' : '', sells.length ? `照規則該賣 ${[...new Set(sells)].join('、')}` : '', dipB ? '空手的錢可以買成交值前 10 大（急跌買進）' : '', ACT.filter(x => !/sell|stop|dipbuy/.test(x.kind)).map(x => x.title).slice(0, 2).join('、')].filter(Boolean).join('；')}。${pendTxt ? pendTxt + '。' : ''}細節看下面「導師建議」。` }
       : pendTxt ? { level: h.level, text: `${h.text}（${pendTxt}，細節看下面「導師建議」）` } : h;
     const top = `<div class="brief b-${hl.level}"><div class="bt">${hl.level === 'red' ? '🔔' : '✅'} ${esc(hl.text)}</div>
       <div class="bs">${P.marketOpen ? '盤中' : '最近收盤'}｜更新 ${esc(new Date(P.at).toLocaleTimeString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false }).slice(0, 5))}<button id="pRefresh" class="ghost small">重新把脈</button></div></div>`;
@@ -216,9 +223,58 @@
       <div class="wbar">${pf.weights.map((w, i) => `<span style="flex:${w.w};background:hsl(${190 + i * 47},55%,42%)" title="${esc(w.name)} ${p0(w.w)}">${w.w > 0.08 ? esc(w.name) + ' ' + p0(w.w) : ''}</span>`).join('')}</div>
       ${pf.notes.length ? `<ul class="notes">${pf.notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul>` : ''}</div>` : '<p class="muted">還沒有登記持股，在下方「持股登記」新增後就會開始把脈。</p>';
     const card = c => PulseUI.card(c);
-    el.innerHTML = top + mentorHtml(P) + `<h3>持股總覽</h3>` + port + (cards.length ? `<details class="fold"><summary><b>每檔持股病歷</b> <span class="muted small">關鍵價、籌碼、盤中狀況、歷史類似情況（${cards.length} 檔）</span></summary><div class="pcs">${cards.map(card).join('')}</div></details>` : '') + (bad.length ? `<p class="muted small">無法把脈：${bad.map(c => esc((c.name || c.code) + '（' + c.error + '）')).join('、')}</p>` : '') +
+    el.innerHTML = top + ordHtml(P, O, OT) + mentorHtml(P) + `<h3>持股總覽</h3>` + port + (cards.length ? `<details class="fold"><summary><b>每檔持股病歷</b> <span class="muted small">關鍵價、籌碼、盤中狀況、歷史類似情況（${cards.length} 檔）</span></summary><div class="pcs">${cards.map(card).join('')}</div></details>` : '') + (bad.length ? `<p class="muted small">無法把脈：${bad.map(c => esc((c.name || c.code) + '（' + c.error + '）')).join('、')}</p>` : '') +
       (P.errors && P.errors.length ? `<p class="muted small">部分資料暫時抓不到：${esc(P.errors.slice(0, 3).join('；'))}</p>` : '');
     const b = $('#pRefresh'); if (b) b.onclick = () => loadPulse(true);
+    el.querySelectorAll('[data-ord]').forEach(r => r.onclick = () => { if (window.StockViewer) StockViewer.open(r.dataset.ord, ORDLIST); else location.href = 'chart.html#' + encodeURIComponent(r.dataset.ord); });
+  }
+
+  // ---------- 明天開盤的單（收盤後看一張單、前一晚掛預約單、隔天開盤成交） ----------
+  let ORDSET = null, ORDLIST = [];
+  const lotTxt = sh => sh >= 1000 ? `${Math.floor(sh / 1000)} 張${sh % 1000 ? ` ${sh % 1000} 股` : ''}` : `${sh} 股（零股）`;
+  // 標題依時間變化。**和 shared/order.js 的 titleOf 是同一份（網頁讀不到 shared/），改的時候兩邊一起改。**
+  function ordTitle(d, next, now, closed) {
+    const WD = ['週日', '週一', '週二', '週三', '週四', '週五', '週六'], md = x => `${+x.slice(5, 7)}/${+x.slice(8, 10)}`;
+    const m = md(d), nx = `（${next.md} ${next.wd}）`, by = `照 ${m} 收盤算的`;
+    if (now.date <= d) return next.tomorrow ? { title: `明天${nx}開盤的單`, sub: by, day: '明天' } : { title: `下一個交易日${nx}開盤的單`, sub: by, day: '下一個交易日' };
+    let gap = 0; for (let t = Date.parse(d + 'T00:00:00Z') + 864e5; t < Date.parse(now.date + 'T00:00:00Z'); t += 864e5) if (isWeekday(new Date(t).toISOString().slice(0, 10))) gap++;
+    if (gap > 0) return { title: `收盤更新落後了，下面還是照 ${m} 收盤算的`, note: '中間如果不是連假，代表收盤資料沒有更新，這張單可能已經過期。', day: '下一個交易日' };
+    if (!isWeekday(now.date)) return { title: `下一個交易日${nx}開盤的單`, sub: by, day: '下一個交易日' };
+    if (closed) return { title: '下一個交易日開盤的單', sub: by, day: '下一個交易日' };
+    if (now.hm < '09:00') return { title: `今天（${md(now.date)} ${WD[weekday(now.date)]}）開盤的單`, sub: by, day: '今天' };
+    if (now.hm < '14:30') return { title: `今天開盤的單（${by}）`, note: '盤中出現的新買點、賣點要等收盤確認，確認後這裡會更新成明天的單。', day: '今天' };
+    return { title: `今天的收盤更新還沒完成，下面還是照 ${m} 收盤算的`, note: '收盤更新完成後（約 17:00～19:30），這裡會換成明天開盤的單。', day: '今天' };
+  }
+  function ordHtml(P, O, T) {
+    ORDLIST = []; if (!O) return '';
+    const refLab = P.marketOpen ? '現價' : '收盤', tags = x => [x.lu ? '<b class="olu">今天收盤漲停</b>' : '', x.wk === 1 ? '<b class="upc">週三線✓</b>' : x.wk === 0 ? '<span class="dnc">週三線✗</span>' : '', x.nw || x.wk === -1 ? '<span class="onw">新股</span>' : '', x.held ? '<span class="muted">已持有</span>' : ''].filter(Boolean).join('｜');
+    const put = x => { if (!ORDLIST.some(y => y.code === x.code)) ORDLIST.push({ code: x.code, name: x.name }); }; // 上一檔／下一檔照卡片由上到下：先賣後買
+    const row = (x, o) => { put(x); return `<div class="ordr" data-ord="${esc(x.code)}" role="button" tabindex="0"><span class="on">${o.star ? '<b class="upc">★</b> ' : ''}<b>${esc(x.name)}</b> <span class="cd">${esc(x.code)}</span>${o.sub ? `<span class="sub">${o.sub}</span>` : ''}</span><span class="oq">${o.qty ? `<b>${o.qty}</b>` : ''}<span class="sub">${o.px}</span></span></div>`; };
+    const sellRow = x => row(x, { sub: esc(x.why), qty: lotTxt(x.shares), px: `${refLab} ${fmt(x.ref)}` });
+    const buyRow = (x, star) => row(x, { star, sub: tags(x), qty: x.shares ? '約 ' + lotTxt(x.shares) : '', px: `收盤 ${fmt(x.close)}` });
+    const names = L => L.map(x => esc(x.name)).join('、');
+    // 開盤賣
+    let sell = '';
+    if (O.mk.stop120 && O.sells.length) sell += '<p class="ordwarn">大盤跌破 120 日線 3%，照規則持股全部賣出。</p>';
+    sell += O.sells.length ? O.sells.map(sellRow).join('') : `<p class="muted ordnone">沒有要賣的${O.nHold ? '' : '（還沒有登記持股）'}。</p>`;
+    if (O.pend && O.pend.length) sell += `<p class="small ordwarn">今天收盤剛出現賣點：${O.pend.map(x => `${esc(x.name)}（${esc(x.why)}）`).join('、')}。照規則是明天開盤賣；收盤更新完成後會列進明天的單。</p>`;
+    if (O.late.length) sell += `<p class="small muted">另有 ${O.late.length} 檔更早就該賣、到現在還沒賣（${names(O.late)}），不算這張單的，看下面「導師建議」。</p>`;
+    // 開盤買
+    let buy = '', nBuy = O.stars.length;
+    if (!O.mk.known) buy = '<p class="muted ordnone">大盤資料還沒更新，先不列。</p>';
+    else if (!O.mk.ok) buy = `<p class="ordwarn">${O.mk.stop120 ? '大盤濾網沒過（加權跌破 120 日線 3%）' : '大盤濾網沒過（加權在季線下）'}，照規則${T.day}不買。</p>` + (O.nRef ? `<details class="ordmore"><summary>只供參考的名單 ${O.nRef} 檔</summary>${O.refOnly.map(x => buyRow(x, false)).join('')}${O.nRef > O.refOnly.length ? `<p class="muted small">只列成交值最大的 ${O.refOnly.length} 檔。</p>` : ''}</details>` : '');
+    else if (O.stars.length) buy = `<p class="muted small">照成交值大的先買，補到 10 檔；<b class="upc">★</b> 是照策略會買的。${O.per ? '' : '還沒設定資金，所以沒寫股數（按右上角「資金」設定，每檔會照 1/10 算）。'}</p>` + O.stars.map(x => buyRow(x, true)).join('');
+    else buy = `<p class="muted ordnone">${O.nNew ? `這次收盤有 ${O.nNew} 檔新買點，但${O.full ? '你的 10 檔名額已經滿了' : '現金不夠再買一檔'}，照規則不買。` : '這次收盤沒有新買點。'}</p>`;
+    if (O.dip) { nBuy += O.dip.items.length; buy += `<p class="ordwarn">但「急跌買進」的條件成立：大盤比季線低 10% 以上，空手的錢平均買成交值前 10 大，等大盤站回季線再全部賣。</p>` + O.dip.items.map(x => row(x, { sub: '急跌買進', qty: x.shares ? '約 ' + lotTxt(x.shares) : '', px: `收盤 ${fmt(x.close)}` })).join(''); }
+    if (O.mk.ok && O.nRest) buy += `<details class="ordmore"><summary>其他新買點 ${O.nRest} 檔（名額滿了或已持有，照規則不買）</summary>${O.rest.map(x => buyRow(x, false)).join('')}${O.nRest > O.rest.length ? `<p class="muted small">只列成交值最大的 ${O.rest.length} 檔。</p>` : ''}</details>`;
+    const anyLu = [...O.stars, ...O.rest, ...O.refOnly].some(x => x.lu);
+    return `<div class="ord"><h3 class="ordt">🧾 ${esc(T.title)}</h3>
+      ${T.sub || O.per ? `<p class="muted small ordsub">${[T.sub ? esc(T.sub) : '', O.per ? `每檔約 ${fmt(O.per, 0)} 元（${O.cash != null ? '現金＋持股' : '總資金'} ${fmt(O.equity, 0)} 的 1/10）` : ''].filter(Boolean).join('｜')}</p>` : ''}
+      ${T.note ? `<p class="small ordnote">${esc(T.note)}</p>` : ''}
+      <h4>開盤賣${O.sells.length ? ` <span class="count">${O.sells.length} 檔</span>` : ''}</h4>${sell}
+      <h4>開盤買${nBuy ? ` <span class="count">${nBuy} 檔</span>` : ''}</h4>${buy}
+      ${anyLu ? `<p class="muted small">${esc(O.txt.lu)}</p>` : ''}${!O.exact && O.nNew ? `<p class="muted small">${esc(O.txt.inexact)}</p>` : ''}
+      <p class="muted small ordfoot">點任何一檔可以直接看 K 線圖。${esc(O.txt.foot)}</p></div>`;
   }
 
   // ---------- 導師建議 ----------
@@ -227,7 +283,8 @@
     // 先講今天要做什麼（一句話），細節和原因收在「怎麼做、為什麼」
     const card = code => (P.cards || []).find(c => c.code === code);
     // 一句話由 shared/doctor.js 的 advise 產生（x.short），這裡不再自己拼，免得和詳細說明講的不一樣；下面是舊資料沒有 short 時的後備
-    const today = x => { if (x.short) return x.short;
+    const inOrd = x => !!ORDSET && (x.kind === 'mkstop' || x.kind === 'dipsell' || (x.kind === 'dipbuy' && ORDSET.dip) || (x.kind === 'brksell' && !x.pending && ORDSET.codes.has(x.code)));
+    const today = x => { if (inOrd(x)) return x.kind === 'dipbuy' ? `已經列在上面的單（${ORDSET.day}開盤買）` : `已經列在上面的單（${ORDSET.day}開盤賣）`; /* 同一件事不講第二次；原因和細節還是可以點開看 */ if (x.short) return x.short;
       if (x.kind === 'conc' || x.kind === 'trim') return '這檔占你持股比例偏高（提醒，不用賣）';
       if (x.kind === 'sellsig') return `出現賣點，今天賣一半（${fmt(x.sh, 0)} 股）`;
       if (x.kind === 'switch') return '今天可以賣出，換到強勢股';
@@ -467,7 +524,7 @@
   $('#capBtn').addEventListener('click', () => {
     const s = $('#status'); if ($('#capEdit')) return;
     s.insertAdjacentHTML('beforeend', `<span id="capEdit">總資金 <input type="number" step="10000" min="0" value="${CAP}" style="width:130px"> 元 <button class="small" id="capOk">儲存</button></span>`);
-    $('#capOk').onclick = async () => { const v = +$('#capEdit input').value; if (v > 0) { CAP = v; await api.setCapital(v); } render(); };
+    $('#capOk').onclick = async () => { const v = +$('#capEdit input').value; if (v > 0) { CAP = v; await api.setCapital(v); loadPulse(true); /* 「開盤的單」的參考股數跟著資金重算 */ } render(); };
   });
 
 

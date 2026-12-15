@@ -9,12 +9,12 @@ async function makePlan() {
   const from = index[0].d;
   const stocks = (await selectAll('stocks?select=code,name,market&market=in.(TWSE,TPEx)&order=code')).filter(s => /^[1-9]\d{3}$/.test(s.code));
   try { const ind = await require('./industry').industry(); stocks.forEach(s => { s.ind = ind[s.code] || null; }); console.log('產業別', Object.keys(ind).length, '檔'); } catch (e) { console.log('產業別失敗：', e.message); }
-  const rows = {}; const want = new Set(stocks.map(s => s.code)); const days = new Set(index.map(r => r.d));
+  const rows = {}; const want = new Set(stocks.map(s => s.code)); const days = new Set(index.map(r => r.d)); const off = {}; // off：不在加權指數交易日清單裡的日線（極少），只給「買點已過」名單接回去用，才和 K 線圖讀到的日線一樣
   // 一次抓一段代號，避免單一查詢太大
   for (let i = 0; i < stocks.length; i += 40) {
     const codes = stocks.slice(i, i + 40).map(s => s.code).join(',');
     const part = await selectAll(`prices?select=code,d,o,h,l,c,v,ref&code=in.(${codes})&d=gte.${from}&order=code,d`);
-    for (const r of part) { if (!want.has(r.code) || !days.has(r.d)) continue; (rows[r.code] = rows[r.code] || []).push({ d: r.d, o: +r.o, h: +r.h, l: +r.l, c: +r.c, v: +r.v, ref: r.ref == null ? null : +r.ref, x: r.ref == null }); }
+    for (const r of part) { if (!want.has(r.code)) continue; if (!days.has(r.d)) { (off[r.code] = off[r.code] || []).push(r); continue; } (rows[r.code] = rows[r.code] || []).push({ d: r.d, o: +r.o, h: +r.h, l: +r.l, c: +r.c, v: +r.v, ref: r.ref == null ? null : +r.ref, x: r.ref == null }); }
   }
   // 0050（大盤急跌時用空手的錢買大盤）：也讀進來給模擬持股和導師用
   try { const E = await selectAll(`prices?select=code,d,o,h,l,c,v,ref&code=eq.0050&d=gte.${from}&order=d`); const L = E.filter(r => days.has(r.d)).map(r => ({ d: r.d, o: +r.o, h: +r.h, l: +r.l, c: +r.c, v: +r.v, ref: r.ref == null ? null : +r.ref }));
@@ -30,6 +30,11 @@ async function makePlan() {
     const C = await selectAll(`chips?select=code,d,fi,it,dl&d=gte.${d5[0]}&order=code`);
     for (const r of C) { const x = chips[r.code] = chips[r.code] || [0, 0, 0, 0, 0, 0]; const v = [+r.fi || 0, +r.it || 0, +r.dl || 0]; for (let k = 0; k < 3; k++) { x[k + 3] += v[k]; if (r.d === last) x[k] = v[k]; } } } catch (e) { console.log('籌碼讀取失敗：', e.message); }
   const plan = buildPlan(stocks, rows, index, chips);
+  // 雷達「買點已過、現價離買進價近」：照 K 線圖的買賣點規則，到今天為止買點之後、賣點之前的股票（要完整歷史才對得上，見 updater/brkheld.js）
+  try { const win = {}; for (const r of plan.scan || []) { const c = r[0]; win[c] = off[c] ? rows[c].concat(off[c]).sort((a, b) => a.d < b.d ? -1 : 1) : rows[c]; }
+    const loadOlder = async codes => { const o = {}; for (const r of await selectAll(`prices?select=code,d,o,h,l,c,v,ref&code=in.(${codes.join(',')})&d=lt.${from}&order=code,d`)) (o[r.code] = o[r.code] || []).push(r); return o; };
+    const H = await require('./brkheld').build({ plan, win, loadOlder }); if (plan.strat && plan.strat.near) plan.strat.near.brkHeld = H;
+    console.log('買點已過、還沒賣（離買進價 12% 內）', H.list.length, '檔｜補讀完整歷史', H.checked, '檔'); } catch (e) { console.log('買點已過名單計算失敗：', e.message); }
   // 策略模擬持股：接續前一個交易日的計畫
   try { const prev = (await db.select(`daily_plan?select=d,data->port&d=lt.${plan.d}&order=d.desc&limit=1`))[0];
     plan.port = require('./portfolio').step(prev ? { d: prev.d, port: prev.port } : null, plan, rows, index); } catch (e) { console.log('模擬持股計算失敗：', e.message); }
@@ -41,5 +46,5 @@ async function run() {
   try { console.log(require('./replay').appendDay(plan, rows)); } catch (e) { console.log('歷史練習資料沒更新：', e.message); }
   console.log('操作計畫', plan.d, '明天開盤買', plan.buys.length, '檔', plan.buys.map(b => b.rule + b.code).join(' '), '｜盤中預備', plan.watch.length, '檔｜恐慌計數', plan.market.panicCount);
 }
-module.exports = { run };
+module.exports = { run, makePlan };
 if (require.main === module) run().catch(e => { console.error(e); process.exit(1); });

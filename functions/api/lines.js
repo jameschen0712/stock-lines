@@ -7,6 +7,7 @@ import * as Y from '../../shared/yahoo.js';
 import { authorized } from '../../shared/edgeauth.js';
 import { vdb } from '../../shared/vtrade.js';
 import { adjust, compute } from '../../shared/calc.js';
+import { brkMachine, brkPx, brkMa } from '../../shared/brkstate.js';
 import '../../shared/sellsig.js';
 const SellSig = globalThis.SellSig;
 const URL_ = 'https://diifvlgkysbikxqkvnxc.supabase.co';
@@ -101,17 +102,9 @@ function pack(o) {
 // 突破新高策略的買賣點（日 K）：抽成函式，週 K 也直接用已讀進來的日 K 算（不用再呼叫一次自己）
 // 日期（brk.b／brk.s 的 key）一律是「訊號日」（收盤出現買點／賣點的那天）；成交在隔天開盤：brk.bp／brk.sp 是那一筆的實際成交價（隔天開盤的原始價；還沒有隔天資料的不給），brk.sw 是賣出原因（m2060／weak2／weakma，和模擬帳號同一組代碼）
 function brkCalc(rows, L, E, idx) { const brk = { b: {}, s: {}, sw: {}, bp: {}, sp: {} }; const C = rows.map(r => r.c);
-      // 訊號日 i 的成交價：隔天開盤（a 還原尺度、r 當時實際股價、i 成交那根）；訊號日是最後一根（隔天還沒有資料）時，先用訊號日收盤暫代（nx = 0）
-      const px = i => { const n = i + 1 < E ? rows[i + 1] : null; return n && Number.isFinite(n.o) && (n.ro ?? n.o) > 0 ? { a: n.o, r: n.ro ?? n.o, i: i + 1, nx: 1 } : { a: C[i], r: rows[i].rc ?? C[i], i, nx: 0 }; };
-      const ma = (A, n, i) => { if (i < n - 1) return NaN; let t = 0; for (let k = i - n + 1; k <= i; k++) { if (!Number.isFinite(A[k])) return NaN; t += A[k]; } return t / n; };
-      const IXv = idx.map(v => Number.isFinite(v) ? v : NaN); let holding = false, b0 = -1, pk = -Infinity, e0 = null;
-      for (let i = 61; i < E; i++) { const m60 = ma(C, 60, i), m20 = ma(C, 20, i), p20 = ma(C, 20, i - 1), p60 = ma(C, 60, i - 1); const ok = true, stop = false; // 圖上買賣點只看個股自己的 K 線（大盤濾網由使用者自己判斷，今日操作／雷達另外提醒）
-        const hi = k => { let h = -Infinity; for (let q = k - 20; q < k; q++) h = Math.max(h, C[q]); return C[k] > h && C[k] > ma(C, 60, k) && ma(C, 20, k) > ma(C, 60, k) && L.state[k] !== 2; }; // K 棒還在空頭反彈的突破不算買點
-        if (!holding && ok && hi(i)) { brk.b[rows[i].d] = 1; holding = true; b0 = i; pk = -Infinity; e0 = null; }
-        else if (holding) { if (!e0) e0 = px(b0); pk = Math.max(pk, C[i]); const g = (pk - e0.a) / e0.r; // 買進後最高曾賺（和回測同一個定義）：買進價是訊號隔天的開盤價，最高收盤從買進那天起算
-          const big = g >= 0.3 && L.state[i] === 1 && L.state[i - 1] === 1; // (乙) 賺過 30% 後：K 棒連 2 天多頭整理（多頭轉弱）就賣
-          const wk = g >= 0.5 && C[i] < m20 && L.state[i] !== 0 && C[i - 1] < p20 && L.state[i - 1] !== 0; // (丙) 賺過 50% 後：連 2 天「收盤低於 20 日線、K 棒不是多頭強」就賣
-          if (m20 < m60 || stop || big || wk) { brk.s[rows[i].d] = 1; brk.sw[rows[i].d] = m20 < m60 ? 'm2060' : big ? 'weak2' : 'weakma'; holding = false; } } }
+      // 買賣點的持有狀態機在 shared/brkstate.js（每日更新的「買點已過、還沒賣」名單共用同一份，才不會和圖對不上）
+      const px = brkPx(rows, C, E), ma = brkMa;
+      for (const [i, t, w] of brkMachine(rows, C, L.state, E).ev) { const d = rows[i].d; if (t === 'b') brk.b[d] = 1; else { brk.s[d] = 1; brk.sw[d] = w; } }
       for (const [M, P] of [[brk.b, brk.bp], [brk.s, brk.sp]]) for (let i = 61; i < E; i++) if (M[rows[i].d]) { const p = px(i); if (p.nx) P[rows[i].d] = r2(p.r); }
       // 突破但月線還在季線下（還不是買點）：只標每段的第一天，讓使用者看得到它在突破
       brk.w = {}; { let hold2 = false, prevW = false; for (let i = 61; i < E; i++) { const d = rows[i].d; if (brk.b[d]) hold2 = true; else if (brk.s[d]) hold2 = false;

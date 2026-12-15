@@ -288,6 +288,8 @@ tr.warnrow td{background:rgba(245,158,11,.12)}#stratOps h4{margin:12px 0 4px}#st
 .bhead{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;margin:2px 0 8px}
 .brow{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,.9fr) minmax(0,.9fr) minmax(0,1fr);gap:6px;align-items:center;padding:8px 4px;border-bottom:1px solid #1d2a3a}
 .brow.rhead{padding:4px}.brow .rn{text-align:right}.brow .sub{display:block;font-size:12px;color:#8aa0b5}
+/* 雷達「買點已過、現價離買進價 5% 以內」：比買進價低／高的切換 */
+.hseg{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 4px}.hseg button{flex:1 1 0;min-width:0;padding:7px 4px;white-space:nowrap}.hseg button.on{background:#13343a;border-color:#2dd4bf;color:#5eead4}.hrow .nw{white-space:nowrap}
 
 /* 今日操作：收合區塊 */
 details.fold>summary{cursor:pointer;list-style:none}details.fold>summary::-webkit-details-marker{display:none}

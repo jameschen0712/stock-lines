@@ -364,3 +364,6 @@ details.block.fold{padding-top:12px;padding-bottom:12px}details.fold[open]>summa
 
 /* 頁面最上面常駐的加權、櫃買 */
 .ixbar{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;margin:4px 0 10px;font-variant-numeric:tabular-nums}.ixbar:empty{display:none}.ixi{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:6px 12px;font-size:15px;color:inherit;cursor:pointer}.ixi b{font-size:16px;margin:0 4px}
+
+/* 自選股：日、週三線並排 */
+.wstars{white-space:nowrap}.wstars+.wstars{margin-left:6px}.wstars small{font-size:11px;margin-right:1px}

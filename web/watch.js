@@ -16,11 +16,15 @@
 
   let STARS = {};
   const STARN = ['趨勢線', '資金線', '動能線'];
-  const starHtml = code => { const s = STARS[code]; if (!s) return '<span class="wstars muted" title="三條線讀取中">☆☆☆</span>';
-    return `<span class="wstars" title="${s.map((v, i) => `${STARN[i]}${v > 0 ? '翻多' : '翻空'}`).join('、')}">${s.map(v => `<i class="${v > 0 ? 'sup' : 'sdn'}">★</i>`).join('')}</span>`; };
+  const WSTARS = {}; // 週三線（上一個收完的週 K，和雷達、K 線圖的「週三線✓／✗」同一份）：[趨勢, 資金, 動能]；'na'＝上市太短算不出來
+  const st3 = (lab, s, tip) => `<span class="wstars" title="${tip}"><small class="muted">${lab}</small>${s.map(v => `<i class="${v > 0 ? 'sup' : 'sdn'}">★</i>`).join('')}</span>`;
+  const starHtml = code => { const s = STARS[code], w = WSTARS[code]; if (!s) return '<span class="wstars muted" title="三條線讀取中"><small>日</small>☆☆☆</span><span class="wstars muted"><small>週</small>☆☆☆</span>';
+    const tip = (nm, a) => nm + '：' + a.map((v, i) => `${STARN[i]}${v > 0 ? '翻多' : '翻空'}`).join('、');
+    return st3('日', s, tip('日 K', s)) + (w === 'na' ? '<span class="wstars muted" title="上市太短，週 K 三條線算不出來"><small>週</small>新股</span>' : w ? st3('週', w, tip('週 K（上一個收完的週）', w)) : '<span class="wstars muted"><small>週</small>☆☆☆</span>'); };
   const nUp = code => (STARS[code] || []).filter(v => v > 0).length;
+  const wUp = code => Array.isArray(WSTARS[code]) ? WSTARS[code].filter(v => v > 0).length : -1;
   async function loadStars(only) { const codes = only || W.map(w => w.code); let k = 0;
-    await Promise.all([0, 1, 2, 3].map(async () => { while (k < codes.length) { const c = codes[k++]; try { const J = await LinesAPI(sb, c, { tf: 'd', n: 22 }); if (J.L) { STARS[c] = [J.L.trend.at(-1), J.L.flow.at(-1), J.L.mom.at(-1)]; refFromRows(c, J); patchSoon(); } } catch (e) {} } }));
+    await Promise.all([0, 1, 2, 3].map(async () => { while (k < codes.length) { const c = codes[k++]; try { const J = await LinesAPI(sb, c, { tf: 'd', n: 22 }); if (J.L) { STARS[c] = [J.L.trend.at(-1), J.L.flow.at(-1), J.L.mom.at(-1)]; { const n = J.brk && J.brk.wnow; WSTARS[c] = !n ? null : n.na ? 'na' : [n.t, n.f, n.m]; } refFromRows(c, J); patchSoon(); } } catch (e) {} } }));
     document.querySelectorAll('[data-stars]').forEach(el => el.innerHTML = starHtml(el.dataset.stars));
     if (MODE !== 'k' && (LSORT === 'str' || LSORT === 'st')) renderList(); else patchList(); }
   // 不重畫整頁，只更新價格、漲跌、星星（備註輸入、展開的圖都不受影響）
@@ -153,7 +157,7 @@
     const nz = (v, d) => Number.isFinite(v) ? v : d, byOrd = (a, b) => pos(a.w.code) - pos(b.w.code) || a.i - b.i;
     if (LSORT === 'chg') items.sort((a, b) => (nz(a.chg, -9) === -9) - (nz(b.chg, -9) === -9) || LDIR * (nz(b.chg, -9) - nz(a.chg, -9)) || byOrd(a, b)); // 沒有報價的永遠排最後
     else if (LSORT === 'str') items.sort((a, b) => (a.str.t === '—') - (b.str.t === '—') || LDIR * (b.str.s - a.str.s || nz(b.chg, 0) - nz(a.chg, 0)) || byOrd(a, b));
-    else if (LSORT === 'st') items.sort((a, b) => (a.st == null) - (b.st == null) || LDIR * ((a.st ?? 9) - (b.st ?? 9) || nUp(b.w.code) - nUp(a.w.code)) || byOrd(a, b));
+    else if (LSORT === 'st') items.sort((a, b) => (a.st == null) - (b.st == null) || LDIR * ((a.st ?? 9) - (b.st ?? 9) || nUp(b.w.code) - nUp(a.w.code) || wUp(b.w.code) - wUp(a.w.code)) || byOrd(a, b));
     else { items.sort(byOrd); if (LDIR < 0) items.reverse(); }
     return items; }
   function modeUI() { $('#app').dataset.mode = MODE; $('#app').dataset.edit = EDIT && MODE !== 'k' ? '1' : '0'; document.querySelectorAll('[data-mode-btn]').forEach(b => { const on = b.dataset.modeBtn === MODE; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
@@ -212,7 +216,7 @@
     const items = W.map(w => { const q = Q[w.code] || {}; const chg = q.price && q.prev ? q.price / q.prev - 1 : NaN; return { w, q, chg, sig: sigOf(w.code) }; });
     if (SORT === 'chg') items.sort((a, b) => (Number.isFinite(b.chg) ? b.chg : -9) - (Number.isFinite(a.chg) ? a.chg : -9));
     else if (SORT === 'sig') items.sort((a, b) => b.sig.length - a.sig.length);
-    else if (SORT === 'stars') items.sort((a, b) => nUp(b.w.code) - nUp(a.w.code) || (Number.isFinite(b.chg) ? b.chg : -9) - (Number.isFinite(a.chg) ? a.chg : -9));
+    else if (SORT === 'stars') items.sort((a, b) => nUp(b.w.code) - nUp(a.w.code) || wUp(b.w.code) - wUp(a.w.code) || (Number.isFinite(b.chg) ? b.chg : -9) - (Number.isFinite(a.chg) ? a.chg : -9));
     $('#wl').innerHTML = items.length ? items.map(({ w, q, chg, sig }) => {
       const badges = sig.slice(0, 3).map(s => `<span class="tag" style="background:${s.kind === 'swing' ? '#ff1f1f' : '#fb923c'};color:#fff">${s.kind === 'swing' ? '波段' : '短線'} ${esc(s.d.slice(5).replace('-', '/'))}</span>`).join('');
       return `<article class="buyc ${sig.some(s => s.kind === 'swing') ? 'swing' : 'plain'} ${OPEN.has(w.code) ? 'open' : ''}" data-code="${esc(w.code)}">

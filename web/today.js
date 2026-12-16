@@ -215,7 +215,7 @@
       : !O && ACT.length ? { level: 'red', text: `今天要處理 ${ACT.length} 件事：${[mkS ? '大盤跌破 120 日線 3%，持股全部出場' : '', sells.length ? `照規則該賣 ${[...new Set(sells)].join('、')}` : '', dipB ? '空手的錢可以買成交值前 10 大（急跌買進）' : '', ACT.filter(x => !/sell|stop|dipbuy/.test(x.kind)).map(x => x.title).slice(0, 2).join('、')].filter(Boolean).join('；')}。${pendTxt ? pendTxt + '。' : ''}細節看下面「導師建議」。` }
       : pendTxt ? { level: h.level, text: `${h.text}（${pendTxt}，細節看下面「導師建議」）` } : h;
     const top = `<div class="brief b-${hl.level}"><div class="bt">${hl.level === 'red' ? '🔔' : '✅'} ${esc(hl.text)}</div>
-      <div class="bs">${P.marketOpen ? '盤中' : '最近收盤'}｜更新 ${esc(new Date(P.at).toLocaleTimeString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false }).slice(0, 5))}<button id="pRefresh" class="ghost small">重新把脈</button></div></div>`;
+      <div class="bs">${liveNow(P) ? '盤中' : P.marketOpen ? '今天收盤' : '最近收盤'}｜更新 ${esc(new Date(P.at).toLocaleTimeString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false }).slice(0, 5))}<button id="pRefresh" class="ghost small">重新把脈</button></div></div>`;
     const port = cards.length ? `<div class="port">
       <div><span class="muted small">持股市值</span><b>${fmt(pf.value, 0)}</b></div>
       <div><span class="muted small">總損益</span><b class="${cls(pf.pnl)}">${fmt(pf.pnl, 0)}（${pct(pf.pnlPct)}）</b></div>
@@ -245,9 +245,11 @@
     if (now.hm < '14:30') return { title: `今天開盤的單（${by}）`, note: '盤中出現的新買點、賣點要等收盤確認，確認後這裡會更新成明天的單。', day: '今天' };
     return { title: `今天的收盤更新還沒完成，下面還是照 ${m} 收盤算的`, note: '收盤更新完成後（約 17:00～19:30），這裡會換成明天開盤的單。', day: '今天' };
   }
+  // P.marketOpen 是「今天有開盤」（Telegram 也拿它判斷今天休市），收盤後仍是 true；畫面要的「現在是盤中」另外看伺服器算的時間
+  const liveNow = P => !!(P && P.marketOpen && P.now && P.now.hm >= '09:00' && P.now.hm < '13:30');
   function ordHtml(P, O, T) {
     ORDLIST = []; if (!O) return P && P.orderErr ? `<section class="card"><b>🧾 開盤的單暫時算不出來</b><p class="small muted">已經記下原因，會盡快修好；賣點和導師建議照常看下面。</p><p class="small muted" style="word-break:break-all">${esc(P.orderErr)}</p></section>` : '';
-    const refLab = P.marketOpen ? '現價' : '收盤', tags = x => [x.since ? `<span class="muted">${x.since === 'earlier' ? '買點更早就出現，今天又創新高' : `買點在 ${+x.since.slice(5, 7)}/${+x.since.slice(8, 10)}，今天又創新高`}</span>` : '', x.lu ? '<b class="olu">今天收盤漲停</b>' : '', x.wk === 1 ? '<b class="upc">週三線✓</b>' : x.wk === 0 ? '<span class="dnc">週三線✗</span>' : '', x.nw || x.wk === -1 ? '<span class="onw">新股</span>' : '', x.held ? '<span class="muted">已持有</span>' : ''].filter(Boolean).join('｜');
+    const refLab = liveNow(P) ? '現價' : '收盤', tags = x => [x.since ? `<span class="muted">${x.since === 'earlier' ? '買點更早就出現，今天又創新高' : `買點在 ${+x.since.slice(5, 7)}/${+x.since.slice(8, 10)}，今天又創新高`}</span>` : '', x.lu ? '<b class="olu">今天收盤漲停</b>' : '', x.wk === 1 ? '<b class="upc">週三線✓</b>' : x.wk === 0 ? '<span class="dnc">週三線✗</span>' : '', x.nw || x.wk === -1 ? '<span class="onw">新股</span>' : '', x.held ? '<span class="muted">已持有</span>' : ''].filter(Boolean).join('｜');
     const put = x => { if (!ORDLIST.some(y => y.code === x.code)) ORDLIST.push({ code: x.code, name: x.name }); }; // 上一檔／下一檔照卡片由上到下：先賣後買
     const row = (x, o) => { put(x); return `<div class="ordr" data-ord="${esc(x.code)}" role="button" tabindex="0"><span class="on">${o.star ? '<b class="upc">★</b> ' : ''}<b>${esc(x.name)}</b> <span class="cd">${esc(x.code)}</span>${o.sub ? `<span class="sub">${o.sub}</span>` : ''}</span><span class="oq">${o.qty ? `<b>${o.qty}</b>` : ''}<span class="sub">${o.px}</span></span></div>`; };
     const sellRow = x => row(x, { sub: esc(x.why), qty: lotTxt(x.shares), px: `${refLab} ${fmt(x.ref)}` });

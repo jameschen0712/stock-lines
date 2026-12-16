@@ -361,3 +361,6 @@ details.block.fold{padding-top:12px;padding-bottom:12px}details.fold[open]>summa
 .ordmore{margin:6px 0}.ordmore>summary{cursor:pointer;color:var(--accent);font-size:13.5px;padding:4px 0}
 .ord .ordfoot{margin-top:10px;line-height:1.6}
 @media (max-width:480px){.ord{padding:10px 12px}.ord .ordt{font-size:16px}.ordr{font-size:14.5px;gap:8px}}
+
+/* 頁面最上面常駐的加權、櫃買 */
+.ixbar{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;margin:4px 0 10px;font-variant-numeric:tabular-nums}.ixbar:empty{display:none}.ixi{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:6px 12px;font-size:15px;color:inherit;cursor:pointer}.ixi b{font-size:16px;margin:0 4px}

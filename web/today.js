@@ -406,6 +406,9 @@
     }
     if (Number.isFinite(ma60)) lines.push(idx < ma60 ? `加權在 60 日線（約 ${fmt(ma60, 0)}）<b>之下</b>，屬空頭格局：突破新高不買新股${Number.isFinite(mk && mk.ma120) ? '' : ''}；加權如果比季線低 10% 以上，空手的錢可以平均買成交值前 10 大（急跌買進）。` : `加權在 60 日線（約 ${fmt(ma60, 0)}）之上，屬多頭格局${idx < ma20 ? '，但已跌破 20 日線，短線轉弱' : ''}。`);
     if (mk && Number.isFinite(mk.r20)) lines.push(`近 5 日 ${pct(mk.r5)}、近 20 日 ${pct(mk.r20)}（到 ${mk.d} 收盤）。`);
+    { const B = $('#ixbar'); if (B) { const it = (nm, x, code) => `<button class="ixi" data-ix="${code}"><span class="muted">${nm}</span> <b class="${cls(chg(x))}">${x && x.price ? fmt(x.price, 2) : '—'}</b> <span class="${cls(chg(x))}">${Number.isFinite(chg(x)) ? (chg(x) >= 0 ? '▲' : '▼') + pct(chg(x), 2) : ''}</span></button>`;
+      B.innerHTML = it('加權', t, 't00') + it('櫃買', o, 'o00') + (Number.isFinite(ma60) ? `<span class="muted small">${idx < ma60 ? '加權在季線下' : '加權在季線上'}</span>` : '');
+      B.querySelectorAll('[data-ix]').forEach(b => b.onclick = () => window.StockViewer ? StockViewer.open(b.dataset.ix, ['t00', 'o00']) : (location.href = 'chart.html#' + b.dataset.ix)); } } /* 頁面最上面常駐的加權、櫃買（不用展開「今日盤勢」）；點了同頁開 K 線圖 */
     el.innerHTML = `<div class="mcards">${card('加權指數', t, Number.isFinite(ma60) ? `｜60 日線約 ${fmt(ma60, 0)}｜20 日線約 ${fmt(ma20, 0)}` : '', 't00')}${card('櫃買指數', o, '', 'o00')}</div>
       <div class="assess">${lines.map(l => `<p>${l}</p>`).join('') || '<p class="muted">等待行情…</p>'}<p class="muted small" data-x>盤勢評估是依目前漲跌、均線位置整理的描述；有回測根據的是大盤濾網（季線、120 日線 3%）和急跌買進（季線下 10%，買成交值前 10 大）。</p></div>`;
   }

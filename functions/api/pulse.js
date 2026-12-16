@@ -25,8 +25,8 @@ export async function onRequestGet({ request, env }) {
     ]);
     const plan = planRow[0] ? { ...planRow[0].data, d: planRow[0].d } : null;
     const r = await checkup(pos, extra, { stats, plan });
-    let order = null; try { order = fromPulse({ plan, cards: r.cards, advice: r.advice, funds: setRow[0] || null }); } catch (e) { order = null; } // 「明天開盤的單」（shared/order.js，和 Telegram 同一份）
-    return json({ ...r, order, plan: plan ? { d: plan.d, buys: plan.buys, rules: plan.rules, market: plan.market, strong: plan.strong || [] } : null });
+    let order = null, orderErr = null; try { order = fromPulse({ plan, cards: r.cards, advice: r.advice, funds: setRow[0] || null }); } catch (e) { order = null; orderErr = String(e && e.stack || e).slice(0, 600); } // 「明天開盤的單」（shared/order.js，和 Telegram 同一份）
+    return json({ ...r, order, orderErr, plan: plan ? { d: plan.d, buys: plan.buys, rules: plan.rules, market: plan.market, strong: plan.strong || [] } : null });
   } catch (e) {
     if (/401|JWT/.test(e.message)) return json({ error: '請先登入' }, 401);
     return json({ error: '把脈失敗：' + e.message }, 500);

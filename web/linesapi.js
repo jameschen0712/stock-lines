@@ -14,8 +14,12 @@
   }
   const BASE = { ro: 'o', rh: 'h', rl: 'l', rc: 'c' }, RAWK = ['ro', 'rh', 'rl', 'rc'];
   function unRows(R) {
-    const C = {}; for (const q of Object.keys(R.c)) if (!(R.c[q] && R.c[q].pr != null)) C[q] = un(R.c[q]); const X = R.x || {}, GH = new Set(R.g || []); const rows = new Array(R.n);
-    if (R.raw) RAWK.forEach((q, j) => { C[q] = new Array(R.n); for (let i = 0; i < R.n; i++) { const b = C[BASE[q]][i], a = C.adj[i]; C[q][i] = X[i] ? X[i][j] : (b === null || a === null) ? null : r2(b + a); } });
+    const C = {}; for (const q of Object.keys(R.c)) if (!(R.c[q] && (R.c[q].pr != null || R.c[q].rl != null))) C[q] = un(R.c[q]); const X = R.x || {}, GH = new Set(R.g || []); const rows = new Array(R.n);
+    if (R.raw === 2) { // 比例還原：還原價＝r2(原始價 × fa)、adj＝r2(rc − c)；fa 只記變的地方
+      const FA = new Array(R.n), runs = (R.c.fa && R.c.fa.rl) || [[0, 1]]; for (let k = 0; k < runs.length; k++) { const e = k + 1 < runs.length ? runs[k + 1][0] : R.n; for (let i = runs[k][0]; i < e; i++) FA[i] = runs[k][1]; } C.fa = FA;
+      RAWK.forEach((q, j) => { const b = BASE[q]; C[b] = new Array(R.n); for (let i = 0; i < R.n; i++) { const a = C[q][i]; C[b][i] = X[i] ? X[i][j] : a === null ? null : r2(a * FA[i]); } });
+      C.adj = new Array(R.n); for (let i = 0; i < R.n; i++) C.adj[i] = X[i] ? X[i][4] : (C.rc[i] === null || C.c[i] === null) ? null : r2(C.rc[i] - C.c[i]); }
+    else if (R.raw) RAWK.forEach((q, j) => { C[q] = new Array(R.n); for (let i = 0; i < R.n; i++) { const b = C[BASE[q]][i], a = C.adj[i]; C[q][i] = X[i] ? X[i][j] : (b === null || a === null) ? null : r2(b + a); } });
     const F = R.c.ref; if (F && F.pr != null) C.ref = [...F.pr].map((ch, i) => ch === '-' ? null : ch === 'p' ? C.rc[i - 1] : F.m[i]); // 參考價：p＝前一根原始收盤
     for (let i = 0; i < R.n; i++) { const r = {}; for (const q of R.k) r[q] = C[q][i]; if (GH.has(i)) r.ghost = R.gv; rows[i] = r; }
     return rows;

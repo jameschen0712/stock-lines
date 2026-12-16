@@ -1,4 +1,4 @@
-// 新版 K 線還原（比例還原）— 研究中，還沒上線；上線前 shared/calc.js 的 adjust 照舊。
+// K 線還原（比例還原）：網站、每日更新都經過 shared/calc.js 的 adjust 呼叫這裡（2026-12 起取代舊的減法還原）。
 // 輸出欄位和 calc.js 的 adjust 相同（compute、weekly、brkMachine 不用改就能吃），另外多幾個欄位：
 //   o h l c ：還原價＝原始價 × fa（fa＝這一天之後所有事件因子的連乘；最後一根 fa＝1）
 //   ro rh rl rc：當時實際股價（原始價）
@@ -36,8 +36,10 @@ const MISSING_ALL = ['2016-01-30', '2016-06-04', '2016-09-10', '2017-02-18', '20
 const MISSING_TPEX = ['2017-02-22'];
 
 // 市場日曆 → { ix: Map(日期→第幾個交易日), miss: Set(整天缺的日子) }
+//   web/hist 已經補上這些日子（data/patch，2026-12）：日曆裡有的就不算整天缺
 function makeCal(dates, market) {
-  const miss = new Set(MISSING_ALL.concat(market === 'TPEx' ? MISSING_TPEX : []));
+  const have = new Set(dates || []);
+  const miss = new Set(MISSING_ALL.concat(market === 'TPEx' ? MISSING_TPEX : []).filter(d => !have.has(d)));
   const all = [...new Set([...(dates || []), ...miss])].sort();
   return { ix: new Map(all.map((d, i) => [d, i])), miss, all, market };
 }
@@ -122,4 +124,16 @@ function adjust2(rows, opts = {}) {
   return out;
 }
 
-export { adjust2, makeCal, MISSING_ALL, MISSING_TPEX };
+// 盤中即時那一根（前一個交易日有成交、k＝0）的事件因子，和上面 adjust2 對最後一根的判斷完全相同：
+//   有參考價（Yahoo 平盤價）：參考價明顯錯（收盤對參考價超過漲跌停、對前收沒超過）就不用；否則 參考價÷前收（≠1 就是事件）
+//   沒有參考價：開盤超出漲跌停 3% 以上才當事件（分割、減資），用 開盤÷前收
+//   pc 前收（原始價）；d 今天日期（決定漲跌幅限制）；i 這一根是第幾根（< 5 不做參考價錯誤檢查）
+function liveFactor(pc, ref, o, c, d, i = 99) {
+  if (!(pc > 0)) return 1; const lim = limOf(String(d || '9999').slice(0, 10));
+  let r = ref != null && +ref > 0 ? +ref : null;
+  if (r != null && i >= 5) { const t = lim + 0.012; if (Math.abs(c / r - 1) > t && Math.abs(c / pc - 1) <= t) r = null; }
+  if (r != null) { const x = r / pc; return Math.abs(x - 1) < 1e-6 ? 1 : x; }
+  const x = o / pc; return (x < 1 - lim - 0.03 || x > 1 + lim + 0.03) ? x : 1;
+}
+
+export { adjust2, makeCal, liveFactor, limOf, MISSING_ALL, MISSING_TPEX, VOL_LO, VOL_HI };

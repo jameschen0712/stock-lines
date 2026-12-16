@@ -3,7 +3,7 @@
 // 新版的買賣點用 brkMachine 的「比例版」：買進後最高曾賺＝(最高還原收盤 − 買進還原價) ÷ 買進還原價（舊版除以當時實際股價，只在減法還原下成立）
 import fs from 'fs'; import path from 'path'; import { fileURLToPath } from 'url';
 import { loadAll } from './adj2_compare.mjs'; import { adjust2, makeCal } from '../shared/adjust2.js';
-import { adjust, compute, weekly } from '../shared/calc.js'; import { brkMachine, brkPx, brkMa } from '../shared/brkstate.js'; import { dayBits, weekBits } from '../shared/livestar.js';
+import { adjustSub as adjust, compute, weekly } from '../shared/calc.js'; /* adjust＝舊版減法還原（比較用） */ import { brkMachine, brkPx, brkMa } from '../shared/brkstate.js'; import { dayBits, weekBits } from '../shared/livestar.js';
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const H = process.argv[2] || path.join(ROOT, 'web/hist'), RECENT = process.argv[3] || null, OUT = process.argv[4] || '/tmp/adj2', FROM = process.argv[5] || '2025-12-01';
 

@@ -3,17 +3,19 @@
 //     趨勢 = X(今天) − X(72 天前)，X = 收盤 − 72 日均線
 //     動能 = 收盤 ÷ 26 日均線 − 1
 //     資金 = EMA8(上漲量) ÷ (EMA8(上漲量) + EMA8(下跌量)) − 0.5；上漲／下跌量看 P＝(高＋低＋收)÷3 和前一天比，乘當天成交量（股）
-//   還原價是「減法還原」：最後一根不調整，每遇到除權息日，之前的價格全部往下減那一天的缺口（昨收 − 參考價）。
-//     所以今天沒有除權息時，昨天以前的還原價完全不變；今天除權息（缺口 g）時，昨天以前全部再減 g：
-//       均線的和要減 n×g；X(72 天前)、EMA 的上漲／下跌量是「差」，不受影響；昨天的 P 要減 g。
+//   還原價是「比例還原」（shared/calc.js adjust → shared/adjust2.js）：最後一根不調整，每遇到事件日（除權息、減資、分割…），之前的價格全部乘上那一天的因子 f（參考價 ÷ 昨收）。
+//     所以今天沒有事件時，昨天以前的還原價完全不變；今天有事件（因子 f）時，昨天以前全部再乘 f：
+//       均線的和、X(72 天前)、昨天的 P 都乘 f；EMA 的上漲／下跌量是「價差 × 量」，價差乘 f；
+//       大事件（f < 0.85 或 > 1.18：分割、減資…）之前的成交量也換算成現在的股數（÷ f），上漲／下跌量就不變。
 //   公式不放在網頁上：網頁只拿伺服器算好的星星。
 import { sma, ema } from './calc.js';
+import { liveFactor, VOL_LO, VOL_HI } from './adjust2.js';
 
 const K8 = 2 / (8 + 1); // 和 calc.js 的 ema(·, 8) 相同
 const r4 = v => Number.isFinite(v) ? Math.round(v * 1e4) / 1e4 : null; // 和 lines.js 相同
 const rd = (v, d) => Number.isFinite(v) ? +v.toFixed(d) : null, rp = v => Number.isFinite(v) ? +v.toPrecision(9) : null;
 
-// rows：adjust() 之後、到「昨天」（最後一個收盤）為止的日 K（和 K 線圖同一份完整歷史）
+// rows：adjust()（比例還原）之後、到「昨天」（最後一個收盤）為止的日 K（和 K 線圖同一份完整歷史）
 // 回傳 [昨收（原始價）, 最近 71 天還原收盤和, X(明天往前 72 天), 最近 25 天還原收盤和, 昨天 P, 昨天 EMA8 上漲量, 昨天 EMA8 下跌量]；資料不夠算的欄位是 null
 //   數字照用途四捨五入（均線的和到小數 4 位、X 和 P 到 6 位、EMA 留 9 位有效數字），誤差遠小於判斷用的小數 4 位
 function carryOf(rows) {
@@ -28,25 +30,21 @@ function carryOf(rows) {
   return [rd(last.rc ?? last.c, 4), rd(s71, 4), rd(x72, 6), rd(s25, 4), rd(P[n - 1], 6), rp(ema(up, 8)[n - 1]), rp(ema(dn, 8)[n - 1])];
 }
 
-// 今天的缺口（和 calc.js 的 adjust 同一條規則）：有參考價用「昨收 − 參考價」；沒有參考價、價格掉到昨收 6 成以下的當作分割；只處理往下調、超過 0.011 的
-function gapOf(yc, ref, c) {
-  let g = 0;
-  if (ref != null && ref > 0) g = yc - ref;
-  else if (c / yc < 0.6) { const k = Math.round(yc / c); if (k >= 2) g = yc * (1 - 1 / k); }
-  return Math.abs(g) > 0.011 && g > 0 ? g : 0;
-}
+// 今天的事件因子（和 adjust2 對盤中那一根的判斷相同，見 shared/adjust2.js 的 liveFactor）：有參考價用「參考價 ÷ 昨收」（明顯錯的參考價不用）；
+//   沒有參考價：開盤超出漲跌停 3% 以上才當事件（這裡沒有開盤價時不判斷）
+function factorOf(yc, ref, c, o, d) { return liveFactor(yc, ref, o > 0 ? o : yc, c, d); }
 
-// cy：carryOf 的結果；bar：今天的 { h, l, c（原始價）, v（股）, ref（參考價：盤中用 Yahoo 的昨收／平盤價，歷史用資料庫的 ref；沒有就 null） }
-// 回傳 { trend, flow, mom, g（今天的除權息缺口，0＝沒有） }
+// cy：carryOf 的結果；bar：今天的 { h, l, c（原始價）, v（股）, ref（參考價：盤中用 Yahoo 的昨收／平盤價，歷史用資料庫的 ref；沒有就 null）, o（開盤，可省略）, d（日期，可省略） }
+// 回傳 { trend, flow, mom, f（今天的事件因子，1＝沒有）, g（相容：今天有事件時＝昨收 − 參考價，沒有＝0） }
 function liveDay(cy, bar) {
   const [yc, s71, x72, s25, Py, U, D] = cy; const { h, l, c, v } = bar;
-  const g = gapOf(yc, bar.ref, c);
-  const trend = s71 != null && x72 != null ? (c - (s71 - 71 * g + c) / 72) - x72 : NaN;
-  const mom = s25 != null ? c / ((s25 - 25 * g + c) / 26) - 1 : NaN;
-  const P = (h + l + c) / 3, Pp = Py - g;
-  const U1 = Math.max(P - Pp, 0) * v * K8 + U * (1 - K8), D1 = Math.max(Pp - P, 0) * v * K8 + D * (1 - K8);
+  const f = factorOf(yc, bar.ref, c, bar.o, bar.d), vf = f < VOL_LO || f > VOL_HI ? f : 1, k = f / vf; // k：上漲／下跌量（價差 × 量）的倍數
+  const trend = s71 != null && x72 != null ? (c - (s71 * f + c) / 72) - x72 * f : NaN;
+  const mom = s25 != null ? c / ((s25 * f + c) / 26) - 1 : NaN;
+  const P = (h + l + c) / 3, Pp = Py * f;
+  const U1 = Math.max(P - Pp, 0) * v * K8 + U * k * (1 - K8), D1 = Math.max(Pp - P, 0) * v * K8 + D * k * (1 - K8);
   const q = U1 / (U1 + D1) - 0.5;
-  return { trend, flow: Number.isFinite(q) ? q : 0, mom, g };
+  return { trend, flow: Number.isFinite(q) ? q : 0, mom, f, g: f !== 1 ? yc - yc * f : 0 };
 }
 // 日三線的星星位元（1 趨勢、2 資金、4 動能；和 updater/brkheld.js 的 starsOf 一樣：四捨五入到小數 4 位後 > 0 算翻多）
 function dayBits(L) { const p = v => { const x = r4(v); return x != null && x > 0; }; return (p(L.trend) ? 1 : 0) | (p(L.flow) ? 2 : 0) | (p(L.mom) ? 4 : 0); }
@@ -66,7 +64,7 @@ function liveStar(e, planD, today, bar) {
   if (!Array.isArray(e) || e.length < 9 || !(bar && bar.c > 0 && bar.h > 0 && bar.l > 0) || !(e[0] > 0)) return null;
   const L = liveDay(e, bar); const w = weekOfCarry(e, planD, today);
   if (!Number.isInteger(w)) return null;
-  return dayBits(L) | w | (L.g ? 128 : 0);
+  return dayBits(L) | w | (L.f !== 1 ? 128 : 0);
 }
 
-export { carryOf, gapOf, liveDay, dayBits, weekBits, liveStar, weekOfCarry, wkOf };
+export { carryOf, factorOf, liveDay, dayBits, weekBits, liveStar, weekOfCarry, wkOf };

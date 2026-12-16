@@ -221,7 +221,7 @@
         if (!done) { pos.hi = Math.max(pos.hi, r.rc);
           {
             if (SK === 'brk') { if (BK.s[r.d]) { let pk = -Infinity; for (let q = pos.i; q <= i; q++) pk = Math.max(pk, rows[q].c); const b = rows[pos.i]; // 賣點和原因直接用伺服器算好的（和 K 線圖相同）；最高曾賺：買進日起最高還原收盤 ÷ 買進價（買進日開盤）− 1
-              pos.exitOpen = (BRKSELL[BK.sw && BK.sw[r.d]] || BRKSELL.m2060)(r.d, (pk - b.o) / b.ro); } }
+              pos.exitOpen = (BRKSELL[BK.sw && BK.sw[r.d]] || BRKSELL.m2060)(r.d, pk / b.o - 1); } }
             else if (C[i] < M60[i]) pos.exitOpen = ['跌破 60 日線，開盤賣', `昨天（${esc(r.d)}）收盤跌破 60 日線（季線），${SK === 'mom' ? '強勢結束' : '多頭結構被破壞'}，照規則<b>今天開盤賣</b>。這是看股價本身的客觀賣點，跟買價無關。`];
             else if ((SK === 'mom' || SK === 'gm') && Number.isFinite(IX60[i]) && IXV[i] < IX60[i] * 0.97) pos.exitOpen = ['大盤跌破季線 3%，開盤賣', `昨天（${esc(r.d)}）大盤收 ${fmt(IXV[i], 0)}，跌破季線 ${fmt(IX60[i], 0)} 超過 3%，照規則<b>今天開盤全部賣</b>，等大盤回來再說。`];
             if (pos.exitOpen) LOG.push({ i, t: '訊號', note: pos.exitOpen[0].replace('，開盤賣', '') + '，明天開盤賣' });
@@ -233,12 +233,13 @@
     D.EQ = EQ; D.LOG = LOG; D.EV = EV; D.trades = TR; D.CL = CL;
   }
 
-  // 除權息、分割、減資：還原值在這天往下跳 g 元。g 超過前一天收盤 15% 視為股數變動（分割、配股），否則當現金股利
+  // 除權息、分割、減資（比例還原）：這天的事件因子 x＝前一根 fa ÷ 這一根 fa（＝參考價 ÷ 昨收）。
+  //   x < 0.85 或 > 1.18 視為股數變動（分割、減資、大額配股：持股 ÷ x），0.85～1 當現金股利（每股 昨收 × (1 − x)）；和 shared/adjust2.js 換算成交量的門檻相同
   function corp(rows, i, pos, addCash, LOG) {
-    if (!pos || i <= pos.i) return; const g = (rows[i - 1].adj || 0) - (rows[i].adj || 0); if (!(g > 0.01)) return; const pc = rows[i - 1].rc;
-    if (g / pc > 0.15 && g < pc) { const f = pc / (pc - g); const sh0 = pos.sh; pos.sh = Math.round(pos.sh * f); pos.px /= f; if (pos.hi) pos.hi /= f; if (pos.tp) pos.tp /= f;
-      LOG.push({ i, t: '股數調整', note: `除權／分割：股價參考價從 ${fmt(pc)} 調成 ${fmt(pc - g)}，持股 ${fmt(sh0, 0)} 股 → ${fmt(pos.sh, 0)} 股，成本和停損價同比例調整` }); }
-    else { const c = Math.round(g * pos.sh); addCash(c); pos.div = (pos.div || 0) + c; LOG.push({ i, t: '配息', note: `除息 ${fmt(g)} 元／股，領到 ${fmt(c, 0)} 元現金股利` }); }
+    if (!pos || i <= pos.i) return; const a = rows[i - 1].fa, b = rows[i].fa; if (!(a > 0 && b > 0)) return; const x = a / b; if (Math.abs(x - 1) < 1e-6) return; const pc = rows[i - 1].rc, ref = pc * x;
+    if (x < 0.85 || x > 1.18) { const f = 1 / x; const sh0 = pos.sh; pos.sh = Math.round(pos.sh * f); pos.px /= f; if (pos.hi) pos.hi /= f; if (pos.tp) pos.tp /= f;
+      LOG.push({ i, t: '股數調整', note: `${x < 1 ? '除權／分割' : '減資／反分割'}：股價參考價從 ${fmt(pc)} 調成 ${fmt(ref)}，持股 ${fmt(sh0, 0)} 股 → ${fmt(pos.sh, 0)} 股，成本和停損價同比例調整` }); }
+    else if (x < 1) { const g = pc - ref; if (!(g > 0.005)) return; const c = Math.round(g * pos.sh); addCash(c); pos.div = (pos.div || 0) + c; LOG.push({ i, t: '配息', note: `除息 ${fmt(g)} 元／股，領到 ${fmt(c, 0)} 元現金股利` }); }
   }
   // ---------- 全市場組合回放 ----------
   const WHY = { mk120: '大盤跌破 120 日線 3%，隔天開盤全部賣', m2060: '月線跌破季線，隔天開盤賣', big1020: '賺過 50% 後 10 日線跌破月線，隔天開盤賣', weak3: '賺過 30% 後 K 棒連 3 天多頭整理（多頭轉弱，舊版），隔天開盤賣', weak2: '賺過 30% 後 K 棒連 2 天多頭整理（多頭轉弱），隔天開盤賣', weakma: '賺過 50% 後連 2 天收盤低於 20 日線、K 棒不是多頭強，隔天開盤賣', ma60: '收盤跌破 60 日線，隔天開盤賣', mk: '大盤跌破季線 3%，隔天開盤全部賣', sl: '從買價跌 10%，停損', slgap: '開盤就跌破停損價，開盤停損', trail: '從買進後最高收盤回落 20%，移動停利', trailgap: '開盤就比最高收盤低 20% 以上，開盤賣', hold40: '波段抱滿 40 個交易日，收盤賣', reset: '減資／分割（參考價重設），用前一天收盤結算', open: '還沒賣' };

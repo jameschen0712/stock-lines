@@ -1,6 +1,6 @@
 // shared/adjust2.js 的單元測試：node tools/test_adjust2.mjs
 import assert from 'assert'; import fs from 'fs'; import path from 'path'; import { fileURLToPath } from 'url';
-import { adjust2, makeCal } from '../shared/adjust2.js'; import { adjust, compute, weekly } from '../shared/calc.js';
+import { adjust2, makeCal, liveFactor } from '../shared/adjust2.js'; import { adjustSub as adjust, compute, weekly, adjust as adjustNew, extEvents } from '../shared/calc.js'; /* adjust＝舊版減法還原（比較用）；adjustNew＝網站現在用的 */
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 let ok = 0; const t = (name, fn) => { try { fn(); ok++; console.log('✓', name); } catch (e) { console.log('✗', name, '\n ', e.message); process.exitCode = 1; } };
 const near = (a, b, e = 1e-9, m = '') => assert.ok(Math.abs(a - b) <= e, `${m} ${a} ≠ ${b}`);
@@ -92,5 +92,22 @@ t('輸出欄位和舊版相同、compute／weekly 可以直接用', () => {
   const L = compute(A); assert.ok(Number.isFinite(L.mom.at(-1))); assert.ok(weekly(A).length > 5);
   // 沒有事件時和舊版完全一樣
   const R2 = flat(CAL.slice(0, 60)).map((r, i) => ({ ...r, c: 100 + i, ref: i ? 100 + i - 1 : 100 })); const A2 = adjust2(R2, { cal }), O2 = adjust(R2); A2.forEach((r, i) => { near(r.c, O2[i].c); near(r.o, O2[i].o); });
+});
+t('外部事件表接到實際成交的那一根（calc.js extEvents）：沒成交移到下一根、同一根連乘、第一根之前和最後一根之後不用', () => {
+  const R = flat(CAL.slice(0, 30)).filter((r, i) => i !== 10); // 第 10 天沒成交
+  const yy = d => +d.replace(/-/g, '').slice(2);
+  const M = extEvents(R, [[yy(CAL[10]), 0.9, '除息'], [yy(CAL[11]), 0.5, '減資'], [yy(CAL[0]), 0.8, 'x'], ['2099-01-01', 0.7, 'y'], [CAL[20], 0.95, '除息']]);
+  assert.equal(M.size, 2); near(M.get(CAL[11]).f, 0.45); assert.equal(M.get(CAL[11]).kind, '除息+減資'); near(M.get(CAL[20]).f, 0.95);
+  const A = adjustNew(R, { cal: CAL, market: 'TWSE', code: '2330', ev: [[yy(CAL[20]), 0.95, '除息']] }); near(A[0].fa, 0.95); assert.equal(A.at(-1).fa, 1); assert.equal(A[at(A, CAL[20])].ev.src, 'ext');
+});
+t('日曆裡已經補上的週六補班日不算整天缺（makeCal）', () => {
+  const C1 = makeCal(['2016-01-29', '2016-02-01'], 'TWSE'), C2 = makeCal(['2016-01-29', '2016-01-30', '2016-02-01'], 'TWSE');
+  assert.ok(C1.miss.has('2016-01-30')); assert.ok(!C2.miss.has('2016-01-30'));
+  assert.ok(makeCal(['2017-02-21', '2017-02-23'], 'TPEx').miss.has('2017-02-22')); assert.ok(!makeCal(['2017-02-21', '2017-02-22', '2017-02-23'], 'TPEx').miss.has('2017-02-22'));
+});
+t('盤中那一根的因子 liveFactor 和 adjust2 對最後一根的判斷相同', () => {
+  const cases = [[100, 97, 96, 96], [100, 100, 101, 102], [100, null, 50, 51], [100, null, 96, 96], [100, 50, 100, 101], [100, 25, 25.5, 26]];
+  for (const [pc, ref, o, c] of cases) { const R = flat(CAL.slice(0, 30), pc); R[29] = { ...R[29], ref, o, h: Math.max(o, c), l: Math.min(o, c), c, live: 1 };
+    const A = adjust2(R, { cal, market: 'TWSE', code: '2330' }); const f = A[29].ev ? A[29].ev.f : 1; near(liveFactor(pc, ref, o, c, R[29].d, 29), f, 1e-12, JSON.stringify([pc, ref, o, c])); }
 });
 console.log(`${ok} 項通過`);

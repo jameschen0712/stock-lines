@@ -57,7 +57,7 @@
       const y1 = Y(Math.max(r.o, r.c)), y2 = Y(Math.min(r.o, r.c)), w = Math.max(1, bw * 0.7); g.fillRect(x - w / 2, y1, w, Math.max(1, y2 - y1)); }
     g.globalAlpha = 1; for (const m of O.ma) line(X['ma' + m], C.ma[m], Y);
     // 圖例
-    { let x = lay.x0 + 4; const i = this.pick ?? b - 1; g.textAlign = 'left'; for (const m of O.ma) { const t = `MA${m} ${fmt(X['ma' + m][i] + (rows[b - 1].adj || 0), X['ma' + m][i] >= 1000 ? 0 : 2)}`; g.fillStyle = C.ma[m]; g.fillText(t, x, m0 + 12); x += g.measureText(t).width + 10; } }
+    { let x = lay.x0 + 4; const i = this.pick ?? b - 1; g.textAlign = 'left'; for (const m of O.ma) { const t = `MA${m} ${fmt((v => rows[b - 1].fa > 0 ? v / rows[b - 1].fa : v + (rows[b - 1].adj || 0))(X['ma' + m][i]), X['ma' + m][i] >= 1000 ? 0 : 2)}`; g.fillStyle = C.ma[m]; g.fillText(t, x, m0 + 12); x += g.measureText(t).width + 10; } }
     // 成交量
     { const [v0, v1] = lay.P.vol; let mv = 0; for (let i = a; i < b; i++) mv = Math.max(mv, rows[i].v); mv = mv || 1; const V5 = sma(rows.map(r => r.v), 5), V20 = sma(rows.map(r => r.v), 20);
       g.fillStyle = 'rgba(255,255,255,.025)'; g.fillRect(lay.x0, v0, lay.x1 - lay.x0, v1 - v0);

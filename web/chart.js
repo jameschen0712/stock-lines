@@ -192,7 +192,7 @@
     if (BK && BLAST && BK.b && BK.b[BLAST] && !this.data.mini && !this.data.blind && !(this.data.tf && this.data.tf !== 'd')) {
       const ib = rows.findIndex(r => r.d === BLAST), il = (this.data.ghostFrom ?? rows.length) - 1, PD = BK.pend && BK.pend.d === BLAST;
       const nx = ib >= 0 && ib < il ? rows[ib + 1] : null; // 買進那天（訊號隔天）；買進價是那天的開盤價
-      const bp = nx ? (nx.ro ?? nx.o) : ib >= 0 ? (rows[ib].rc ?? rows[ib].c) : NaN, rr = nx ? (rows[il].c - nx.o) / bp : NaN, dd = BLAST.replace(/-/g, '/');
+      const bp = nx ? (nx.ro ?? nx.o) : ib >= 0 ? (rows[ib].rc ?? rows[ib].c) : NaN, rr = nx ? rows[il].c / nx.o - 1 : NaN, dd = BLAST.replace(/-/g, '/');
       const ps = Number.isFinite(bp) ? fmt(bp, bp >= 1000 ? 0 : 2) : '', rs = Number.isFinite(rr) ? `${rr >= 0 ? '+' : ''}${(rr * 100).toFixed(1)}%` : '';
       const bk20 = ib > 0 ? Math.max(...rows.slice(Math.max(0, ib - 20), ib).map(r => r.rc ?? r.c)) : NaN, bks = Number.isFinite(bk20) ? fmt(bk20, bk20 >= 1000 ? 0 : 2) : '';
       const TX = PD ? [`今天盤中出現買點：現價 ${ps} 已超過突破價 ${bks}。收盤還在 ${bks} 以上才算數，照規則明天開盤買（買進價是明天的開盤價，現在還不知道）`, `盤中買點：收盤站穩 ${bks} → 明天開盤買`] : ib === il ? [`${dd} 收盤出現買點 ${ps}（照規則下一個交易日開盤買）`, `${dd} 收盤出現買點 ${ps}`]
@@ -248,11 +248,13 @@
   };
 
   Chart.prototype._grid = function (g, lay, y0, y1, lo, hi, Y, lab) {
-    const step = niceStep((hi - lo) / 5);
     g.strokeStyle = C.grid; g.fillStyle = C.axis; g.lineWidth = 1; g.textAlign = 'left';
     // 刻度用「畫面最右邊那天的實際價格」標，而且取整數（例如 300、400），不會出現 297.08 這種數字
-    const adj = (this.data.rows[this.end - 1] || {}).adj || 0;
-    for (let r = Math.ceil((lo + adj) / step) * step; r - adj <= hi; r += step) { const v = r - adj, y = Math.round(Y(v)) + .5; g.beginPath(); g.moveTo(lay.x0, y); g.lineTo(lay.x1, y); g.stroke(); g.fillText(lab(r), lay.x1 + 6, y + 4); }
+    //   比例還原：實際價格＝還原價 ÷ fa（舊格式沒有 fa 時用 adj：實際價格＝還原價＋adj）
+    const r0 = this.data.rows[this.end - 1] || {}, fa = r0.fa > 0 ? r0.fa : null, adj = fa ? 0 : (r0.adj || 0);
+    const toV = r => fa ? r * fa : r - adj, toR = v => fa ? v / fa : v + adj;
+    const step = niceStep((toR(hi) - toR(lo)) / 5);
+    for (let r = Math.ceil(toR(lo) / step) * step; toV(r) <= hi; r += step) { const v = toV(r), y = Math.round(Y(v)) + .5; g.beginPath(); g.moveTo(lay.x0, y); g.lineTo(lay.x1, y); g.stroke(); g.fillText(lab(r), lay.x1 + 6, y + 4); }
   };
 
   Chart.prototype._sub = function (g, lay, key, title, vals, a, b, X, paint) {

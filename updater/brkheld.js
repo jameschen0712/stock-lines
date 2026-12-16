@@ -1,6 +1,6 @@
 // 雷達「買點已過、現價離買進價近」名單：照 K 線圖的買賣點規則，到今天收盤為止「買點之後、賣點之前」的股票。
 // 一定要和 K 線圖（functions/api/lines.js 的 brkCalc）對得上，所以：
-//   1. 用同一份狀態機（shared/brkstate.js）、同一份還原和三條線（shared/calc.js）
+//   1. 用同一份狀態機（shared/brkstate.js）、同一份還原和三條線（shared/calc.js；比例還原，日曆、市場、外部事件表見 updater/adjctx.js，和 lines.js 相同）
 //   2. 用同一份日線：2015 年起的完整歷史＝靜態檔 web/hist/<代號>.json（較舊的）＋資料庫（較新的）。
 //      每日更新平常只讀最近 260 天，但狀態機要從頭一路算下來（很久以前買、一直沒賣的也要對），260 天不夠；
 //      所以先用 260 天的資料把「不可能在名單裡」的股票排除（排除條件都是保證成立的，見 maybe），剩下的才補讀完整歷史。
@@ -19,11 +19,11 @@ function lib() { return { ...require('../shared/calc.js'), ...require('../shared
 
 // 一檔的完整日線 → 到最後一根為止的持有狀態（沒在持有回 null）
 //   d 買點日（訊號日）、bp 買進價（隔天開盤的原始價；買點就是最後一根、還沒有隔天時是 null）、nw 買點當時上市不到約 3 年、thr 明天收盤低於這個價月線就會跌破季線（賣點）
-function heldOf(raw, L_ = lib()) { if (raw.length < 62) return null; const rows = L_.adjust(raw), E = rows.length, C = rows.map(r => r.c), L = L_.compute(rows);
+function heldOf(raw, L_ = lib(), opt = {}) { if (raw.length < 62) return null; const rows = L_.adjust(raw, opt), E = rows.length, C = rows.map(r => r.c), L = L_.compute(rows);
   const M = L_.brkMachine(rows, C, L.state, E); if (!M.holding) return null; const p = L_.brkPx(rows, C, E)(M.b0), d = rows[M.b0].d;
   let q = -1, key = ''; for (let i = 0; i <= M.b0; i++) { const k = wkOf(rows[i].d); if (k !== key) { key = k; q++; } } // 買點那一週是第幾週（和 lines.js 的 brk.nw 同一個算法）
-  let s19 = 0, s59 = 0; for (let j = E - 19; j < E; j++) s19 += C[j]; for (let j = E - 59; j < E; j++) s59 += C[j]; const off = (rows[E - 1].rc ?? C[E - 1]) - C[E - 1];
-  return { d, bp: p.nx ? r2(p.r) : null, nw: q < 150 && rows[0].d > '2015-02-01' ? 1 : 0, close: rows[E - 1].rc, thr: +((s59 - 3 * s19) / 2 + off).toFixed(2), ...lateOf(rows, C, L.state, M.b0, E, L_), ...(p.nx ? {} : freshOf(rows, E, L_)) }; }
+  let s19 = 0, s59 = 0; for (let j = E - 19; j < E; j++) s19 += C[j]; for (let j = E - 59; j < E; j++) s59 += C[j]; const tr = (rows[E - 1].rc ?? C[E - 1]) / C[E - 1]; // 比例還原：還原價 × tr＝原始價
+  return { d, bp: p.nx ? r2(p.r) : null, nw: q < 150 && rows[0].d > '2015-02-01' ? 1 : 0, close: rows[E - 1].rc, thr: +((s59 - 3 * s19) / 2 * tr).toFixed(2), ...lateOf(rows, C, L.state, M.b0, E, L_), ...(p.nx ? {} : freshOf(rows, E, L_)) }; }
 
 // 買點就是最後一根（今天收盤才出現、明天開盤買）的，多算兩樣給「明天開盤的單」用：
 //   wk 週三線：上一週已收完的週 K 三線是否都翻多（1／0；−1＝上市太短算不出來）——和 lines.js 的 brk.wnow（na／done）同一個算法
@@ -39,11 +39,11 @@ function freshOf(rows, E, L_) { let wk = -1; try { const W = L_.weekly(rows.slic
 //   k  買點後第幾個交易日：買點日隔天（照規則買進那天）算第 1 天，所以＝最後一根的位置 − 買點那根的位置
 //   ab 最後收盤是不是 ≥ 月線（20 日均線；和 K 線圖同一份還原價）
 //   st 最後一根 K 棒狀態：0 多頭強、1 多頭整理、2 空頭反彈、3 空頭；−1＝資料不足算不出來（上市太短）
-//   mx 買進後最高曾賺：買進價＝買點隔天開盤，最高＝買進那天起到最後一根的最高收盤，含除權息的報酬（每天「(收盤＋當天除權息的差額)÷前一天收盤」連乘，和研究用的含息報酬指數同一個算法）；
+//   mx 買進後最高曾賺：買進價＝買點隔天開盤，最高＝買進那天起到最後一根的最高收盤，含除權息的報酬（每天「還原收盤 ÷ 前一天還原收盤」連乘，比例還原下就是含息報酬）；
 //      最低是 0（一路都在買進價以下）。≥ 0.1 就是「漲超過買進價 10%」；這時現價又在買進價 ±5% 內，就是漲過又跌回來。
 function lateOf(rows, C, state, b0, E, L_) { const k = E - 1 - b0, m20 = L_.brkMa(C, 20, E - 1), st = state[E - 1];
-  let mx = null; if (b0 + 1 < E && rows[b0 + 1].ro > 0 && rows[b0].rc > 0) { const ep = rows[b0 + 1].ro / rows[b0].rc; let t = 1, m = ep; // 都用「買點日收盤＝1」當單位
-    for (let i = b0 + 1; i < E; i++) { let x = (rows[i].rc + (rows[i - 1].adj - rows[i].adj)) / rows[i - 1].rc - 1; if (!(Math.abs(x) < 0.6)) x = C[i] / C[i - 1] - 1; if (!(Math.abs(x) < 0.6)) x = 0; t *= 1 + x; if (t > m) m = t; }
+  let mx = null; if (b0 + 1 < E && rows[b0 + 1].ro > 0 && rows[b0].rc > 0) { const ep = rows[b0 + 1].o / C[b0]; let t = 1, m = ep; // 都用「買點日收盤＝1」當單位（還原價相除）
+    for (let i = b0 + 1; i < E; i++) { let x = C[i] / C[i - 1] - 1; if (!(Math.abs(x) < 0.6)) x = 0; t *= 1 + x; if (t > m) m = t; }
     const g = m / ep - 1; mx = Math.round(g * 1e4) / 1e4; if (g < LATE_MAXUP && mx >= LATE_MAXUP) mx = LATE_MAXUP - 1e-4; } // 四捨五入不可以把還沒到 10% 的變成 10%
   return { k, ab: Number.isFinite(m20) && C[E - 1] >= m20 ? 1 : 0, st: st == null ? -1 : st, mx }; }
 
@@ -52,10 +52,10 @@ function lateOf(rows, C, state, b0, E, L_) { const k = E - 1 - b0, m20 = L_.brkM
 //     日：L.trend／flow／mom 最後一個值（r4 四捨五入到小數 4 位）> 0 算翻多
 //     週：brk.wnow 的 t（toFixed 2）、f（toFixed 3）、m（toFixed 4）> 0 算翻多；wnow.na（上市太短，週線算不出來）＝新股
 //   回傳一個整數：1 日趨勢、2 日資金、4 日動能、8 週趨勢、16 週資金、32 週動能（翻多的位元是 1）；64＝週線算不出來（這時週的三個位元都是 0）
-function starsOf(raw, L_ = lib()) { return starsCarry(raw, L_).s; }
+function starsOf(raw, L_ = lib(), opt = {}) { return starsCarry(raw, L_, opt).s; }
 // 同時算盤中即時星星要用的 carry（雷達選股篩選盤中跟著現價算日三線，見 shared/livestar.js）：
 //   [...carryOf（昨天以前的部分）, 週星（上一個收完的週，和 s 的週位元相同）, 週星（把最後一週當成已收完：下一個交易日如果已經是新的一週就看這個）]
-function starsCarry(raw, L_ = lib()) { const rows = L_.adjust(raw), L = L_.compute(rows), k = rows.length - 1; const p = v => Number.isFinite(v) && Math.round(v * 1e4) / 1e4 > 0;
+function starsCarry(raw, L_ = lib(), opt = {}) { const rows = L_.adjust(raw, opt), L = L_.compute(rows), k = rows.length - 1; const p = v => Number.isFinite(v) && Math.round(v * 1e4) / 1e4 > 0;
   let s = (p(L.trend[k]) ? 1 : 0) | (p(L.flow[k]) ? 2 : 0) | (p(L.mom[k]) ? 4 : 0);
   const W = L_.weekly(rows), LW = L_.compute(W), w0 = L_.weekBits(LW, W.length - 2), w1 = L_.weekBits(LW, W.length - 1);
   const cy = L_.carryOf(rows); return { s: s | w0, cy: cy ? [...cy, w0, w1] : null }; }
@@ -63,8 +63,8 @@ function starsCarry(raw, L_ = lib()) { const rows = L_.adjust(raw), L = L_.compu
 // 只用最近這段日線（win）判斷「有沒有可能在名單裡」。回 false 的一定不在（不必補讀完整歷史）：
 //   甲、最後一天月線已經在季線下 → 持有中的一定已經賣了
 //   乙、這段期間最後一次「月線在季線下」之後（那天之後一定是空手重新開始），所有可能的買點（只看價格條件，比真正的買點寬）隔天開盤價都離最後收盤超過 12.5%
-// 還原價是從最後一天往回減，所以這段期間的還原價、均線和用完整歷史算出來的完全相同。
-function maybe(win, L_) { const n = win.length; if (n < 62) return true; const rows = L_.adjust(win), C = rows.map(r => r.c), ma = L_.brkMa;
+// 還原價是從最後一天往回乘，判斷都是同一段期間的價格互相比較（比例不變），所以和用完整歷史算出來的相同（這段期間的事件一樣時）。
+function maybe(win, L_, opt = {}) { const n = win.length; if (n < 62) return true; const rows = L_.adjust(win, opt), C = rows.map(r => r.c), ma = L_.brkMa;
   if (ma(C, 20, n - 1) < ma(C, 60, n - 1)) return false;
   { const k = n - 1; let h = -Infinity; for (let q = k - 20; q < k; q++) h = Math.max(h, C[q]); if (C[k] > h && C[k] > ma(C, 60, k)) return true; } // 最後一根自己就可能是買點（今天收盤才出現的新買點，給「明天開盤的單」用）
   let s = -1; for (let i = n - 1; i >= 60; i--) if (ma(C, 20, i) < ma(C, 60, i)) { s = i; break; }
@@ -75,15 +75,16 @@ function maybe(win, L_) { const n = win.length; if (n < 62) return true; const r
 
 // plan：buildPlan 的結果（用它的 scan 當股票範圍：近 20 天每天有成交、日均成交值夠的上市櫃普通股）
 // win：{代號: 最近這段的日線（照日期排序，未還原）}；loadOlder(codes)：補讀資料庫裡比這段更早的日線 → {代號: [...照日期排序]}；histDir：靜態歷史檔的資料夾
-async function build({ plan, win, loadOlder, histDir = path.join(__dirname, '..', 'web', 'hist') }) { const L_ = lib(); const all = [];
+async function build({ plan, win, loadOlder, histDir = path.join(__dirname, '..', 'web', 'hist'), adjOpt = require('./adjctx').make([], histDir) }) { const L_ = lib(); const all = [];
   for (const r of plan.scan || []) { const code = r[0], w = (win[code] || []).map(norm); if (!w.length) continue; let held = false, val20 = 0;
-    if (w[w.length - 1].d === plan.d && w.length >= 20) { val20 = w.slice(-20).reduce((a, x) => a + x.c * x.v, 0) / 20; held = val20 >= MIN_VALUE && maybe(w, L_); }
-    all.push({ code, name: r[1], w, val20, held }); } // 雷達範圍內每一檔都補讀完整歷史（多空星星要用）；「買點已過」名單只算 held 的
+    if (w[w.length - 1].d === plan.d && w.length >= 20) { val20 = w.slice(-20).reduce((a, x) => a + x.c * x.v, 0) / 20; held = val20 >= MIN_VALUE && maybe(w, L_, adjOpt(code, r[2] === 1 ? 'TWSE' : r[2] === 0 ? 'TPEx' : null)); }
+    all.push({ code, name: r[1], w, val20, held, mk: r[2] === 1 ? 'TWSE' : r[2] === 0 ? 'TPEx' : null }); } // 雷達範圍內每一檔都補讀完整歷史（多空星星要用）；「買點已過」名單只算 held 的
   const list = [], fresh = [], stars = {}, carry = {}; let nFull = 0, nOlderRows = 0;
   for (let i = 0; i < all.length; i += 40) { const part = all.slice(i, i + 40); const older = await loadOlder(part.map(x => x.code));
     for (const x of part) { const od = (older[x.code] || []).filter(r => r.d < x.w[0].d); nOlderRows += od.length; const raw = fullRaw(readHist(x.code, histDir), od.map(norm).concat(x.w));
-      try { const z = starsCarry(raw, L_); stars[x.code] = z.s; if (z.cy) carry[x.code] = z.cy; } catch (e) { stars[x.code] = null; }
-      if (!x.held) continue; const h = heldOf(raw, L_); nFull++;
+      const opt = adjOpt(x.code, x.mk);
+      try { const z = starsCarry(raw, L_, opt); stars[x.code] = z.s; if (z.cy) carry[x.code] = z.cy; } catch (e) { stars[x.code] = null; }
+      if (!x.held) continue; const h = heldOf(raw, L_, opt); nFull++;
       if (h && h.bp == null && h.d === plan.d) fresh.push([x.code, x.name, h.close, Math.round(x.val20), h.nw, h.lu, h.wk]); // 今天收盤才出現的新買點（還沒有隔天開盤價）
       if (!h || h.bp == null || !(Math.abs(h.close / h.bp - 1) <= BAND)) continue;
       list.push([x.code, x.name, h.d, h.bp, h.close, Math.round(x.val20), h.nw, h.thr, h.k, h.ab, h.st, h.mx]); } }

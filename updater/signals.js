@@ -1,6 +1,6 @@
 // 收盤更新後產生明天的操作計畫，寫入 Supabase daily_plan。
 // 用法：node updater/signals.js（需要 SUPABASE_URL、SUPABASE_SERVICE_KEY）
-const db = require('./db'); const { buildPlan } = require('./plan');
+const db = require('./db'); const { buildPlan } = require('./plan'); const adjctx = require('./adjctx');
 const DAYS = 260; // 年線（240 日）交叉要用到
 async function selectAll(path) { const out = []; for (let off = 0; ; off += 1000) { const r = await db.select(`${path}&offset=${off}&limit=1000`); out.push(...r); if (r.length < 1000) break; } return out; }
 async function makePlan() {
@@ -29,15 +29,17 @@ async function makePlan() {
   const chips = {}; try { const d5 = index.slice(-5).map(r => r.d), last = d5.at(-1);
     const C = await selectAll(`chips?select=code,d,fi,it,dl&d=gte.${d5[0]}&order=code`);
     for (const r of C) { const x = chips[r.code] = chips[r.code] || [0, 0, 0, 0, 0, 0]; const v = [+r.fi || 0, +r.it || 0, +r.dl || 0]; for (let k = 0; k < 3; k++) { x[k + 3] += v[k]; if (r.d === last) x[k] = v[k]; } } } catch (e) { console.log('籌碼讀取失敗：', e.message); }
-  const plan = buildPlan(stocks, rows, index, chips);
+  // K 線還原（比例還原）：日曆＝靜態檔＋資料庫全部的加權指數交易日；外部事件表＝web/hist/ev（和網站 /api/lines 相同）
+  const allDays = (await selectAll('index_daily?select=d&order=d')).map(r => r.d); const adjOpt = adjctx.make(allDays); const MK = Object.fromEntries(stocks.map(s => [s.code, s.market]));
+  const plan = buildPlan(stocks, rows, index, chips, adjOpt);
   // 雷達「買點已過、現價離買進價近」：照 K 線圖的買賣點規則，到今天為止買點之後、賣點之前的股票（要完整歷史才對得上，見 updater/brkheld.js）
   try { const win = {}; for (const r of plan.scan || []) { const c = r[0]; win[c] = off[c] ? rows[c].concat(off[c]).sort((a, b) => a.d < b.d ? -1 : 1) : rows[c]; }
     const loadOlder = async codes => { const o = {}; for (const r of await selectAll(`prices?select=code,d,o,h,l,c,v,ref&code=in.(${codes.join(',')})&d=lt.${from}&order=code,d`)) (o[r.code] = o[r.code] || []).push(r); return o; };
-    const H = await require('./brkheld').build({ plan, win, loadOlder }); const fresh = H.fresh || []; delete H.fresh; const ST = H.stars || {}; delete H.stars; plan.scarry = { d: plan.d, v: 1, c: H.carry || {} }; delete H.carry; /* 盤中即時星星的 carry（只給伺服器 /api/livescan 用，見 shared/livestar.js） */ let nStar = 0; for (const r of plan.scan || []) { const v = ST[r[0]]; r[27] = Number.isInteger(v) ? v : null; if (r[27] != null) nStar++; } /* scan 第 27 欄：多空星星（見 updater/brkheld.js 的 starsOf） */ if (plan.strat && plan.strat.near) { plan.strat.near.brkHeld = H; plan.strat.near.brkNew = { d: plan.d, list: fresh }; } // brkNew：今天收盤才出現的新買點（「明天開盤的單」用，見 shared/order.js）
+    const H = await require('./brkheld').build({ plan, win, loadOlder, adjOpt }); const fresh = H.fresh || []; delete H.fresh; const ST = H.stars || {}; delete H.stars; plan.scarry = { d: plan.d, v: 1, c: H.carry || {} }; delete H.carry; /* 盤中即時星星的 carry（只給伺服器 /api/livescan 用，見 shared/livestar.js） */ let nStar = 0; for (const r of plan.scan || []) { const v = ST[r[0]]; r[27] = Number.isInteger(v) ? v : null; if (r[27] != null) nStar++; } /* scan 第 27 欄：多空星星（見 updater/brkheld.js 的 starsOf） */ if (plan.strat && plan.strat.near) { plan.strat.near.brkHeld = H; plan.strat.near.brkNew = { d: plan.d, list: fresh }; } // brkNew：今天收盤才出現的新買點（「明天開盤的單」用，見 shared/order.js）
     console.log('買點已過、還沒賣（離買進價 12% 內）', H.list.length, '檔｜補讀完整歷史', H.full, '檔（更早日線', H.olderRows, '列；買點狀態機', H.checked, '檔）｜多空星星', nStar, '檔｜今天的新買點', fresh.length, '檔'); } catch (e) { console.log('買點已過名單計算失敗：', e.message); }
   // 策略模擬持股：接續前一個交易日的計畫
   try { const prev = (await db.select(`daily_plan?select=d,data->port&d=lt.${plan.d}&order=d.desc&limit=1`))[0];
-    plan.port = require('./portfolio').step(prev ? { d: prev.d, port: prev.port } : null, plan, rows, index); } catch (e) { console.log('模擬持股計算失敗：', e.message); }
+    plan.port = require('./portfolio').step(prev ? { d: prev.d, port: prev.port } : null, plan, rows, index, code => adjOpt(code, MK[code])); } catch (e) { console.log('模擬持股計算失敗：', e.message); }
   return { plan, rows };
 }
 async function run() {

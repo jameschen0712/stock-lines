@@ -20,7 +20,7 @@
     const [M, plan, wl, pulse] = await Promise.all([
       af(s, '/api/premarket').catch(() => null),
       sb.from('daily_plan_public').select('d,scan:data->scan').order('d', { ascending: false }).limit(1).then(r => r.data && r.data[0]).catch(() => null),
-      sb.from('watchlist').select('code,name').then(r => r.data || []).catch(() => []),
+      sb.from('watchlist').select('code,name').then(r => { const m = new Map(); for (const w of r.data || []) if (!m.has(w.code)) m.set(w.code, w); return [...m.values()]; }).catch(() => []), // 多組自選股：所有組合併、同代號只算一次
       af(s, '/api/pulse').catch(() => null)]);
     const q = (M && M.q) || {};
     // 1) 市場

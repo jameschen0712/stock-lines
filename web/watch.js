@@ -1,4 +1,5 @@
 // 自選股：每個人自己的追蹤清單（Supabase watchlist，只看得到自己的）
+// 多組（自選股1、自選股2…）：watchlist.grp＋settings.watch_groups；資料庫還沒升級時退回單一清單（見 watchgroups.js）
 (function () {
   const A = window.APP; const $ = s => document.querySelector(s);
   document.querySelectorAll('.brand').forEach(e => e.textContent = A.name);
@@ -32,7 +33,12 @@
       const px = a.querySelector('[data-px]'), ch = a.querySelector('[data-chg]'); const set = (el, t, k) => { if (el && el.textContent !== t) el.textContent = t; if (el && el.className !== k) el.className = k; }; set(px, fmt(q.price), 'px ' + cls(chg)); set(ch, pct(chg, 2), cls(chg)); }
     patchList();
     const st = document.querySelector('#status .muted'); if (st && st.textContent !== '行情 ' + (QAT || '—')) st.textContent = '行情 ' + (QAT || '—'); }
-  let W = [], STOCKS = [], PLANS = [], Q = {}, QAT = '', SORT = (() => { try { return localStorage.getItem('wsort') || 'add'; } catch (e) { return 'add'; } })();
+  let W = [], STOCKS = [], PLANS = [], Q = {}, QAT = '', SORT = 'add';
+  // ---- 多組自選股：ALL＝全部的列，W＝目前這一組；每一組各自記得排序、檢視模式、自訂順序（「自選股1」沿用原本的設定）----
+  const WG = window.WatchGroups, DEF = WG.DEF;
+  let ALL = [], MULTI = false, GROUPS = [DEF], SAVED = undefined, CUR = (() => { try { return localStorage.getItem('wgrp') || DEF; } catch (e) { return DEF; } })();
+  const GKEYS = ['wmode', 'wlsort', 'wldir', 'wcustom', 'wsort'];
+  const gk = (base, g = CUR) => g === DEF ? base : base + '@' + g;
   async function all(q) { const out = []; for (let f = 0; ; f += 1000) { const { data, error } = await q().range(f, f + 999); if (error) throw error; out.push(...data); if (data.length < 1000) break; } return out; }
 
   // ---- 搜尋加入 ----
@@ -51,10 +57,10 @@
   async function add(s) {
     const raw = $('#wq').value.trim(); let code = s ? s.code : (raw.match(/^[0-9A-Za-z]{4,6}$/) || [])[0]; let name = s ? s.name : null;
     if (!code) { $('#wmsg').textContent = '請輸入正確的代號，或從清單選一檔。'; return; }
-    if (W.some(w => w.code === code)) { $('#wmsg').textContent = `${code} 已經在自選股裡了。`; return; }
+    if (W.some(w => w.code === code)) { $('#wmsg').textContent = `${code} 已經在${MULTI ? '「' + CUR + '」' : '自選股'}裡了。`; return; }
     if (!name) { try { const r = await authFetch(sb, '/api/quotes?codes=' + code); const j = await r.json(); const q = (j.quotes || {})[code]; if (!q || !q.name) { $('#wmsg').textContent = `查不到 ${code}。`; return; } name = q.name; } catch (e) { $('#wmsg').textContent = '查詢失敗，請稍後再試。'; return; } }
-    const { error } = await sb.from('watchlist').insert({ code, name }); if (error) { $('#wmsg').textContent = '加入失敗：' + error.message; return; }
-    $('#wq').value = ''; $('#wsugg').classList.add('hidden'); $('#wmsg').textContent = `已加入 ${name}（${code}）。`; await reload(); await quotes(); render(); loadStars([code]);
+    const { error } = await sb.from('watchlist').insert(MULTI ? { code, name, grp: CUR } : { code, name }); if (error) { $('#wmsg').textContent = '加入失敗：' + error.message; return; }
+    $('#wq').value = ''; $('#wsugg').classList.add('hidden'); $('#wmsg').textContent = `已加入 ${name}（${code}）${MULTI && GROUPS.length > 1 ? '到「' + CUR + '」' : ''}。`; await reload(); await quotes(); render(); loadStars([code]);
   }
 
   // ---- 畫面 ----
@@ -87,9 +93,14 @@
 
   // ================= 清單／卡片檢視（K 線檢視就是下面原本的 render）=================
   const LS = { get: (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : v; } catch (e) { return d; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} } };
-  let MODE = (m => ['list', 'card', 'k'].includes(m) ? m : 'list')(LS.get('wmode', 'list'));
-  let LSORT = (k => ['name', 'chg', 'str', 'st'].includes(k) ? k : 'name')(LS.get('wlsort', 'name')), LDIR = LS.get('wldir', '1') === '-1' ? -1 : 1, EDIT = false;
-  let CORD = (() => { try { const a = JSON.parse(LS.get('wcustom', '[]')); return Array.isArray(a) ? a : []; } catch (e) { return []; } })(); // 自訂順序（存在這台裝置）
+  let MODE = 'list', LSORT = 'name', LDIR = 1, EDIT = false, CORD = []; // 自訂順序（存在這台裝置）
+  // 讀目前這一組的設定（新的一組沒有設定時，沿用「自選股1」的檢視模式）
+  function loadPrefs() { const g = k => LS.get(gk(k), null) ?? LS.get(k, null);
+    MODE = (m => ['list', 'card', 'k'].includes(m) ? m : 'list')(g('wmode'));
+    LSORT = (k => ['name', 'chg', 'str', 'st'].includes(k) ? k : 'name')(LS.get(gk('wlsort'), 'name')); LDIR = LS.get(gk('wldir'), '1') === '-1' ? -1 : 1;
+    CORD = (() => { try { const a = JSON.parse(LS.get(gk('wcustom'), '[]')); return Array.isArray(a) ? a : []; } catch (e) { return []; } })();
+    SORT = LS.get(gk('wsort'), 'add'); }
+  loadPrefs();
   const REF = {}; // 代號 → { yh 昨高, yl 昨低, h20 前 20 日最高收盤, state 今天 K 棒狀態 }
   const SNAME = ['多頭強', '多頭整理', '空頭反彈', '空頭'], SCOL = ['#ef4444', '#22d3ee', '#e040fb', '#22c55e'];
   const dnorm = d => { d = String(d || ''); return /^\d{8}$/.test(d) ? `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6)}` : /^\d{4}-\d{2}-\d{2}/.test(d) ? d.slice(0, 10) : ''; };
@@ -165,7 +176,7 @@
     document.querySelectorAll('[data-lsort]').forEach(b => { const on = b.dataset.lsort === LSORT; b.classList.toggle('on', on); b.querySelector('i').textContent = on ? (LDIR > 0 ? '▼' : '▲') : ''; }); }
   function renderList() { const box = $('#ll'); box.className = 'll lonly wv-' + MODE + (EDIT ? ' edit' : ''); const items = sortedList(); ORDER = items.map(x => x.w.code);
     if (SPIO) SPIO.disconnect(); VISIBLE.clear();
-    if (!items.length) { box.innerHTML = '<p class="muted">還沒有自選股。在上面輸入代號或名稱加入，例如 2330。</p>'; return; }
+    if (!items.length) { box.innerHTML = emptyMsg(); return; }
     box.innerHTML = items.map(({ w }) => { const q = Q[w.code] || {}, sig = sigOf(w.code); const sw = sig.some(s => s.kind === 'swing');
       const mark = sig.length ? `<i class="lsig ${sw ? 'sw' : 'sh'}" title="${sw ? '最近出現過波段買點' : '最近出現過短線買點'}（${esc(sig[0].d.slice(5).replace('-', '/'))}）">${sw ? '▲' : '△'}</i>` : '';
       return `<div class="lrow" data-code="${esc(w.code)}" role="button" tabindex="0">
@@ -193,25 +204,25 @@
   let patchT = 0; function patchSoon() { if (patchT || MODE === 'k') return; patchT = setTimeout(() => { patchT = 0; patchList(); }, 250); }
   const viewerList = () => ORDER.map(c => ({ code: c, name: (W.find(w => w.code === c) || {}).name || '' }));
   setTimeout(() => {
-    document.querySelectorAll('[data-mode-btn]').forEach(b => b.onclick = () => { if (MODE === b.dataset.modeBtn) return; MODE = b.dataset.modeBtn; LS.set('wmode', MODE); EDIT = false; render(); });
-    document.querySelectorAll('[data-lsort]').forEach(b => b.onclick = () => { const k = b.dataset.lsort; if (LSORT === k) LDIR = -LDIR; else { LSORT = k; LDIR = 1; } LS.set('wlsort', LSORT); LS.set('wldir', String(LDIR)); modeUI(); renderList(); });
-    $('#ledit').onclick = () => { EDIT = !EDIT; if (EDIT && (LSORT !== 'name' || LDIR !== 1)) { LSORT = 'name'; LDIR = 1; LS.set('wlsort', LSORT); LS.set('wldir', '1'); } modeUI(); renderList(); }; // 編輯時回到自訂順序，才能上下移動
+    document.querySelectorAll('[data-mode-btn]').forEach(b => b.onclick = () => { if (MODE === b.dataset.modeBtn) return; MODE = b.dataset.modeBtn; LS.set(gk('wmode'), MODE); EDIT = false; render(); });
+    document.querySelectorAll('[data-lsort]').forEach(b => b.onclick = () => { const k = b.dataset.lsort; if (LSORT === k) LDIR = -LDIR; else { LSORT = k; LDIR = 1; } LS.set(gk('wlsort'), LSORT); LS.set(gk('wldir'), String(LDIR)); modeUI(); renderList(); });
+    $('#ledit').onclick = () => { EDIT = !EDIT; if (EDIT && (LSORT !== 'name' || LDIR !== 1)) { LSORT = 'name'; LDIR = 1; LS.set(gk('wlsort'), LSORT); LS.set(gk('wldir'), '1'); } modeUI(); renderList(); }; // 編輯時回到自訂順序，才能上下移動
     const box = $('#ll');
     box.addEventListener('click', async e => { const row = e.target.closest('.lrow'); if (!row) return; const code = row.dataset.code;
       if (!EDIT) { if (window.StockViewer) StockViewer.open(code, viewerList()); return; }
       const mv = e.target.closest('[data-mv]'), rm = e.target.closest('[data-rm]');
-      if (mv) { const k = ORDER.indexOf(code), j = k + +mv.dataset.mv; if (k < 0 || j < 0 || j >= ORDER.length) return; const a = ORDER.slice(); a.splice(k, 1); a.splice(j, 0, code); CORD = a; LS.set('wcustom', JSON.stringify(CORD)); renderList();
+      if (mv) { const k = ORDER.indexOf(code), j = k + +mv.dataset.mv; if (k < 0 || j < 0 || j >= ORDER.length) return; const a = ORDER.slice(); a.splice(k, 1); a.splice(j, 0, code); CORD = a; LS.set(gk('wcustom'), JSON.stringify(CORD)); renderList();
         const again = box.querySelector(`.lrow[data-code="${CSS.escape(code)}"] [data-mv="${mv.dataset.mv}"]`); if (again) again.focus({ preventScroll: true }); return; }
       if (rm) { if (rm.dataset.confirm !== '1') { rm.dataset.confirm = '1'; rm.textContent = '確定移除？'; rm.classList.add('warnbtn'); setTimeout(() => { if (rm.isConnected) { rm.dataset.confirm = ''; rm.textContent = '移除'; rm.classList.remove('warnbtn'); } }, 4000); return; }
-        const { error } = await sb.from('watchlist').delete().eq('id', +rm.dataset.rm); if (error) { $('#wmsg').textContent = '移除失敗：' + error.message; return; } CORD = CORD.filter(c => c !== code); LS.set('wcustom', JSON.stringify(CORD)); await reload(); render(); } });
+        const { error } = await sb.from('watchlist').delete().eq('id', +rm.dataset.rm); if (error) { $('#wmsg').textContent = '移除失敗：' + error.message; return; } CORD = CORD.filter(c => c !== code); LS.set(gk('wcustom'), JSON.stringify(CORD)); await reload(); render(); } });
     box.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.classList.contains('lrow') && !EDIT) { e.preventDefault(); if (window.StockViewer) StockViewer.open(e.target.dataset.code, viewerList()); } });
   }, 0);
 
   function render() {
     const t = now();
     $('#status').innerHTML = `<span><b>${t.date.slice(5).replace('-', '/')} ${t.hm}</b></span><span class="muted small">行情 ${QAT || '—'}</span><button id="rf" class="ghost small">更新</button>`; $('#rf').onclick = async () => { await quotes(); render(); };
-    document.querySelectorAll('[data-sort]').forEach(b => { b.classList.toggle('on', b.dataset.sort === SORT); b.onclick = () => { SORT = b.dataset.sort; try { localStorage.setItem('wsort', SORT); } catch (e) {} render(); }; });
-    $('#wCount').textContent = W.length ? `${W.length} 檔` : '';
+    document.querySelectorAll('[data-sort]').forEach(b => { b.classList.toggle('on', b.dataset.sort === SORT); b.onclick = () => { SORT = b.dataset.sort; LS.set(gk('wsort'), SORT); render(); }; });
+    $('#wCount').textContent = W.length ? `${W.length} 檔` : ''; renderTabs();
     modeUI(); if (MODE !== 'k') { $('#wl').innerHTML = ''; renderList(); return; } $('#ll').innerHTML = ''; if (SPIO) SPIO.disconnect(); VISIBLE.clear();
     const items = W.map(w => { const q = Q[w.code] || {}; const chg = q.price && q.prev ? q.price / q.prev - 1 : NaN; return { w, q, chg, sig: sigOf(w.code) }; });
     if (SORT === 'chg') items.sort((a, b) => (Number.isFinite(b.chg) ? b.chg : -9) - (Number.isFinite(a.chg) ? a.chg : -9));
@@ -226,7 +237,7 @@
         <div class="mini ${OPEN.has(w.code) ? '' : 'hidden'}"><div class="mtitle muted small">讀取中…</div><canvas></canvas>
           <div class="btns"><a class="btnlink" href="chart.html#${esc(w.code)}">放大看完整走勢</a><a class="btnlink ghostlink" href="pulse.html#${esc(w.code)}">把脈</a><a class="btnlink vtlink" href="paper.html?buy=${esc(w.code)}">模擬買進</a><button class="ghost small" data-del="${w.id}">移除</button></div></div>
       </article>`;
-    }).join('') : '<p class="muted">還沒有自選股。在上面輸入代號或名稱加入，例如 2330。</p>';
+    }).join('') : emptyMsg();
     ORDER = items.map(x => x.w.code);
     document.querySelectorAll('.buyc .tap').forEach(row => row.onclick = e => { if (e.target.closest('[data-del]')) return; const c = row.closest('.buyc'), code = c.dataset.code, m = c.querySelector('.mini');
       if (OPEN.has(code)) { OPEN.delete(code); m.classList.add('hidden'); c.classList.remove('open'); } else { OPEN.add(code); m.classList.remove('hidden'); c.classList.add('open'); MiniChart(sb, code, m, PLANS, WTF); } saveOpen(); });
@@ -241,8 +252,47 @@
     document.querySelectorAll('[data-del]').forEach(b => b.onclick = async e => { e.stopPropagation(); if (b.dataset.confirm !== '1') { b.dataset.confirm = '1'; b.textContent = '確定移除？'; b.classList.add('warnbtn'); setTimeout(() => { if (b.isConnected) { b.dataset.confirm = ''; b.textContent = b.classList.contains('wdel') ? '✕' : '移除'; b.classList.remove('warnbtn'); } }, 4000); return; } const { error } = await sb.from('watchlist').delete().eq('id', +b.dataset.del); if (error) { $('#wmsg').textContent = '移除失敗：' + error.message; return; } await reload(); render(); });
   }
 
-  async function reload() { const { data, error } = await sb.from('watchlist').select('*').order('created_at'); if (error) throw error; W = data || []; }
-  async function quotes() { if (!W.length) return; try { const r = await authFetch(sb, '/api/quotes?codes=' + W.map(w => w.code).join(',')); const j = await r.json(); Q = j.quotes || {}; QAT = j.at ? new Date(j.at).toLocaleTimeString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false }) : ''; } catch (e) { QAT = '讀取失敗'; } }
+  const emptyMsg = () => `<p class="muted">${MULTI && GROUPS.length > 1 ? `「${esc(CUR)}」還沒有股票` : '還沒有自選股'}。在上面輸入代號或名稱加入，例如 2330。</p>`;
+  async function reload() {
+    MULTI = await WG.detect(sb);
+    const { data, error } = await sb.from('watchlist').select('*').order('created_at'); if (error) throw error; ALL = data || [];
+    if (MULTI) { if (SAVED === undefined) { SAVED = await WG.loadSaved(sb); GROUPS = SAVED || []; } GROUPS = WG.groupsFrom(ALL, GROUPS); } // 第一次用存起來的順序，之後用畫面上的（新增、改名、刪除都會先改 GROUPS）
+    else { ALL.forEach(r => { r.grp = DEF; }); GROUPS = [DEF]; }
+    if (!GROUPS.includes(CUR)) { CUR = GROUPS[0]; loadPrefs(); }
+    W = ALL.filter(r => r.grp === CUR); }
+  // ---- 分頁列：點別的組切換；點目前這組（⋯）可以改名、刪除；最後的「＋」新增一組 ----
+  let GEDIT = false, GDEL = 0;
+  function renderTabs() { WG.style(); const box = $('#wgroups'); if (!box) return;
+    if (!MULTI) { box.innerHTML = '<p class="muted small wgnote">多組自選股需要先完成資料庫升級</p>'; return; }
+    const n = g => ALL.filter(r => r.grp === g).length;
+    box.innerHTML = `<div class="wgtabs" role="tablist">${GROUPS.map((g, i) => `<button type="button" role="tab" data-gi="${i}" class="${g === CUR ? 'on' : ''}" aria-selected="${g === CUR}" title="${g === CUR ? '再點一次可以改名、刪除' : '切換到這一組'}">${esc(g)} <small class="muted">${n(g)}</small>${g === CUR ? '<i>⋯</i>' : ''}</button>`).join('')}<button type="button" class="wgadd" data-gadd title="新增一組自選股">＋</button></div>`
+      + (GEDIT ? `<div class="wgedit"><input id="wgname" value="${esc(CUR)}" maxlength="${WG.MAXLEN}" aria-label="這一組的名稱" placeholder="例如：AI 概念"><button type="button" id="wgsave" class="small">改名</button>${GROUPS.length > 1 ? `<button type="button" id="wgdel" class="ghost small ${GDEL ? 'warnbtn' : ''}">${GDEL ? `確定刪除「${esc(CUR)}」（${n(CUR)} 檔）？` : '刪除這組'}</button>` : ''}<button type="button" id="wgx" class="ghost small">取消</button><p class="wgerr" id="wgerr">${GROUPS.length > 1 ? '' : '<span class="muted">最後一組不能刪除</span>'}</p></div>` : '');
+    const on = box.querySelector('.wgtabs .on'); if (on && on.scrollIntoView && !GEDIT) on.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    box.querySelectorAll('[data-gi]').forEach(b => b.onclick = () => { const g = GROUPS[+b.dataset.gi]; if (g === CUR) { GEDIT = !GEDIT; GDEL = 0; renderTabs(); if (GEDIT) $('#wgname').focus(); return; } GEDIT = false; switchGroup(g); });
+    box.querySelector('[data-gadd]').onclick = addGroup;
+    if (!GEDIT) return;
+    const err = t => { $('#wgerr').textContent = t; };
+    $('#wgx').onclick = () => { GEDIT = false; GDEL = 0; renderTabs(); };
+    $('#wgname').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); $('#wgsave').click(); } if (e.key === 'Escape') $('#wgx').click(); };
+    $('#wgsave').onclick = async () => { const c = WG.checkName($('#wgname').value, GROUPS, CUR); if (c.err) return err(c.err); if (c.name === CUR) { GEDIT = false; renderTabs(); return; }
+      const old = CUR; if (ALL.some(r => r.grp === old)) { const { error } = await sb.from('watchlist').update({ grp: c.name }).eq('grp', old); if (error) return err('改名失敗：' + error.message); }
+      GROUPS = GROUPS.map(g => g === old ? c.name : g); const e2 = await WG.saveGroups(sb, GROUPS);
+      for (const k of GKEYS) { const v = LS.get(gk(k, old), null); if (v != null) { LS.set(gk(k, c.name), v); if (old !== DEF) try { localStorage.removeItem(gk(k, old)); } catch (e) {} } }
+      CUR = c.name; LS.set('wgrp', CUR); GEDIT = false; await reload(); render(); $('#wmsg').textContent = e2 ? '組名已改，但組別順序沒存成功：' + (e2.message || e2) : `已改名為「${CUR}」。`; };
+    const del = $('#wgdel'); if (del) del.onclick = async () => { if (!GDEL) { GDEL = 1; renderTabs(); setTimeout(() => { if (GDEL && GEDIT) { GDEL = 0; renderTabs(); } }, 4000); return; }
+      const g = CUR, i = GROUPS.indexOf(g); const { error } = await sb.from('watchlist').delete().eq('grp', g); if (error) return err('刪除失敗：' + error.message);
+      GROUPS = GROUPS.filter(x => x !== g); const e2 = await WG.saveGroups(sb, GROUPS); if (g !== DEF) for (const k of GKEYS) try { localStorage.removeItem(gk(k, g)); } catch (e) {}
+      GEDIT = false; GDEL = 0; $('#wmsg').textContent = e2 ? '已刪除，但組別順序沒存成功：' + (e2.message || e2) : `已刪除「${g}」。`; await switchGroup(GROUPS[Math.max(0, i - 1)], true); }; }
+  async function addGroup() { const g = WG.nextName(GROUPS); GROUPS = [...GROUPS, g]; const e = await WG.saveGroups(sb, GROUPS);
+    if (e) { GROUPS = GROUPS.filter(x => x !== g); $('#wmsg').textContent = '新增失敗：' + (e.message || e); return; }
+    GEDIT = true; GDEL = 0; await switchGroup(g); const inp = $('#wgname'); if (inp) { inp.focus(); inp.select(); } }
+  async function switchGroup(g, keepMsg) { CUR = g; LS.set('wgrp', CUR); loadPrefs(); if (!keepMsg) $('#wmsg').textContent = ''; EDIT = false; if (GROUPS.indexOf(g) < 0) GROUPS.push(g);
+    if (VIEW) { VIEW = null; $('#wview').classList.add('hidden'); $('#wvbar').classList.add('hidden'); }
+    if (!GEDIT) GDEL = 0; await reload(); render();
+    const miss = W.map(w => w.code).filter(c => !Q[c]); if (miss.length) { await quotes(miss); render(); }
+    const ns = W.map(w => w.code).filter(c => !STARS[c]); if (ns.length) loadStars(ns); if (LIVE) LIVE(true); }
+  let LIVE = null;
+  async function quotes(only) { const codes = only || W.map(w => w.code); if (!codes.length) return; try { const r = await authFetch(sb, '/api/quotes?codes=' + codes.join(',')); const j = await r.json(); Q = { ...Q, ...(j.quotes || {}) }; QAT = j.at ? new Date(j.at).toLocaleTimeString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false }) : ''; } catch (e) { QAT = '讀取失敗'; } }
   async function start() {
     try {
       const [st, pl] = await Promise.all([cachedStocks(() => all(() => sb.from('stocks').select('code,name,market').order('code'))).catch(() => []), sb.from('daily_plan_public').select('d,swing:data->swing,buys:data->buys').order('d', { ascending: false }).limit(10)]);
@@ -265,7 +315,7 @@
           // 分 K 每分鐘重讀一次（分 K 的棒子要照時間切，交給伺服器）
           if (WTF !== 'd' && ++tick % 60 === 0) document.querySelectorAll('.buyc.open').forEach(c => MiniChart(sb, c.dataset.code, c.querySelector('.mini'), PLANS, WTF, true));
         } catch (e) { /* 這一秒失敗就下一秒再試 */ } finally { busy = false; } }
-      setInterval(live, 1000); live(true); setInterval(sparkSweep, 15000); addEventListener('scroll', () => document.querySelectorAll('.buyc.open .mini').forEach(m => { m._last = ''; }), { passive: true });
+      LIVE = live; setInterval(live, 1000); live(true); setInterval(sparkSweep, 15000); addEventListener('scroll', () => document.querySelectorAll('.buyc.open .mini').forEach(m => { m._last = ''; }), { passive: true });
       document.addEventListener('visibilitychange', live);
     } catch (e) { $('#status').innerHTML = `<span class="err">讀取失敗：${esc(e.message || e)}</span>`; }
   }

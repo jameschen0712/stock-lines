@@ -256,7 +256,9 @@
     $('#rvname').innerHTML = `${chipLine(r)}<b>${esc(r[K.name])}</b> <span class="cd">${esc(code)}</span> <span class="${cls(r[K.chg])}">${fmt(r[K.close])}（${pct(r[K.chg], 2)}）</span> <span class="tag" style="background:${s[1]}">${s[0]}</span>`;
     const inW = WL.has(code);
     $('#rvbtns').innerHTML = `<a class="btnlink" href="chart.html#${esc(code)}">完整走勢</a><a class="btnlink ghostlink" href="pulse.html#${esc(code)}">把脈</a><button id="rvadd" class="small ${inW ? 'ghost' : ''}" ${inW ? 'disabled' : ''}>${inW ? '已在自選股' : '＋ 加入自選股'}</button>`;
-    $('#rvadd').onclick = async () => { const { error } = await sb.from('watchlist').insert({ code, name: r[K.name] }); if (error && !/duplicate/i.test(error.message)) { $('#rvadd').textContent = '加入失敗'; return; } WL.add(code); $('#rvadd').textContent = '已在自選股'; $('#rvadd').disabled = true; $('#rvadd').classList.add('ghost'); };
+    // 加入自選（多組自選股：只有一組直接加；有多組時跳小選單選組，按鈕顯示「已在 自選股1」；資料庫沒升級時照舊）
+    import('./watchgroups.js?v=20261216g').then(async () => { const G = window.WatchGroups, b = $('#rvadd'); const [t, all] = await Promise.all([G.btnText(sb, code), G.inAll(sb, code)]); if (b && VIEW === code) { b.textContent = t; b.disabled = all; b.classList.toggle('ghost', t !== '＋ 加入自選股'); } }).catch(() => {});
+    $('#rvadd').onclick = async e => { const b = e.currentTarget; await import('./watchgroups.js?v=20261216g'); const x = await window.WatchGroups.add(sb, code, r[K.name], b); b.textContent = x.text; if (x.ok) { WL.add(code); b.disabled = !!x.all; b.classList.add('ghost'); } };
     const m = box.querySelector('.mini'); const old = m.querySelector('canvas'); const cv = old.cloneNode(); old.replaceWith(cv); m.querySelector('.mtitle').textContent = '讀取中…';
     MiniChart(sb, code, m, []); posRefresh(); $('#rvbar').classList.remove('hidden');
     document.querySelectorAll('.rrow.tap').forEach(x => x.classList.toggle('on', x.dataset.code === code));
@@ -295,8 +297,9 @@
     // 點股票：在原地展開 K 線圖，不用跳頁（再點一次收起）
     el.querySelectorAll('.bwrap').forEach(w => { const code = w.dataset.bw; if (OPENB.has(code)) openMini(w, code);
       w.querySelector('.brow').onclick = () => StockViewer.open(code, [...el.querySelectorAll('.bwrap')].map(v => ({ code: v.dataset.bw, name: (v.querySelector('.brow b:not(.upc)') || {}).textContent || '' }))); });
-    el.querySelectorAll('[data-wl]').forEach(b => b.onclick = async e => { e.stopPropagation(); const code = b.dataset.wl; if (WL.has(code)) return; const z = bCands().find(q => q[0] === code);
-      const { error } = await sb.from('watchlist').insert({ code, name: z ? z[1] : '' }); if (!error) { WL.add(code); b.textContent = '已加入自選'; } else b.textContent = '加入失敗'; }); }
+    el.querySelectorAll('[data-wl]').forEach(b => b.onclick = async e => { e.stopPropagation(); const code = b.dataset.wl; const z = bCands().find(q => q[0] === code);
+      await import('./watchgroups.js?v=20261216g'); const G = window.WatchGroups; if (WL.has(code) && await G.inAll(sb, code)) { b.textContent = await G.btnText(sb, code, '已在自選'); return; } /* 多組時：還沒放進的組可以再加 */
+      const x = await G.add(sb, code, z ? z[1] : '', b); if (x.ok) WL.add(code); b.textContent = x.ok ? x.text : x.cancel ? b.textContent : '加入失敗'; }); }
   function showTab(k) { TAB = k; LS.set('radarTab', k); document.querySelectorAll('#rtabs [data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === k));
     $('#tabBuy').classList.toggle('hidden', k !== 'buy'); $('#tabMkt').classList.toggle('hidden', k !== 'mkt'); $('#listBlock').classList.toggle('hidden', k !== 'list');
     if (k === 'buy') { renderBuy(); bStart(); } if (k === 'mkt') setTimeout(drawBreadth, 0); }

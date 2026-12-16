@@ -178,6 +178,29 @@ create policy "own watchlist" on public.watchlist for all to authenticated using
 revoke all on public.watchlist from anon;
 grant select, insert, update, delete on public.watchlist to authenticated;
 grant all on public.watchlist to service_role;
+-- 多組自選股（2026-12-16 加入）：同一檔可以放在不同組；組別順序與名稱存在 settings.watch_groups
+-- 結果和 migrate_20261216_watch_groups.sql（線上已執行）＋ migrate_20261216b_watch_groups_checks.sql 相同，這裡改寫成可重複執行的版本
+alter table public.watchlist add column if not exists grp text not null default '自選股1';
+do $$ begin
+  if not exists (select 1 from pg_constraint where conrelid = 'public.watchlist'::regclass and conname = 'watchlist_grp_len') then
+    alter table public.watchlist add constraint watchlist_grp_len check (char_length(grp) between 1 and 20 and grp = btrim(grp));
+  end if;
+end $$;
+do $$ declare c text; begin
+  for c in select conname from pg_constraint
+           where conrelid = 'public.watchlist'::regclass and contype = 'u' and conname <> 'watchlist_user_grp_code_key' loop
+    execute format('alter table public.watchlist drop constraint %I', c);
+  end loop;
+  if not exists (select 1 from pg_constraint where conrelid = 'public.watchlist'::regclass and conname = 'watchlist_user_grp_code_key') then
+    alter table public.watchlist add constraint watchlist_user_grp_code_key unique (user_id, grp, code);
+  end if;
+end $$;
+alter table public.settings add column if not exists watch_groups jsonb;
+do $$ begin
+  if not exists (select 1 from pg_constraint where conrelid = 'public.settings'::regclass and conname = 'settings_watch_groups_array') then
+    alter table public.settings add constraint settings_watch_groups_array check (watch_groups is null or jsonb_typeof(watch_groups) = 'array');
+  end if;
+end $$;
 grant usage, select on all sequences in schema public to authenticated;
 -- ===== 模擬投資（使用者自己操作的虛擬帳戶，2026-12-11 加入）=====
 -- 和真實持股（positions）完全分開。成交只由伺服器（service_role）寫入，使用者只能讀自己的。

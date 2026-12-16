@@ -23,44 +23,43 @@
    "2026-10-26 休市"
   ],
   "fails": [],
-  "at": "2026-12-16T03:11:58.672Z"
+  "at": "2026-12-16T03:42:23.715Z"
  },
  "newstocks": {
-  "n": 11,
+  "n": 2,
   "fails": [],
-  "at": "2026-12-16T03:13:17.270Z"
+  "at": "2026-12-16T03:42:34.061Z"
  },
  "refcheck": {
-  "n": 0,
+  "n": 11,
   "fails": [],
-  "at": "2026-12-16T03:13:17.271Z"
+  "at": "2026-12-16T03:43:27.067Z"
  },
  "exright": {
-  "tpex": 10482,
-  "twse": 0,
+  "tpex": 0,
+  "twse": 11988,
   "fails": [],
-  "at": "2026-12-16T03:21:02.700Z"
+  "at": "2026-12-16T03:55:33.023Z"
  },
  "corp": {
   "cnt": {
-   "TPEx 減資": 252,
-   "TPEx 變更面額": 14,
-   "TPEx ETF分割": 0,
-   "TPEx ETF反分割": 0
+   "TWSE 減資": 319,
+   "TWSE 變更面額": 10,
+   "TWSE ETF分割或反分割": 0
   },
   "fails": [],
-  "at": "2026-12-16T03:18:37.746Z"
+  "at": "2026-12-16T03:57:22.459Z"
  },
  "raw": {
   "files": [
-   "raw_sample_tpex_20250417.json",
-   "raw_sample_tpex_20250416.json"
+   "raw_sample_twse_20250417.json",
+   "raw_sample_twse_20250416.json"
   ],
   "fails": [],
-  "at": "2026-12-16T03:19:05.363Z"
+  "at": "2026-12-16T03:43:37.492Z"
  },
  "calendar": {
-  "twseDays": 0,
+  "twseDays": 2912,
   "tpexDays": 2912,
   "weekendTrading": [
    "2016-01-30",
@@ -72,21 +71,7 @@
    "2018-03-31",
    "2018-12-22"
   ],
-  "fails": [
-   "tpex holiday 2015: https://www.tpex.org.tw/www/zh-tw/bulletin/tradingDate?date=2015%2F01%2F01&response=json: HTML 回應（不是 JSON，多半是維護頁）",
-   "tpex holiday 2016: https://www.tpex.org.tw/www/zh-tw/bulletin/tradingDate?date=2016%2F01%2F01&response=json: HTML 回應（不是 JSON，多半是維護頁）",
-   "tpex holiday 2017: https://www.tpex.org.tw/www/zh-tw/bulletin/tradingDate?date=2017%2F01%2F01&response=json: HTML 回應（不是 JSON，多半是維護頁）",
-   "tpex holiday 2018: https://www.tpex.org.tw/www/zh-tw/bulletin/tradingDate?date=2018%2F01%2F01&response=json: HTTP 503",
-   "tpex holiday 2019: https://www.tpex.org.tw/www/zh-tw/bulletin/tradingDate?date=2019%2F01%2F01&response=json: HTML 回應（不是 JSON，多半是維護頁）",
-   "tpex holiday 2020: https://www.tpex.org.tw/www/zh-tw/bulletin/tradingDate?date=2020%2F01%2F01&response=json: HTML 回應（不是 JSON，多半是維護頁）",
-   "tpex holiday 2021: https://www.tpex.org.tw/www/zh-tw/bulletin/tradingDate?date=2021%2F01%2F01&response=json: HTTP 500",
-   "tpex holiday 2022: https://www.tpex.org.tw/www/zh-tw/bulletin/tradingDate?date=2022%2F01%2F01&response=json: HTTP 525",
-   "tpex holiday 2023: https://www.tpex.org.tw/www/zh-tw/bulletin/tradingDate?date=2023%2F01%2F01&response=json: HTTP 525",
-   "tpex holiday 2024: https://www.tpex.org.tw/www/zh-tw/bulletin/tradingDate?date=2024%2F01%2F01&response=json: HTML 回應（不是 JSON，多半是維護頁）",
-   "tpex holiday 2025: https://www.tpex.org.tw/www/zh-tw/bulletin/tradingDate?date=2025%2F01%2F01&response=json: HTML 回應（不是 JSON，多半是維護頁）",
-   "tpex holiday 2026: https://www.tpex.org.tw/www/zh-tw/bulletin/tradingDate?date=2026%2F01%2F01&response=json: HTTP 500",
-   "tpex holiday 2027: https://www.tpex.org.tw/www/zh-tw/bulletin/tradingDate?date=2027%2F01%2F01&response=json: HTTP 522"
-  ],
-  "at": "2026-12-16T03:25:59.937Z"
+  "fails": [],
+  "at": "2026-12-16T03:40:51.444Z"
  }
 }

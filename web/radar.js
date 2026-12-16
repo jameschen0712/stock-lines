@@ -25,7 +25,8 @@
   const bCands = () => !NEAR ? [] : NEAR.brkAll || ((NEAR.brk && NEAR.brk.list) || []).map(z => [z[0], z[1], z[2], z[3], null, z[4], z[5]]);
   const lp = code => { const q = BQ[code]; return q && q.price && q.date === tnow().date.replace(/-/g, '') ? q.price : null; };
   async function bQuotes() { const L = [...new Set(['t00', ...bCands().map(z => z[0]), ...(heldList() || []).map(z => z[0])])]; const out = {}; BLOAD = true;
-    for (let i = 0; i < L.length; i += 80) { try { const r = await authFetch(sb, '/api/quotes?codes=' + L.slice(i, i + 80).join(',')); if (r.ok) Object.assign(out, (await r.json()).quotes || {}); } catch (e) {} }
+    const parts = []; for (let i = 0; i < L.length; i += 80) parts.push(L.slice(i, i + 80)); /* 各批同時問（以前一批一批等） */
+    for (const q of await Promise.all(parts.map(async P => { try { const r = await authFetch(sb, '/api/quotes?codes=' + P.join(',')); return r.ok ? (await r.json()).quotes || {} : {}; } catch (e) { return {}; } }))) Object.assign(out, q);
     BQ = out; BQAT = tnow().hm; BLOAD = false; if (TAB === 'buy') renderBuy(); }
   function bStart() { if (BT) return; bQuotes(); BT = setInterval(() => { if (TAB === 'buy' && mOpen() && !document.hidden) bQuotes(); }, 60000); }
   // ---------- 買點已過、還沒出現賣點、現價離買進價 5% 以內 ----------
@@ -301,7 +302,7 @@
   let TAB = LS.get('radarTab', 'buy');
   const OPENB = new Set();
   // 週線三線（上週收完的週 K）：從 K 線 API 讀，同一檔一天只讀一次
-  const WK3 = {}, T2060 = {}, STL = {}, HOLD = {}; let wkBusy = false, PENDC = [];
+  const WK3 = {}, T2060 = {}, STL = {}, HOLD = {}; let PENDC = [];
   // K 線圖的買賣點（brk.b／brk.s，伺服器用個股自己的 K 線算，含持有中的狀態機）：最後一個買點、最後一個賣點
   const lastBS = B => { const lb = Object.keys(B.b || {}).sort().pop() || null, ls = Object.keys(B.s || {}).sort().pop() || null; return { b: lb, s: ls, bp: lb && B.bp && Number.isFinite(B.bp[lb]) ? B.bp[lb] : null, r: B.st && B.st.hold && B.st.hold.d === lb ? B.st.hold.r : null }; };
   // new：照規則今天會買｜hold：早就買了、還沒賣｜sold：今天剛出現賣點（今天不會再買）｜wait：買賣狀態還在讀（或讀不到）
@@ -311,9 +312,19 @@
   function holdTag(x) { const H = HOLD[x.z[0]]; if (x.hs === 'yday') return `<b class="upc">${sd(H.b)} 收盤出現買點，照規則今天開盤買</b>｜`;
     if (x.hs === 'hold') { const d = H.bp ? x.p / H.bp - 1 : null; return `<b style="color:#f59e0b">買點 ${sd(H.b)}，隔天開盤買進價 ${H.bp ? fmt(H.bp) : '—'}</b>｜${d != null ? `現價比買進價 <b class="${cls(d)}">${pct(d, 1)}</b>` : `照規則那時買到現在 ${Number.isFinite(H.r) ? pct(H.r, 0) : '—'}`}，還沒出現賣點｜`; }
     if (x.hs === 'sold') return `<b style="color:#f59e0b">今天出現賣點（${sd(H.b)} 買的這次已經賣出），照規則今天不再買</b>｜`; if (x.hs === 'wait' && x.ok) return '<span class="muted">確認買點是不是早就過了…</span>｜'; return ''; }
-  async function loadWk(codes) { if (wkBusy) return; const todo = codes.filter(c => !(c in WK3)); if (!todo.length) return; wkBusy = true;
-    for (let i = 0; i < todo.length; i += 6) await Promise.all(todo.slice(i, i + 6).map(async c => { try { const J = await LinesAPI(sb, c, { tf: 'd', n: 5 }); WK3[c] = J.brk && J.brk.wnow ? (J.brk.wnow.na ? 'na' : J.brk.wnow.done) : null; T2060[c] = J.brk && J.brk.t2060 != null ? J.brk.t2060 : NaN; STL[c] = J.brk ? J.brk.stl : null; HOLD[c] = J.brk ? lastBS(J.brk) : null; } catch (e) { WK3[c] = null; T2060[c] = NaN; HOLD[c] = null; } }));
-    wkBusy = false; if (TAB === 'buy') renderBuy(); }
+  // 一次問伺服器一批（/api/brkbatch：每檔就是 /api/lines 的結果，只回雷達要的部分），同時最多 3 批；每回來一批就先更新畫面
+  //   批次讀不到（例如新版還沒部署好）就退回逐檔讀 /api/lines
+  const wkSet = (c, J) => { WK3[c] = J.brk && J.brk.wnow ? (J.brk.wnow.na ? 'na' : J.brk.wnow.done) : null; T2060[c] = J.brk && J.brk.t2060 != null ? J.brk.t2060 : NaN; STL[c] = J.brk ? J.brk.stl : null; HOLD[c] = J.brk ? lastBS(J.brk) : null; };
+  const wkFail = c => { WK3[c] = null; T2060[c] = NaN; HOLD[c] = null; };
+  const WKQ = [], WKIN = new Set(); let wkAct = 0, wkRT = null;
+  async function wkChunk(L) {
+    let j = null; try { const r = await authFetch(sb, '/api/brkbatch?n=5&codes=' + L.join(',')); if (r.ok) j = await r.json(); } catch (e) { }
+    if (j && j.r) { for (const c of L) { const x = j.r[c]; if (!x || x._s || x.error) wkFail(c); else wkSet(c, x); } return; }
+    await Promise.all(L.map(async c => { try { wkSet(c, await LinesAPI(sb, c, { tf: 'd', n: 5 })); } catch (e) { wkFail(c); } }));
+  }
+  function wkPump() { while (wkAct < 3 && WKQ.length) { const L = WKQ.splice(0, 12); L.forEach(c => WKIN.add(c)); wkAct++;
+    wkChunk(L).finally(() => { L.forEach(c => WKIN.delete(c)); wkAct--; clearTimeout(wkRT); wkRT = setTimeout(() => { if (TAB === 'buy') renderBuy(); }, wkAct ? 120 : 0); wkPump(); }); } }
+  function loadWk(codes) { for (const c of codes) if (!(c in WK3) && !WKIN.has(c) && !WKQ.includes(c)) WKQ.push(c); wkPump(); }
   function openMini(w, code) { const m = w.querySelector('.bmini'); m.classList.remove('hidden'); MiniChart(sb, code, m.querySelector('.mini'), null, 'd'); }
   function renderBuy() { const el = $('#brkNote'); if (!el) return; el.innerHTML = brkView(); loadWk([...new Set([...PENDC, ...[...el.querySelectorAll('.bwrap')].map(w => w.dataset.bw), ...[...el.querySelectorAll('.hrow')].map(w => w.dataset.held)])]);
     // 買點已過那一區：點一列在這頁開 K 線圖（上一檔／下一檔照這一區畫面由上到下的順序）；切換「比買進價低／高」、顯示全部、展開第二類

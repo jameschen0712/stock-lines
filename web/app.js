@@ -3,7 +3,9 @@
   const A = window.APP; const $ = s => document.querySelector(s);
   document.title = A.name; document.querySelectorAll('.brand').forEach(e => e.textContent = A.name);
   const demo = new URLSearchParams(location.search).has('demo') || !A.supabaseUrl;
-  const sb = !demo && window.supabase ? window.supabase.createClient(A.supabaseUrl, A.supabaseAnonKey) : null;
+  // 在別頁的 K 線圖視窗（iframe）裡：直接用外面那一頁已經建好的登入連線（同一個網站、同一份登入），不用再建一個、也不會兩邊各自更新憑證
+  const psb = (() => { try { const P = window.parent; return P !== window && document.documentElement.classList.contains('embed') && P.__sb && P.APP && P.APP.supabaseUrl === A.supabaseUrl ? P.__sb : null; } catch (e) { return null; } })();
+  const sb = !demo && window.supabase ? (psb || window.supabase.createClient(A.supabaseUrl, A.supabaseAnonKey)) : null;
 
   // ---------- 資料存取 ----------
   async function all(q) { const out = []; for (let f = 0; ; f += 1000) { const { data, error } = await q().range(f, f + 999); if (error) throw error; out.push(...data); if (data.length < 1000) break; } return out; }
@@ -54,7 +56,7 @@
   if (demo) { $('#logout').classList.add('hidden'); document.querySelectorAll('a[data-keep]').forEach(a => a.href += '?demo'); }
 
   // ---------- 搜尋 ----------
-  let STOCKS = [], INDEX = {}, IXROWS = [], sel = -1, list = [];
+  let STOCKS = [], INDEX = {}, IXROWS = [], sel = -1, list = [], SEQ = 0, OPENING = null;
   const chart = new Chart($('#cv'), i => showInfo(i)); chart.showPv = true; let cur = null;
   function suggest() {
     const q = $('#q').value.trim(); const ul = $('#sugg');
@@ -114,9 +116,10 @@
     if (!n) { n = Object.assign(document.createElement('p'), { id: 'livewarn', className: 'small' }); n.style.cssText = 'color:#fbbf24;margin:2px 0'; const w = $('#chartWrap'); if (!w) return; w.before(n); }
     n.textContent = '即時報價暫時讀不到，圖只到上一個交易日'; }
   async function openTF(s) {
+    const my = ++SEQ; OPENING = s.code;
     $('#sugg').classList.add('hidden'); $('#q').value = ''; $('#q').blur(); $('#loading').classList.remove('hidden'); tfBar();
     try {
-      const J = await LinesAPI(sb, s.code, { tf: TF }); if (J.error || !J.rows) throw new Error(J.error || '資料不足'); liveNote(J);
+      const J = await LinesAPI(sb, s.code, { tf: TF }); if (my !== SEQ) return; /* 讀的時候已經換到別檔：不要蓋掉 */ if (J.error || !J.rows) throw new Error(J.error || '資料不足'); liveNote(J);
       const rows = J.rows, idx = J.idx.map(v => v ?? undefined);
       const L = J.L; cur = { s, rows, L, rules: {}, swing: {}, sells: null }; chart.set({ rows, L, idx, rules: {}, swing: {}, brk: J.brk, tf: TF, noCross: TF !== 'd', user: USERLINES(s.code) }); drawBar();
       if ($('#fc')) $('#fc').innerHTML = TF === 'w' ? '' : '';
@@ -125,18 +128,18 @@
       $('#title').innerHTML = `<span class="nm">${s.name}</span><span class="cd">${s.code}　${(TFS.find(x => x[0] === TF) || [])[1]} K</span><span class="px ${ch >= 0 ? 'upc' : 'dnc'}">${fmt(last.rc)}</span><span class="${ch >= 0 ? 'upc' : 'dnc'}">${ch >= 0 ? '▲' : '▼'} ${fmt(Math.abs(ch))} (${pct.toFixed(2)}%，和前一根比)</span><span class="muted small">${last.d}</span>`;
       { const k = L.state.findIndex(v => v != null); const n = document.getElementById('warm') || Object.assign(document.createElement('p'), { id: 'warm', className: 'muted small warm' }); $('#info').after(n); n.textContent = k > 0 ? `前面 ${k} 根是灰色：三條線需要約 143 根 K 線的歷史才算得出來，這個週期目前有 ${rows.length} 根。` : ''; }
       history.replaceState(null, '', `#${s.code}`);
-    } catch (e) { $('#title').innerHTML = `<span class="err">讀取失敗：${e.message || e}</span>`; }
-    finally { $('#loading').classList.add('hidden'); }
+    } catch (e) { if (my === SEQ) $('#title').innerHTML = `<span class="err">讀取失敗：${e.message || e}</span>`; }
+    finally { if (my === SEQ) { $('#loading').classList.add('hidden'); OPENING = null; } }
   }
   async function open(s) {
     if (TF !== 'd' && s) return openTF(s);
-    if (!s) return; $('#sugg').classList.add('hidden'); $('#q').value = ''; $('#q').blur();
+    if (!s) return; const my = ++SEQ; OPENING = s.code; $('#sugg').classList.add('hidden'); $('#q').value = ''; $('#q').blur();
     $('#loading').classList.remove('hidden');
     try {
-      const J = await LinesAPI(sb, s.code, { tf: 'd' }); liveNote(J);
+      const [J, rules] = await Promise.all([LinesAPI(sb, s.code, { tf: 'd' }), ruleSignals(s.code)]); if (my !== SEQ) return; /* 讀的時候已經換到別檔：不要蓋掉 */ liveNote(J); // 回測過的買點和 K 線同時讀
       if (!J.rows) { $('#title').innerHTML = `<span class="nm">${s.name}</span><span class="cd">${s.code}</span><span class="muted">資料不足</span>`; return; }
       const rows = J.rows, L = J.L; const idx = J.idx.map(v => v ?? undefined); tfBar();
-      const rules = await ruleSignals(s.code); const swing = {}; for (const [d, r, ret] of ((SIGS && SIGS.w) || {})[s.code] || []) swing[d] = { r, ret }; const sells = J.sells; cur = { s, rows, L, rules, swing, sells }; chart.set({ rows, L, idx, rules, swing, sells, brk: J.brk, user: USERLINES(s.code) }); drawBar(); brkStat(J.brk);
+      const swing = {}; for (const [d, r, ret] of ((SIGS && SIGS.w) || {})[s.code] || []) swing[d] = { r, ret }; const sells = J.sells; cur = { s, rows, L, rules, swing, sells }; chart.set({ rows, L, idx, rules, swing, sells, brk: J.brk, user: USERLINES(s.code) }); drawBar(); brkStat(J.brk);
       if (window.Forecast && $('#fc')) { if (s.market === 'IDX') $('#fc').innerHTML = ''; else Forecast.mount($('#fc'), J.fc, rows.at(-1).rc ?? rows.at(-1).c, 'fcN', async (on, n, prev, keep) => {
         if (!on) { chart.set({ rows, L, idx, rules, swing, sells, brk: J.brk, user: USERLINES(s.code) }); drawBar(); brkStat(J.brk); return null; }
         const G = await LinesAPI(sb, s.code, { tf: 'd', sim: 'rand', simn: n, ...(prev != null ? (keep ? { pick: prev } : { avoid: prev }) : {}), _: Date.now() }).catch(() => null); if (!G || G.ghostFrom == null) return null;
@@ -147,16 +150,20 @@
         n.textContent = k > 0 && k > rows.length - 130 ? `前面 ${k} 根 K 線是灰色、沒有趨勢線：三條線需要大約 143 個交易日（約 7 個月）的歷史才算得出來，這檔目前只有 ${rows.length} 天的資料（從 ${rows[0].d} 開始）。` : ''; }
       localStorage && (() => { try { localStorage.setItem('last', s.code); } catch (e) {} })();
       history.replaceState(null, '', `#${s.code}`);
-    } catch (e) { $('#title').innerHTML = `<span class="err">讀取失敗：${e.message || e}</span>`; }
-    finally { $('#loading').classList.add('hidden'); }
+    } catch (e) { if (my === SEQ) $('#title').innerHTML = `<span class="err">讀取失敗：${e.message || e}</span>`; }
+    finally { if (my === SEQ) { $('#loading').classList.add('hidden'); OPENING = null; } }
   }
 
   // ---------- 回測過的買點（歷史：data/signals.json；之後：每日計畫 daily_plan） ----------
   let SIGS = null, PLANS = null;
   const RNAME = { A: '強勢股急殺', B: '超跌跳空', P: '恐慌反轉日' }, RTP = { A: 5, B: 3, P: 5 };
-  async function ruleSignals(code) {
+  let RSP = null; // 只讀一次（同時有好幾個地方要也只讀一次）
+  const rulesLoad = () => RSP || (RSP = (async () => {
     if (!SIGS) SIGS = await fetch('data/signals.json').then(r => r.json()).catch(() => ({ s: {}, built: '' }));
     if (!PLANS && sb) { try { const { data } = await sb.from('daily_plan_public').select('d,buys:data->buys').gt('d', SIGS.built || '2000-01-01').order('d'); PLANS = data || []; } catch (e) { PLANS = []; } }
+  })());
+  async function ruleSignals(code) {
+    await rulesLoad();
     const m = {};
     for (const [d, r, ret, days] of (SIGS.s[code] || [])) m[d] = m[d] ? { ...m[d], r: m[d].r + r } : { r, ret, days };
     for (const p of PLANS || []) for (const b of (p.buys || [])) if (b.code === code && !m[p.d]) m[p.d] = { r: b.rule, ret: null, days: null };
@@ -182,14 +189,21 @@
   }
 
   async function start() {
-    $('#loading').classList.remove('hidden');
+    // 別頁先把 K 線圖視窗載入好（還沒點股票、網址沒有 #代號）：只準備好，不讀任何一檔；點了股票才換 #代號 開始畫
+    const idle = () => document.documentElement.classList.contains('embed') && !location.hash.slice(1);
+    if (!idle()) $('#loading').classList.remove('hidden');
+    // 自己畫的線、回測過的買點：和 K 線同時讀（以前要等它們讀完才開始讀 K 線）；自己畫的線讀到了再補畫上去
+    if (sb) loadLines().then(redrawLines, () => {}); rulesLoad();
     try {
-      const [st, ix] = await Promise.all([api.stocks(), api.index(), loadLines().catch(() => {})]);
-      STOCKS = [{ code: 't00', name: '加權指數', market: 'IDX' }, { code: 'o00', name: '櫃買指數', market: 'IDX' }, ...st]; INDEX = Object.fromEntries(ix.map(r => [r.d, +r.c])); IXROWS = ix;
+      // 加權指數全部歷史（index_daily）以前也在這裡讀，但已經沒有地方用（K 線圖的資料都在 /api/lines），不再讀
+      const st = await api.stocks();
+      STOCKS = [{ code: 't00', name: '加權指數', market: 'IDX' }, { code: 'o00', name: '櫃買指數', market: 'IDX' }, ...st];
+      if (idle()) { $('#loading').classList.add('hidden'); return; }
       const want = location.hash.slice(1) || (() => { try { return localStorage.getItem('last'); } catch (e) { return null; } })() || '2330';
       await open(STOCKS.find(s => s.code === want) || STOCKS.find(s => s.code === '2330') || STOCKS[0]);
     } catch (e) { $('#title').innerHTML = `<span class="err">讀取失敗：${e.message || e}</span>`; $('#loading').classList.add('hidden'); }
   }
-  window.addEventListener('hashchange', () => { const s = STOCKS.find(s => s.code === location.hash.slice(1)); if (s && (!cur || cur.s.code !== s.code)) open(s); });
+  // 換 #代號就換股票（K 線圖視窗的上一檔／下一檔）；和「最後要求的那一檔」比（還在讀的也算），快速來回切換才不會停在錯的那檔
+  window.addEventListener('hashchange', () => { const s = STOCKS.find(s => s.code === location.hash.slice(1)); const want = OPENING || (cur && cur.s.code); if (s && s.code !== want) open(s); });
   boot();
 })();

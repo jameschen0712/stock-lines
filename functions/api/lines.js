@@ -8,6 +8,7 @@ import { authorized } from '../../shared/edgeauth.js';
 import { vdb } from '../../shared/vtrade.js';
 import { adjust, compute, weekly } from '../../shared/calc.js';
 import { brkMachine, brkPx, brkMa } from '../../shared/brkstate.js';
+import { linesCacheKey } from '../../shared/lineskey.js';
 import '../../shared/sellsig.js';
 const SellSig = globalThis.SellSig;
 const URL_ = 'https://diifvlgkysbikxqkvnxc.supabase.co';
@@ -152,7 +153,7 @@ export async function onRequestGet(ctx) {
   // z=1：回傳精簡格式（網頁 linesapi.js 會還原成原本的 rows）；快取鍵含 z，兩種格式分開存
   const C0 = typeof caches !== 'undefined' && P.get('sim') !== 'rand' ? caches.default : null; const tw = new Date(Date.now() + 8 * 3600e3), hm = tw.toISOString().slice(11, 16), wd = tw.getUTCDay();
   const ttl = until ? 3600 : (wd >= 1 && wd <= 5 && hm >= '08:55' && hm <= '13:40') ? 30 : 600;
-  const ck = new Request('https://lines-cache.stock-lines/v6?' + [...P.entries()].filter(([k]) => k !== '_').sort().map(([k, v]) => k + '=' + encodeURIComponent(v)).join('&'));
+  const ck = linesCacheKey(P);
   if (C0) { try { const hit = await C0.match(ck); if (hit) return new Response(hit.body, { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': hit.headers.get('X-Live-Err') ? 'private, max-age=5' : 'private, max-age=20', 'X-Lines-Cache': 'hit' } }); } catch (e) { } }
   // liveErr：這次沒拿到即時報價（降級）→ 回應最後多一個 liveErr 欄位；deg：降級或用到降級的資料 → 只快取 15 秒（不要把降級結果留 10 分鐘）
   let liveErr = null, deg = false;

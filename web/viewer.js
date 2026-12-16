@@ -1,7 +1,11 @@
 // 在同一頁打開「完整走勢」：全螢幕視窗（裡面就是 chart.html 的全部功能），可以上一檔／下一檔，關掉回到原本位置
+// 加快打開：
+//   1. 頁面讀完、閒下來後，先在背景把 K 線圖視窗（chart.html）載入好（看不到），點股票時只換 #代號，不用重新載入整頁
+//   2. 手指按下（滑鼠按下）某一列時，就先開始讀那一檔的 K 線；打開後順便先讀下一檔（按過上一檔的話，上一檔也先讀）；K 線圖視窗直接拿來用
 (function (G) {
-  let ov = null, fr = null, list = [], idx = 0, scrollY = 0;
+  let ov = null, fr = null, list = [], idx = 0, scrollY = 0, ready = false, pend = null, back = false;
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const SRC = 'chart.html?embed=1';
   function key(e) {
     if (!ov || ov.classList.contains('hidden')) return;
     const t = e.target && e.target.tagName; if (t === 'INPUT' || t === 'TEXTAREA' || t === 'SELECT') return;
@@ -13,16 +17,27 @@
     document.body.appendChild(ov); fr = ov.querySelector('iframe');
     ov.querySelector('[data-sv=prev]').onclick = () => step(-1); ov.querySelector('[data-sv=next]').onclick = () => step(1); ov.querySelector('[data-sv=x]').onclick = close;
     document.addEventListener('keydown', key);
-    fr.addEventListener('load', () => { try { fr.contentWindow.addEventListener('keydown', key); } catch (e) { } });
+    fr.addEventListener('load', () => { ready = true; try { fr.contentWindow.addEventListener('keydown', key); } catch (e) { }
+      if (pend) { const c = pend; pend = null; try { fr.contentWindow.location.hash = c; } catch (e) { fr.src = SRC + '#' + encodeURIComponent(c); } } });
   }
+  // 背景先載入 K 線圖視窗（不帶 #代號：只準備好，不讀任何一檔）
+  function warm() { if (!ov) build(); if (!fr.getAttribute('src')) { ready = false; fr.src = SRC; } }
+  // 先讀 K 線（週期照 K 線圖上次用的；分 K 不先讀）
+  const sbOf = () => G.__sb || null;
+  function prefetch(code) { try { if (!code || !G.LinesAPI || !G.LinesAPI.prefetch || !sbOf()) return Promise.resolve(); const tf = (() => { try { return localStorage.getItem('tf') || 'd'; } catch (e) { return 'd'; } })();
+    if (tf !== 'd' && tf !== 'w') return Promise.resolve(); return G.LinesAPI.prefetch(sbOf(), code, { tf }); } catch (e) { return Promise.resolve(); } }
   function show() {
     const c = list[idx]; if (!c) return;
     ov.querySelector('.svt').innerHTML = `<b>${esc(c.name || '')}</b> ${esc(c.code)}${list.length > 1 ? ` <span class="muted small">${idx + 1} / ${list.length}</span>` : ''}`;
     ov.querySelector('[data-sv=prev]').disabled = ov.querySelector('[data-sv=next]').disabled = list.length < 2;
-    if (!fr.getAttribute('src')) fr.src = 'chart.html?embed=1#' + encodeURIComponent(c.code);
-    else { try { fr.contentWindow.location.hash = c.code; } catch (e) { fr.src = 'chart.html?embed=1#' + encodeURIComponent(c.code); } }
+    // 這一檔先讀（K 線圖視窗會直接用）；讀完再先讀下一檔、上一檔
+    const me = c.code; prefetch(me).then(() => setTimeout(() => { if (ov.classList.contains('hidden') || !list[idx] || list[idx].code !== me || list.length < 2) return;
+      prefetch(list[(idx + 1) % list.length].code); if (back && list.length > 2) prefetch(list[(idx - 1 + list.length) % list.length].code); }, 300)); // 上一檔：按過上一檔才先讀（多數人只按下一檔，不要白讀）
+    if (!fr.getAttribute('src')) { ready = false; fr.src = SRC + '#' + encodeURIComponent(c.code); }
+    else if (!ready) pend = c.code; // 背景還在載入：載入完再換
+    else { try { fr.contentWindow.location.hash = c.code; } catch (e) { fr.src = SRC + '#' + encodeURIComponent(c.code); } }
   }
-  function step(d) { if (list.length < 2) return; idx = (idx + d + list.length) % list.length; show(); }
+  function step(d) { if (list.length < 2) return; if (d < 0) back = true; idx = (idx + d + list.length) % list.length; show(); }
   function close() { if (!ov) return; ov.classList.add('hidden'); document.body.classList.remove('svopen'); window.scrollTo(0, scrollY); }
   // code：要看的股票；items：目前名單 [{code,name}]（上一檔／下一檔照這個順序）
   function open(code, items) {
@@ -38,5 +53,18 @@
       e.preventDefault(); const code = decodeURIComponent(a.getAttribute('href').split('#')[1] || ''); if (code) open(code, getList ? getList() : null);
     });
   }
-  G.StockViewer = { open, close, bindLinks };
+  // 按下去（還沒放開）就先讀：雷達、自選股、今日頁會打開 K 線圖的那些列
+  const ROW = '.rrow.tap[data-code], .bwrap[data-bw], .hrow[data-held], .lrow[data-code], [data-ord], [data-ix], [data-bsa], a[href^="chart.html#"]';
+  const codeOf = el => el.dataset.code || el.dataset.bw || el.dataset.held || el.dataset.ord || el.dataset.ix || el.dataset.bsa || (el.getAttribute('href') || '').split('#')[1] || '';
+  let pt = null;
+  document.addEventListener('pointerdown', e => { const el = e.target.closest && e.target.closest(ROW); if (!el || (ov && !ov.classList.contains('hidden'))) return;
+    if (e.target.closest('button, input, select, textarea, [data-wl], .lbs, .wbs, .editing')) return; const code = decodeURIComponent(codeOf(el)); if (!/^[0-9A-Za-z]{2,7}$/.test(code)) return;
+    clearTimeout(pt); pt = setTimeout(() => prefetch(code), e.pointerType === 'mouse' ? 0 : 60); }, { passive: true }); // 手指：60ms 內就開始捲動的不算
+  document.addEventListener('pointercancel', () => clearTimeout(pt), { passive: true });
+  // 頁面讀完、閒下來後先載入 K 線圖視窗
+  const idle = f => (G.requestIdleCallback ? G.requestIdleCallback(f, { timeout: 4000 }) : setTimeout(f, 200));
+  const can = () => G.__sb && !document.querySelector('#login:not(.hidden)'); // 已登入才先載入
+  const sched = () => setTimeout(() => idle(() => { if (can()) warm(); else setTimeout(() => idle(() => { if (can()) warm(); }), 3000); }), 1500);
+  if (document.readyState === 'complete') sched(); else G.addEventListener('load', sched);
+  G.StockViewer = { open, close, bindLinks, warm, prefetch };
 })(window);

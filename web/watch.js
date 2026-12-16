@@ -25,8 +25,15 @@
   const nUp = code => (STARS[code] || []).filter(v => v > 0).length;
   const wUp = code => Array.isArray(WSTARS[code]) ? WSTARS[code].filter(v => v > 0).length : -1;
   // 每檔讀一次日 K（最後 61 根＋買賣點 brk）：三顆星、週三線、買賣點標籤都從這一份來；盤中每 90 秒重讀目前這一組（見 bsTimer）
-  async function loadStars(only) { const codes = only || W.map(w => w.code); let k = 0;
-    await Promise.all([0, 1, 2, 3].map(async () => { while (k < codes.length) { const c = codes[k++]; try { const J = await LinesAPI(sb, c, { tf: 'd', n: 61 }); if (J.L) { STARS[c] = [J.L.trend.at(-1), J.L.flow.at(-1), J.L.mom.at(-1)]; { const n = J.brk && J.brk.wnow; WSTARS[c] = !n ? null : n.na ? 'na' : [n.t, n.f, n.m]; } refFromRows(c, J); BS[c] = window.WatchBS ? WatchBS.prep(J, now().hm) : null; BSAT[c] = Date.now(); patchSoon(); } } catch (e) {} } }));
+  async function loadStars(only) { const codes = only || W.map(w => w.code);
+    const use = (c, J) => { if (J.L) { STARS[c] = [J.L.trend.at(-1), J.L.flow.at(-1), J.L.mom.at(-1)]; { const n = J.brk && J.brk.wnow; WSTARS[c] = !n ? null : n.na ? 'na' : [n.t, n.f, n.m]; } refFromRows(c, J); BS[c] = window.WatchBS ? WatchBS.prep(J, now().hm) : null; BSAT[c] = Date.now(); patchSoon(); } };
+    // 一次問伺服器一批（/api/brkbatch?full=1：每檔就是和 /api/lines?tf=d&n=61 一模一樣的回應），同時最多 3 批；批次讀不到就退回逐檔讀
+    const one = async c => { try { use(c, await LinesAPI(sb, c, { tf: 'd', n: 61 })); } catch (e) {} };
+    const parts = []; for (let i = 0; i < codes.length; i += 12) parts.push(codes.slice(i, i + 12)); let k = 0;
+    await Promise.all([0, 1, 2].map(async () => { while (k < parts.length) { const L = parts[k++]; let j = null;
+      try { const r = await authFetch(sb, '/api/brkbatch?full=1&n=61&codes=' + L.join(',')); if (r.ok) j = await r.json(); } catch (e) { }
+      if (!j || !j.r) { await Promise.all(L.map(one)); continue; }
+      for (const c of L) { const x = j.r[c]; if (!x || x._s || x.error) continue; try { use(c, LinesUnpack(x)); } catch (e) { } } } }));
     document.querySelectorAll('[data-stars]').forEach(el => el.innerHTML = starHtml(el.dataset.stars));
     if (MODE !== 'k' && (LSORT === 'str' || LSORT === 'st' || LSORT === 'bs')) renderList(); else if (MODE === 'k' && SORT === 'bs' && bsOrderChanged()) render(); else { patchList(); bsPaintK(); }
     bsAlerts(); }

@@ -30,12 +30,28 @@
     return o;
   };
   const cache = new Map();
+  // 預先讀（K 線圖還沒打開、手指剛按下、或上一檔／下一檔的鄰居）：放在最上層頁面，K 線圖的 iframe（同一個網站）直接拿來用，不用再問一次伺服器
+  //   只放原始文字（每個頁面自己解開），20 秒內有效；沒拿到即時報價（liveErr）的用完就丟
+  const TOP = (() => { try { if (window.parent !== window && window.parent.LinesAPI) return window.parent; } catch (e) { } return window; })();
+  const PRE = TOP.__linesPre || (TOP.__linesPre = new Map());
+  const qOf = (code, o) => new URLSearchParams({ code, ...Object.fromEntries(Object.entries(o).filter(([, v]) => v != null && v !== '')) }).toString();
+  function preGet(q) { const e = PRE.get(q); if (e && Date.now() - e.t < 20e3) return e; if (e) PRE.delete(q); return null; }
   G.LinesAPI = async function (sb, code, o = {}) {
-    const q = new URLSearchParams({ code, ...Object.fromEntries(Object.entries(o).filter(([, v]) => v != null && v !== '')) }).toString();
+    const q = qOf(code, o);
     if (!o.sim && cache.has(q) && Date.now() - cache.get(q).t < 20e3) return cache.get(q).j;
-    const r = sb ? await authFetch(sb, '/api/lines?' + q + '&z=1') : await fetch('/api/lines?demo=1&' + q + '&z=1');
-    let j = await r.json(); if (!r.ok || j.error) throw new Error(j.error || r.status);
+    const pre = !o.sim && preGet(q); let x = null; if (pre) { try { x = await pre.p; } catch (e) { x = null; } }
+    let j, ok, st = x ? x.status : 0;
+    if (x) { ok = x.ok; try { j = JSON.parse(x.text); } catch (e) { PRE.delete(q); throw new Error(x.status); } }
+    else { const r = sb ? await authFetch(sb, '/api/lines?' + q + '&z=1') : await fetch('/api/lines?demo=1&' + q + '&z=1'); ok = r.ok; st = r.status; j = await r.json(); }
+    if (!ok || j.error) { PRE.delete(q); throw new Error(j.error || st); }
     j = G.LinesUnpack(j);
+    if (j.liveErr) PRE.delete(q);
     if (!o.sim && !j.liveErr) cache.set(q, { t: Date.now(), j }); return j; // liveErr：伺服器這次沒拿到即時報價（圖只到上一個交易日），不留在記憶體，下次重新問
+  };
+  // 先讀起來放著（同一份 20 秒內不重讀）；回傳讀完的 Promise（失敗也不丟錯）
+  G.LinesAPI.prefetch = function (sb, code, o = {}) {
+    if (!sb || !code) return Promise.resolve(); const q = qOf(code, o); const e = preGet(q); if (e) return e.p.catch(() => { });
+    const p = (async () => { const r = await authFetch(sb, '/api/lines?' + q + '&z=1'); return { ok: r.ok, status: r.status, text: await r.text() }; })();
+    PRE.set(q, { t: Date.now(), p }); p.then(x => { if (!x.ok) PRE.delete(q); }, () => PRE.delete(q)); return p.catch(() => { });
   };
 })(window);

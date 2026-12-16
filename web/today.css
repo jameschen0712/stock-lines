@@ -367,3 +367,8 @@ details.block.fold{padding-top:12px;padding-bottom:12px}details.fold[open]>summa
 
 /* 自選股：日、週三線並排 */
 .wstars{white-space:nowrap}.wstars+.wstars{margin-left:6px}.wstars small{font-size:11px;margin-right:1px}
+/* 雷達「選股篩選」：多頭／空頭 五星、六星快速篩選與每列的日、週星星 */
+.sbar{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 2px;align-items:center}.sbar button{flex:1 1 0;min-width:0;padding:8px 2px;white-space:nowrap}.sbar button.on{background:#13343a;border-color:#2dd4bf;color:#5eead4}.sbar button:disabled{opacity:.5}.sbar .snone{flex-basis:100%}
+.snote{margin:4px 0 8px}
+.rstar{display:flex;flex-wrap:wrap;align-items:center;gap:2px 0;margin-top:2px}.rstar .wstars{margin:0 5px 0 0!important;font-size:11px;letter-spacing:0}.rstar .wstars small{margin-right:1px}.rstar .wstars i.odd{outline:1px dashed #f59e0b;outline-offset:1px;border-radius:3px}
+.rstar .smiss{font-style:normal;font-size:11px;padding:0 6px;border-radius:99px;border:1px solid var(--line);white-space:nowrap}.rstar .smiss.cu{color:#fca5a5;border-color:#7f1d1d}.rstar .smiss.cd2{color:#86efac;border-color:#14532d}

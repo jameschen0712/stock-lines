@@ -47,6 +47,17 @@ function lateOf(rows, C, state, b0, E, L_) { const k = E - 1 - b0, m20 = L_.brkM
     const g = m / ep - 1; mx = Math.round(g * 1e4) / 1e4; if (g < LATE_MAXUP && mx >= LATE_MAXUP) mx = LATE_MAXUP - 1e-4; } // 四捨五入不可以把還沒到 10% 的變成 10%
   return { k, ab: Number.isFinite(m20) && C[E - 1] >= m20 ? 1 : 0, st: st == null ? -1 : st, mx }; }
 
+// 多空星星（雷達「選股篩選」的多頭／空頭五星、六星）：日線三條線看最後一根（上一個收盤），週線三條線看「上一個已收完的週 K」
+//   完全照 K 線圖（functions/api/lines.js）回應裡的數字判斷，和自選股的「日 ★★★ 週 ★★★」同一套：
+//     日：L.trend／flow／mom 最後一個值（r4 四捨五入到小數 4 位）> 0 算翻多
+//     週：brk.wnow 的 t（toFixed 2）、f（toFixed 3）、m（toFixed 4）> 0 算翻多；wnow.na（上市太短，週線算不出來）＝新股
+//   回傳一個整數：1 日趨勢、2 日資金、4 日動能、8 週趨勢、16 週資金、32 週動能（翻多的位元是 1）；64＝週線算不出來（這時週的三個位元都是 0）
+function starsOf(raw, L_ = lib()) { const rows = L_.adjust(raw), L = L_.compute(rows), k = rows.length - 1; const p = v => Number.isFinite(v) && Math.round(v * 1e4) / 1e4 > 0;
+  let s = (p(L.trend[k]) ? 1 : 0) | (p(L.flow[k]) ? 2 : 0) | (p(L.mom[k]) ? 4 : 0);
+  const W = L_.weekly(rows), LW = L_.compute(W), q = W.length - 2;
+  if (!(Number.isFinite(LW.trend[q]) && Number.isFinite(LW.mom[q]))) return s | 64;
+  return s | (+(LW.trend[q]).toFixed(2) > 0 ? 8 : 0) | (+(LW.flow[q]).toFixed(3) > 0 ? 16 : 0) | (+(LW.mom[q]).toFixed(4) > 0 ? 32 : 0); }
+
 // 只用最近這段日線（win）判斷「有沒有可能在名單裡」。回 false 的一定不在（不必補讀完整歷史）：
 //   甲、最後一天月線已經在季線下 → 持有中的一定已經賣了
 //   乙、這段期間最後一次「月線在季線下」之後（那天之後一定是空手重新開始），所有可能的買點（只看價格條件，比真正的買點寬）隔天開盤價都離最後收盤超過 12.5%
@@ -62,13 +73,15 @@ function maybe(win, L_) { const n = win.length; if (n < 62) return true; const r
 
 // plan：buildPlan 的結果（用它的 scan 當股票範圍：近 20 天每天有成交、日均成交值夠的上市櫃普通股）
 // win：{代號: 最近這段的日線（照日期排序，未還原）}；loadOlder(codes)：補讀資料庫裡比這段更早的日線 → {代號: [...照日期排序]}；histDir：靜態歷史檔的資料夾
-async function build({ plan, win, loadOlder, histDir = path.join(__dirname, '..', 'web', 'hist') }) { const L_ = lib(); const cand = [];
-  for (const r of plan.scan || []) { const code = r[0], w = (win[code] || []).map(norm); if (!w.length || w[w.length - 1].d !== plan.d) continue;
-    const val20 = w.slice(-20).reduce((a, x) => a + x.c * x.v, 0) / 20; if (w.length < 20 || val20 < MIN_VALUE) continue;
-    if (maybe(w, L_)) cand.push({ code, name: r[1], w, val20 }); }
-  const list = [], fresh = []; let nFull = 0;
-  for (let i = 0; i < cand.length; i += 40) { const part = cand.slice(i, i + 40); const older = await loadOlder(part.map(x => x.code));
-    for (const x of part) { const db = (older[x.code] || []).filter(r => r.d < x.w[0].d).map(norm).concat(x.w); const h = heldOf(fullRaw(readHist(x.code, histDir), db), L_); nFull++;
+async function build({ plan, win, loadOlder, histDir = path.join(__dirname, '..', 'web', 'hist') }) { const L_ = lib(); const all = [];
+  for (const r of plan.scan || []) { const code = r[0], w = (win[code] || []).map(norm); if (!w.length) continue; let held = false, val20 = 0;
+    if (w[w.length - 1].d === plan.d && w.length >= 20) { val20 = w.slice(-20).reduce((a, x) => a + x.c * x.v, 0) / 20; held = val20 >= MIN_VALUE && maybe(w, L_); }
+    all.push({ code, name: r[1], w, val20, held }); } // 雷達範圍內每一檔都補讀完整歷史（多空星星要用）；「買點已過」名單只算 held 的
+  const list = [], fresh = [], stars = {}; let nFull = 0, nOlderRows = 0;
+  for (let i = 0; i < all.length; i += 40) { const part = all.slice(i, i + 40); const older = await loadOlder(part.map(x => x.code));
+    for (const x of part) { const od = (older[x.code] || []).filter(r => r.d < x.w[0].d); nOlderRows += od.length; const raw = fullRaw(readHist(x.code, histDir), od.map(norm).concat(x.w));
+      try { stars[x.code] = starsOf(raw, L_); } catch (e) { stars[x.code] = null; }
+      if (!x.held) continue; const h = heldOf(raw, L_); nFull++;
       if (h && h.bp == null && h.d === plan.d) fresh.push([x.code, x.name, h.close, Math.round(x.val20), h.nw, h.lu, h.wk]); // 今天收盤才出現的新買點（還沒有隔天開盤價）
       if (!h || h.bp == null || !(Math.abs(h.close / h.bp - 1) <= BAND)) continue;
       list.push([x.code, x.name, h.d, h.bp, h.close, Math.round(x.val20), h.nw, h.thr, h.k, h.ab, h.st, h.mx]); } }
@@ -77,6 +90,7 @@ async function build({ plan, win, loadOlder, histDir = path.join(__dirname, '..'
   //   後面四欄是「晚幾天才進場」的分類用的（見 lateOf；網頁 web/radar.js 用這四欄分成兩類）：[…, 買點後第幾個交易日, 上一個收盤 ≥ 月線 1/0, K 棒狀態 0–3（−1 資料不足）, 買進後最高曾賺（比例）]
   // fresh：今天收盤才出現買點的（K 線圖上最後一根標買點），照成交值大到小。每列：[代號, 名稱, 今天收盤（原始價）, 20 日均成交值, 新股 1/0, 今天收漲停 1/0, 週三線 1/0/−1]
   //   只看個股自己的 K 線、不含大盤濾網（和 K 線圖一樣）；大盤濾網由用的地方另外判斷（shared/order.js）
-  return { d: plan.d, band: BAND, scanned: (plan.scan || []).length, checked: nFull, list, fresh }; }
+  // stars：{代號: 多空星星整數（見 starsOf）}，由 signals.js 接到 scan 每列最後一欄（第 27 欄），用完就從這份拿掉
+  return { d: plan.d, band: BAND, scanned: (plan.scan || []).length, checked: nFull, full: all.length, olderRows: nOlderRows, list, fresh, stars }; }
 
-module.exports = { build, heldOf, lateOf, maybe, fullRaw, readHist, norm, BAND, MIN_VALUE };
+module.exports = { build, starsOf, heldOf, lateOf, maybe, fullRaw, readHist, norm, BAND, MIN_VALUE };

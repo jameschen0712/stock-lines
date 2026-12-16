@@ -17,7 +17,7 @@
   $('#logout').addEventListener('click', async () => { await sb.auth.signOut(); location.reload(); });
 
   // scan 欄位（見 updater/plan.js buildScan）
-  const K = { code: 0, name: 1, tw: 2, ind: 3, close: 4, chg: 5, st: 6, st1: 7, run: 8, tr: 9, mom: 10, flow: 11, r20: 12, r60: 13, rk60: 14, val: 15, a60: 16, hi: 17, sig: 18, inst: 19, fiR: 20, itR: 21, ty5: 22, mbc: 23, sbr: 24, sq: 25, brk: 26 };
+  const K = { code: 0, name: 1, tw: 2, ind: 3, close: 4, chg: 5, st: 6, st1: 7, run: 8, tr: 9, mom: 10, flow: 11, r20: 12, r60: 13, rk60: 14, val: 15, a60: 16, hi: 17, sig: 18, inst: 19, fiR: 20, itR: 21, ty5: 22, mbc: 23, sbr: 24, sq: 25, brk: 26, star: 27 };
   let S = [], B = [], D = '', WL = new Set(), MK = null, NEAR = null, BQ = {}, BQAT = '', BT = null, BLOAD = false;
   // ---------- 今日買點（突破新高）：用即時價判斷 ----------
   const tnow = () => { const t = new Date(Date.now() + 8 * 3600e3); return { hm: t.toISOString().slice(11, 16), wd: t.getUTCDay(), date: t.toISOString().slice(0, 10) }; };
@@ -109,7 +109,26 @@
 `;
   }
   const C0 = { brk: false, rk: '', hi: '', sq: false, fi: '0', it: '0', ty: false, inst: '0', mb: '', sbr: false };
-  const DEF = { st: [0, 1, 2, 3], turn: '', mk: '', ind: '', val: '0', a60: false, sort: 'rk', q: '', c: { ...C0 } };
+  const DEF = { st: [0, 1, 2, 3], turn: '', mk: '', ind: '', val: '0', a60: false, sort: 'rk', q: '', star: '', c: { ...C0 } };
+  // ---------- 多空星星（scan 第 27 欄，見 updater/brkheld.js 的 starsOf）----------
+  //   日線三條線看上一個收盤、週線三條線看上一個收完的週 K（和自選股的「日 ★★★ 週 ★★★」、K 線圖同一套）；翻多是紅星
+  //   位元：1 日趨勢、2 日資金、4 日動能、8 週趨勢、16 週資金、32 週動能（1＝翻多）；64＝週線算不出來（新股，不列入五星六星）
+  const SBIT = [[1, '日趨勢'], [2, '日資金'], [4, '日動能'], [8, '週趨勢'], [16, '週資金'], [32, '週動能']];
+  const SKIND = [['b6', '多頭六星', 'upc'], ['b5', '多頭五星', 'upc'], ['s5', '空頭五星', 'dnc'], ['s6', '空頭六星', 'dnc']];
+  const starV = r => { const v = r.length > K.star ? r[K.star] : null; return Number.isInteger(v) ? v : null; };
+  const hasStars = () => S.some(r => starV(r) != null); // 舊資料（每日更新還沒跑過新版）沒有這一欄
+  const starKind = v => { if (v == null || v & 64) return ''; let n = 0; for (const [b] of SBIT) if (v & b) n++; return n === 6 ? 'b6' : n === 5 ? 'b5' : n === 1 ? 's5' : n === 0 ? 's6' : ''; };
+  const starOdd = v => { const k = starKind(v); if (k === 'b5') return SBIT.find(([b]) => !(v & b)); if (k === 's5') return SBIT.find(([b]) => v & b); return null; }; // 五星缺的那一顆
+  function starHtml(r) { const v = starV(r); if (v == null) return ''; const odd = starOdd(v), k = starKind(v);
+    const one = (lab, bits) => `<span class="wstars"><small class="muted">${lab}</small>${bits.map(([b, n]) => `<i class="${v & b ? 'sup' : 'sdn'}${odd && odd[0] === b ? ' odd' : ''}" title="${n}${v & b ? '翻多' : '翻空'}">★</i>`).join('')}</span>`;
+    const w = v & 64 ? '<span class="wstars muted" title="上市太短，週 K 三條線算不出來"><small>週</small>新股</span>' : one('週', SBIT.slice(3));
+    const tag = odd ? `<i class="smiss ${k === 'b5' ? 'cd2' : 'cu'}">${odd[1]}未翻${k === 'b5' ? '多' : '空'}</i>` : '';
+    return `<span class="rstar">${one('日', SBIT.slice(0, 3))}${w}${tag}</span>`; }
+  function renderStarBar() { const el = $('#sbar'); if (!el) return; const ok = hasStars(); if (!ok && F.star) F.star = '';
+    const N = { b6: 0, b5: 0, s5: 0, s6: 0 }; if (ok) for (const r of S) { const k = starKind(starV(r)); if (k) N[k]++; }
+    el.innerHTML = SKIND.map(([k, n, c]) => `<button class="ghost small ${F.star === k ? 'on' : ''}" data-star="${k}" ${ok ? '' : 'disabled'}><span class="${c}">${n}</span> <b>${ok ? N[k] : '—'}</b></button>`).join('')
+      + (ok ? '' : '<span class="muted small snone">等今天收盤更新後出現</span>');
+    el.querySelectorAll('[data-star]').forEach(b => b.onclick = () => { F.star = F.star === b.dataset.star ? '' : b.dataset.star; applyF(); }); }
   // 選股條件（全部條件同時成立才列出）
   const COND = r => { const c = F.c || C0;
     if (c.brk && r[K.brk] !== 1) return false;
@@ -173,12 +192,13 @@
   function filtered() {
     const q = F.q.trim(); const v = +F.val;
     let L = S.filter(r => F.st.includes(r[K.st]) && (F.mk === '' || String(r[K.tw]) === F.mk) && (!F.ind || (r[K.ind] || '') === F.ind) && r[K.val] >= v && (!F.a60 || r[K.a60]) &&
-      (!F.turn || (F.turn === 'up' ? r[K.sig] === 1 : F.turn === 'down' ? r[K.sig] === -1 : r[K.run] <= 5)) && (!q || r[K.code].startsWith(q) || String(r[K.name]).includes(q)) && COND(r));
+      (!F.turn || (F.turn === 'up' ? r[K.sig] === 1 : F.turn === 'down' ? r[K.sig] === -1 : r[K.run] <= 5)) && (!q || r[K.code].startsWith(q) || String(r[K.name]).includes(q)) && (!F.star || starKind(starV(r)) === F.star) && COND(r));
     const by = { rk: (a, b) => (a[K.rk60] ?? 9) - (b[K.rk60] ?? 9), run: (a, b) => a[K.run] - b[K.run] || (a[K.rk60] ?? 9) - (b[K.rk60] ?? 9), tr: (a, b) => (b[K.tr] ?? -9) - (a[K.tr] ?? -9), val: (a, b) => b[K.val] - a[K.val], chg: (a, b) => (b[K.chg] ?? -9) - (a[K.chg] ?? -9), hi: (a, b) => (b[K.hi] ?? -9) - (a[K.hi] ?? -9), inst: (a, b) => (b[K.inst] ?? -9) - (a[K.inst] ?? -9) }[F.sort] || ((a, b) => 0);
     return L.sort(by);
   }
   function applyF() { LS.set('radarF', F); SHOW = 50; syncUI(); renderInds(); renderList(); }
   function syncUI() {
+    renderStarBar();
     $('#fstate').innerHTML = `<span class="muted small">狀態：</span>` + ST.map(([n, c], i) => `<label class="chk"><input type="checkbox" data-fs="${i}" ${F.st.includes(i) ? 'checked' : ''}><span class="rdot" style="background:${c}"></span>${n}</label>`).join('');
     document.querySelectorAll('[data-fs]').forEach(x => x.onchange = () => { const i = +x.dataset.fs; F.st = x.checked ? [...new Set([...F.st, i])].sort() : F.st.filter(s => s !== i); applyF(); });
     const c = F.c = { ...C0, ...(F.c || {}) };
@@ -187,7 +207,7 @@
     const set = (id, v) => { const e = $('#' + id); if (!e) return; if (e.type === 'checkbox') e.checked = !!v; else e.value = v; };
     set('crk', c.rk); set('chi', c.hi); set('csq', c.sq); set('cfi', c.fi); set('cit', c.it); set('cty', c.ty); set('cinst', c.inst); set('cmb', c.mb); set('csbr', c.sbr);
     const on = Object.entries(c).filter(([k, v]) => v && v !== '0').length; $('#ccnt').textContent = on ? `已選 ${on} 個條件` : '';
-    { const s = []; if (on) s.push(`${on} 個選股條件`); if (F.st.length < 4) s.push(F.st.map(i => ST[i][0]).join('、')); if (F.turn) s.push({ up: '今天剛轉多', down: '今天剛轉空', fresh: '5 天內轉換' }[F.turn]); if (F.mk) s.push(F.mk === '1' ? '上市' : '上櫃'); if (F.ind) s.push(indName(F.ind)); if (+F.val) s.push(`成交值 ${+F.val >= 100 ? F.val / 100 + ' 億' : F.val + ' 百萬'}以上`); if (F.a60) s.push('站上季線'); if (F.q) s.push(`搜尋「${F.q}」`); const fs = $('#fsum'); if (fs) fs.textContent = s.length ? '目前：' + s.join('、') : '目前：全部（點這裡展開）'; }
+    { const s = []; if (on) s.push(`${on} 個選股條件`); if (F.st.length < 4) s.push(F.st.map(i => ST[i][0]).join('、')); if (F.turn) s.push({ up: '今天剛轉多', down: '今天剛轉空', fresh: '5 天內轉換' }[F.turn]); if (F.mk) s.push(F.mk === '1' ? '上市' : '上櫃'); if (F.ind) s.push(indName(F.ind)); if (+F.val) s.push(`成交值 ${+F.val >= 100 ? F.val / 100 + ' 億' : F.val + ' 百萬'}以上`); if (F.a60) s.push('站上季線'); if (F.q) s.push(`搜尋「${F.q}」`); if (F.star) s.unshift((SKIND.find(x => x[0] === F.star) || [, ''])[1]); const fs = $('#fsum'); if (fs) fs.textContent = s.length ? '目前：' + s.join('、') : '目前：全部（點這裡展開）'; }
     $('#fturn').value = F.turn; $('#fmk').value = F.mk; $('#find').value = F.ind; $('#fval').value = F.val; $('#f60').checked = F.a60; $('#fsort').value = F.sort; if (document.activeElement !== $('#fq')) $('#fq').value = F.q;
   }
   function chipLine(r) {
@@ -210,7 +230,7 @@
       : `<div class="adv ${MK && MK.above60 && !MK.stop120 ? 'a-green' : 'a-yellow'}"><b>突破新高的今日買點</b>（${esc(D.slice(5).replace('-', '/'))} 收盤）：創 20 日新高、站上季線、月線在季線上，成交值大的先買，最多 10 檔（標 ★ 的就是照規則會買的）。<br>${MK ? (MK.stop120 ? '<b class="dnc">大盤濾網：加權跌破 120 日線 3%，今天不買，名單只供觀察。</b>' : !MK.above60 ? '<b class="dnc">大盤濾網：加權在季線下，今天不買，名單只供觀察。</b>' : '<b class="upc">大盤濾網通過：照規則明天開盤買 ★ 的股票。</b>') : ''}${MK && MK.dipBuy ? '<br>急跌買大盤：加權比季線低 10% 以上，空手的錢可以買 0050。' : ''}<br><span class="muted small">不是投資建議；回測賺不代表以後一定賺。</span></div>`;
     $('#rlist').innerHTML = LIST.length ? `<div class="rrow rhead muted small"><span>股票</span><span>狀態</span><span class="rn">收盤</span><span class="rn">今日</span><span class="rn">近三月</span><span class="rn">強度</span><span class="rn">成交值</span></div>` + LIST.slice(0, SHOW).map(r => {
       const s = ST[r[K.st]]; const rk = r[K.rk60];
-      return `<div class="rrow tap ${VIEW === r[K.code] ? 'on' : ''}" data-code="${esc(r[K.code])}"><span class="rnm">${top10.has(r[K.code]) ? '<b class="upc">★</b> ' : ''}<b>${esc(r[K.name])}</b> <span class="cd">${esc(r[K.code])}</span><span class="muted small">${esc(indName(r[K.ind]))}${r[K.tw] ? '' : '・上櫃'}</span>${chipLine(r)}</span>
+      return `<div class="rrow tap ${VIEW === r[K.code] ? 'on' : ''}" data-code="${esc(r[K.code])}"><span class="rnm">${top10.has(r[K.code]) ? '<b class="upc">★</b> ' : ''}<b>${esc(r[K.name])}</b> <span class="cd">${esc(r[K.code])}</span><span class="muted small">${esc(indName(r[K.ind]))}${r[K.tw] ? '' : '・上櫃'}</span>${starHtml(r)}${chipLine(r)}</span>
         <span><span class="tag" style="background:${s[1]}">${s[0]}</span> <span class="muted small">${r[K.sig] === 1 ? '今天轉多' : r[K.sig] === -1 ? '今天轉空' : `第 ${r[K.run]}${r[K.run] >= 99 ? '+' : ''} 天`}</span></span>
         <span class="rn">${fmt(r[K.close])}</span><span class="rn ${cls(r[K.chg])}">${pct(r[K.chg], 2)}</span><span class="rn ${cls(r[K.r60])}">${pct(r[K.r60], 0)}</span>
         <span class="rn">${rk != null ? `前 ${Math.max(1, Math.round(rk * 100))}%` : '—'}</span><span class="rn">${r[K.val] >= 100 ? fmt(r[K.val] / 100, 1) + ' 億' : r[K.val] + ' 百萬'}</span></div>`; }).join('') : '<p class="muted">沒有符合的股票，試著放寬篩選。</p>';

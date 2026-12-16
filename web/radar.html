@@ -7,7 +7,7 @@
 <title>股脈｜多空雷達</title>
 <meta name="claude:search" content="股脈多空雷達：一次掃描上市櫃全部股票的多空狀態，看大盤體質（多頭強、多頭整理、空頭反彈、空頭各幾檔與歷史走勢）、各產業族群多空比例，並用狀態、轉換天數、強度、成交值篩選排序全市場名單，逐檔翻看 K 線、一鍵加入自選股。深色看盤風格。">
 <link rel="stylesheet" href="style.css">
-<link rel="stylesheet" href="today.css?v=20261215i">
+<link rel="stylesheet" href="today.css?v=20261216s">
 </head>
 <body>
 <div id="login" class="screen hidden">
@@ -54,6 +54,8 @@
   </div>
 
   <section class="block rtab" id="listBlock">
+    <div class="sbar" id="sbar"></div>
+    <p class="muted small snote">星星：日線三條線看上一個收盤，週線三條線看上一個收完的週 K，翻多是紅星。五星是剛好 5 顆。這是篩選工具，沒有回測根據，不是買賣訊號；上市不到約 3 年的股票週線算不出來，不列入。</p>
     <h2>全市場名單 <span class="count" id="lcnt"></span></h2>
     <details class="fbox" id="fbox"><summary><b>篩選條件</b> <span class="muted small" id="fsum"></span></summary>
     <div class="rpre">
@@ -107,7 +109,7 @@
 <script src="sellsig.js"></script>
 <script src="minichart.js?v=20261215y"></script>
 <script src="viewer.js?v=20261214p"></script>
-<script src="radar.js?v=20261215i"></script>
+<script src="radar.js?v=20261216s"></script>
 <script src="mnav.js"></script>
 </body>
 </html>

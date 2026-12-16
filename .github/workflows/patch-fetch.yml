@@ -1,0 +1,53 @@
+name: 補資料：抓官方缺漏與參考價（手動）
+# 資料稽核找到的缺漏：週六補班日、上櫃缺一天、加權缺一天、新股前段、上櫃除權息參考價、減資／面額變更／ETF 分割參考價。
+# 只向證交所、櫃買中心抓公開資料，結果放 data/patch/（不碰資料庫、不改 web/hist；合併由之後的步驟處理）。
+# 可以分段跑：parts 選要抓哪幾類；同一類重跑會合併，失敗的部分再跑一次就好。
+on:
+  workflow_dispatch:
+    inputs:
+      parts:
+        description: '要抓哪幾類（逗號分隔）：calendar 日曆與指數, days 缺漏日全市場, newstocks 新股前段, refcheck 參考價核對, exright 除權息結果表, corp 減資/面額/ETF分割, raw 原始回應樣本'
+        default: 'calendar,days,newstocks,refcheck,raw,exright,corp'
+      markets:
+        description: '市場：twse,tpex（只要一個就填一個）'
+        default: 'twse,tpex'
+      from:
+        description: '開始日（YYYY-MM-DD；calendar／exright／corp 用）'
+        default: '2015-01-01'
+      to:
+        description: '結束日（空白＝今天）'
+        default: ''
+      dates:
+        description: 'days 要抓的日子：auto＝稽核清單＋官方日曆有、web/hist 沒有的日子＋所有週六交易日；也可以直接填 2016-01-30,2017-02-22'
+        default: 'auto'
+      gap_ms:
+        description: '同一網站兩次請求至少間隔幾毫秒（另加 0～1.5 秒隨機）'
+        default: '4000'
+permissions:
+  contents: write
+concurrency: { group: patch-fetch, cancel-in-progress: false }
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 345
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - name: 解析程式離線測試
+        run: node tools/patch/test_parse.js
+      - name: 抓資料
+        env:
+          PATCH_GAP_MS: ${{ inputs.gap_ms }}
+        run: |
+          TO="${{ inputs.to }}"; [ -n "$TO" ] && TO="--to $TO"
+          node tools/patch/fetch.js --parts "${{ inputs.parts }}" --markets "${{ inputs.markets }}" --from "${{ inputs.from }}" $TO --dates "${{ inputs.dates }}" --out data/patch --budget 320
+      - name: 推送 data/patch
+        if: always()
+        run: |
+          git config user.name "gumai-bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add data/patch
+          if git diff --cached --quiet; then echo "沒有變更"; exit 0; fi
+          git commit -m "補資料：抓官方資料（${{ inputs.parts }}／${{ inputs.markets }}）"
+          for k in 1 2 3; do git pull --rebase && git push && exit 0; sleep 15; done; exit 1

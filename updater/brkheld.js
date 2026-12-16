@@ -15,7 +15,7 @@ function readHist(code, dir) { try { const j = JSON.parse(fs.readFileSync(path.j
 // 完整日線：靜態檔裡比資料庫第一天更早的＋資料庫（和 lines.js 接法相同，2015-01-01 起）
 const fullRaw = (hist, db) => { const first = db.length ? db[0].d : '9999-99-99'; return (hist || []).filter(r => r.d < first && r.d >= '2015-01-01').concat(db).map(norm); };
 
-function lib() { return { ...require('../shared/calc.js'), ...require('../shared/brkstate.js') }; } // 這兩個是 ES 模組（網站伺服器也用），Node 22 可以直接 require
+function lib() { return { ...require('../shared/calc.js'), ...require('../shared/brkstate.js'), ...require('../shared/livestar.js') }; } // 這兩個是 ES 模組（網站伺服器也用），Node 22 可以直接 require
 
 // 一檔的完整日線 → 到最後一根為止的持有狀態（沒在持有回 null）
 //   d 買點日（訊號日）、bp 買進價（隔天開盤的原始價；買點就是最後一根、還沒有隔天時是 null）、nw 買點當時上市不到約 3 年、thr 明天收盤低於這個價月線就會跌破季線（賣點）
@@ -52,11 +52,13 @@ function lateOf(rows, C, state, b0, E, L_) { const k = E - 1 - b0, m20 = L_.brkM
 //     日：L.trend／flow／mom 最後一個值（r4 四捨五入到小數 4 位）> 0 算翻多
 //     週：brk.wnow 的 t（toFixed 2）、f（toFixed 3）、m（toFixed 4）> 0 算翻多；wnow.na（上市太短，週線算不出來）＝新股
 //   回傳一個整數：1 日趨勢、2 日資金、4 日動能、8 週趨勢、16 週資金、32 週動能（翻多的位元是 1）；64＝週線算不出來（這時週的三個位元都是 0）
-function starsOf(raw, L_ = lib()) { const rows = L_.adjust(raw), L = L_.compute(rows), k = rows.length - 1; const p = v => Number.isFinite(v) && Math.round(v * 1e4) / 1e4 > 0;
+function starsOf(raw, L_ = lib()) { return starsCarry(raw, L_).s; }
+// 同時算盤中即時星星要用的 carry（雷達選股篩選盤中跟著現價算日三線，見 shared/livestar.js）：
+//   [...carryOf（昨天以前的部分）, 週星（上一個收完的週，和 s 的週位元相同）, 週星（把最後一週當成已收完：下一個交易日如果已經是新的一週就看這個）]
+function starsCarry(raw, L_ = lib()) { const rows = L_.adjust(raw), L = L_.compute(rows), k = rows.length - 1; const p = v => Number.isFinite(v) && Math.round(v * 1e4) / 1e4 > 0;
   let s = (p(L.trend[k]) ? 1 : 0) | (p(L.flow[k]) ? 2 : 0) | (p(L.mom[k]) ? 4 : 0);
-  const W = L_.weekly(rows), LW = L_.compute(W), q = W.length - 2;
-  if (!(Number.isFinite(LW.trend[q]) && Number.isFinite(LW.mom[q]))) return s | 64;
-  return s | (+(LW.trend[q]).toFixed(2) > 0 ? 8 : 0) | (+(LW.flow[q]).toFixed(3) > 0 ? 16 : 0) | (+(LW.mom[q]).toFixed(4) > 0 ? 32 : 0); }
+  const W = L_.weekly(rows), LW = L_.compute(W), w0 = L_.weekBits(LW, W.length - 2), w1 = L_.weekBits(LW, W.length - 1);
+  const cy = L_.carryOf(rows); return { s: s | w0, cy: cy ? [...cy, w0, w1] : null }; }
 
 // 只用最近這段日線（win）判斷「有沒有可能在名單裡」。回 false 的一定不在（不必補讀完整歷史）：
 //   甲、最後一天月線已經在季線下 → 持有中的一定已經賣了
@@ -77,10 +79,10 @@ async function build({ plan, win, loadOlder, histDir = path.join(__dirname, '..'
   for (const r of plan.scan || []) { const code = r[0], w = (win[code] || []).map(norm); if (!w.length) continue; let held = false, val20 = 0;
     if (w[w.length - 1].d === plan.d && w.length >= 20) { val20 = w.slice(-20).reduce((a, x) => a + x.c * x.v, 0) / 20; held = val20 >= MIN_VALUE && maybe(w, L_); }
     all.push({ code, name: r[1], w, val20, held }); } // 雷達範圍內每一檔都補讀完整歷史（多空星星要用）；「買點已過」名單只算 held 的
-  const list = [], fresh = [], stars = {}; let nFull = 0, nOlderRows = 0;
+  const list = [], fresh = [], stars = {}, carry = {}; let nFull = 0, nOlderRows = 0;
   for (let i = 0; i < all.length; i += 40) { const part = all.slice(i, i + 40); const older = await loadOlder(part.map(x => x.code));
     for (const x of part) { const od = (older[x.code] || []).filter(r => r.d < x.w[0].d); nOlderRows += od.length; const raw = fullRaw(readHist(x.code, histDir), od.map(norm).concat(x.w));
-      try { stars[x.code] = starsOf(raw, L_); } catch (e) { stars[x.code] = null; }
+      try { const z = starsCarry(raw, L_); stars[x.code] = z.s; if (z.cy) carry[x.code] = z.cy; } catch (e) { stars[x.code] = null; }
       if (!x.held) continue; const h = heldOf(raw, L_); nFull++;
       if (h && h.bp == null && h.d === plan.d) fresh.push([x.code, x.name, h.close, Math.round(x.val20), h.nw, h.lu, h.wk]); // 今天收盤才出現的新買點（還沒有隔天開盤價）
       if (!h || h.bp == null || !(Math.abs(h.close / h.bp - 1) <= BAND)) continue;
@@ -91,6 +93,7 @@ async function build({ plan, win, loadOlder, histDir = path.join(__dirname, '..'
   // fresh：今天收盤才出現買點的（K 線圖上最後一根標買點），照成交值大到小。每列：[代號, 名稱, 今天收盤（原始價）, 20 日均成交值, 新股 1/0, 今天收漲停 1/0, 週三線 1/0/−1]
   //   只看個股自己的 K 線、不含大盤濾網（和 K 線圖一樣）；大盤濾網由用的地方另外判斷（shared/order.js）
   // stars：{代號: 多空星星整數（見 starsOf）}，由 signals.js 接到 scan 每列最後一欄（第 27 欄），用完就從這份拿掉
-  return { d: plan.d, band: BAND, scanned: (plan.scan || []).length, checked: nFull, full: all.length, olderRows: nOlderRows, list, fresh, stars }; }
+  // carry：{代號: [...]}，盤中即時星星用（見 starsCarry、shared/livestar.js），由 signals.js 放到 daily_plan.data.scarry，用完就從這份拿掉
+  return { d: plan.d, band: BAND, scanned: (plan.scan || []).length, checked: nFull, full: all.length, olderRows: nOlderRows, list, fresh, stars, carry }; }
 
-module.exports = { build, starsOf, heldOf, lateOf, maybe, fullRaw, readHist, norm, BAND, MIN_VALUE };
+module.exports = { build, starsOf, starsCarry, heldOf, lateOf, maybe, fullRaw, readHist, norm, BAND, MIN_VALUE };

@@ -246,7 +246,7 @@
     return { title: `今天的收盤更新還沒完成，下面還是照 ${m} 收盤算的`, note: '收盤更新完成後（約 17:00～19:30），這裡會換成明天開盤的單。', day: '今天' };
   }
   function ordHtml(P, O, T) {
-    ORDLIST = []; if (!O) return '';
+    ORDLIST = []; if (!O) return P && P.orderErr ? `<section class="card"><b>🧾 開盤的單暫時算不出來</b><p class="small muted">已經記下原因，會盡快修好；賣點和導師建議照常看下面。</p><p class="small muted" style="word-break:break-all">${esc(P.orderErr)}</p></section>` : '';
     const refLab = P.marketOpen ? '現價' : '收盤', tags = x => [x.since ? `<span class="muted">${x.since === 'earlier' ? '買點更早就出現，今天又創新高' : `買點在 ${+x.since.slice(5, 7)}/${+x.since.slice(8, 10)}，今天又創新高`}</span>` : '', x.lu ? '<b class="olu">今天收盤漲停</b>' : '', x.wk === 1 ? '<b class="upc">週三線✓</b>' : x.wk === 0 ? '<span class="dnc">週三線✗</span>' : '', x.nw || x.wk === -1 ? '<span class="onw">新股</span>' : '', x.held ? '<span class="muted">已持有</span>' : ''].filter(Boolean).join('｜');
     const put = x => { if (!ORDLIST.some(y => y.code === x.code)) ORDLIST.push({ code: x.code, name: x.name }); }; // 上一檔／下一檔照卡片由上到下：先賣後買
     const row = (x, o) => { put(x); return `<div class="ordr" data-ord="${esc(x.code)}" role="button" tabindex="0"><span class="on">${o.star ? '<b class="upc">★</b> ' : ''}<b>${esc(x.name)}</b> <span class="cd">${esc(x.code)}</span>${o.sub ? `<span class="sub">${o.sub}</span>` : ''}</span><span class="oq">${o.qty ? `<b>${o.qty}</b>` : ''}<span class="sub">${o.px}</span></span></div>`; };

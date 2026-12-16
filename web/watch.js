@@ -24,13 +24,15 @@
     return st3('日', s, tip('日 K', s)) + (w === 'na' ? '<span class="wstars muted" title="上市太短，週 K 三條線算不出來"><small>週</small>新股</span>' : w ? st3('週', w, tip('週 K（上一個收完的週）', w)) : '<span class="wstars muted"><small>週</small>☆☆☆</span>'); };
   const nUp = code => (STARS[code] || []).filter(v => v > 0).length;
   const wUp = code => Array.isArray(WSTARS[code]) ? WSTARS[code].filter(v => v > 0).length : -1;
+  // 每檔讀一次日 K（最後 61 根＋買賣點 brk）：三顆星、週三線、買賣點標籤都從這一份來；盤中每 90 秒重讀目前這一組（見 bsTimer）
   async function loadStars(only) { const codes = only || W.map(w => w.code); let k = 0;
-    await Promise.all([0, 1, 2, 3].map(async () => { while (k < codes.length) { const c = codes[k++]; try { const J = await LinesAPI(sb, c, { tf: 'd', n: 22 }); if (J.L) { STARS[c] = [J.L.trend.at(-1), J.L.flow.at(-1), J.L.mom.at(-1)]; { const n = J.brk && J.brk.wnow; WSTARS[c] = !n ? null : n.na ? 'na' : [n.t, n.f, n.m]; } refFromRows(c, J); patchSoon(); } } catch (e) {} } }));
+    await Promise.all([0, 1, 2, 3].map(async () => { while (k < codes.length) { const c = codes[k++]; try { const J = await LinesAPI(sb, c, { tf: 'd', n: 61 }); if (J.L) { STARS[c] = [J.L.trend.at(-1), J.L.flow.at(-1), J.L.mom.at(-1)]; { const n = J.brk && J.brk.wnow; WSTARS[c] = !n ? null : n.na ? 'na' : [n.t, n.f, n.m]; } refFromRows(c, J); BS[c] = window.WatchBS ? WatchBS.prep(J, now().hm) : null; BSAT[c] = Date.now(); patchSoon(); } } catch (e) {} } }));
     document.querySelectorAll('[data-stars]').forEach(el => el.innerHTML = starHtml(el.dataset.stars));
-    if (MODE !== 'k' && (LSORT === 'str' || LSORT === 'st')) renderList(); else patchList(); }
+    if (MODE !== 'k' && (LSORT === 'str' || LSORT === 'st' || LSORT === 'bs')) renderList(); else if (MODE === 'k' && SORT === 'bs' && bsOrderChanged()) render(); else { patchList(); bsPaintK(); }
+    bsAlerts(); }
   // 不重畫整頁，只更新價格、漲跌、星星（備註輸入、展開的圖都不受影響）
   function patchRows() { for (const a of document.querySelectorAll('.buyc[data-code]')) { const c = a.dataset.code, q = Q[c] || {}; const chg = q.price && q.prev ? q.price / q.prev - 1 : NaN;
-      const px = a.querySelector('[data-px]'), ch = a.querySelector('[data-chg]'); const set = (el, t, k) => { if (el && el.textContent !== t) el.textContent = t; if (el && el.className !== k) el.className = k; }; set(px, fmt(q.price), 'px ' + cls(chg)); set(ch, pct(chg, 2), cls(chg)); }
+      const px = a.querySelector('[data-px]'), ch = a.querySelector('[data-chg]'); const set = (el, t, k) => { if (el && el.textContent !== t) el.textContent = t; if (el && el.className !== k) el.className = k; }; set(px, fmt(q.price), 'px ' + cls(chg)); set(ch, pct(chg, 2), cls(chg)); bsPaint(a.querySelector('[data-bs]'), c); }
     patchList();
     const st = document.querySelector('#status .muted'); if (st && st.textContent !== '行情 ' + (QAT || '—')) st.textContent = '行情 ' + (QAT || '—'); }
   let W = [], STOCKS = [], PLANS = [], Q = {}, QAT = '', SORT = 'add';
@@ -97,7 +99,7 @@
   // 讀目前這一組的設定（新的一組沒有設定時，沿用「自選股1」的檢視模式）
   function loadPrefs() { const g = k => LS.get(gk(k), null) ?? LS.get(k, null);
     MODE = (m => ['list', 'card', 'k'].includes(m) ? m : 'list')(g('wmode'));
-    LSORT = (k => ['name', 'chg', 'str', 'st'].includes(k) ? k : 'name')(LS.get(gk('wlsort'), 'name')); LDIR = LS.get(gk('wldir'), '1') === '-1' ? -1 : 1;
+    LSORT = (k => ['name', 'chg', 'str', 'st', 'bs'].includes(k) ? k : 'name')(LS.get(gk('wlsort'), 'name')); LDIR = LS.get(gk('wldir'), '1') === '-1' ? -1 : 1;
     CORD = (() => { try { const a = JSON.parse(LS.get(gk('wcustom'), '[]')); return Array.isArray(a) ? a : []; } catch (e) { return []; } })();
     SORT = LS.get(gk('wsort'), 'add'); }
   loadPrefs();
@@ -126,6 +128,36 @@
     if (Math.abs(chg) < 0.002) return { t: '平盤附近', k: 'sx', s: 0, tip: '和昨天收盤差不到 0.2%' };
     return chg > 0 ? { t: '站上昨收', k: 's0', s: 1, tip: '現價高於昨天收盤' } : { t: '跌破昨收', k: 'w0', s: -1, tip: '現價低於昨天收盤' }; }
   const stateOf = code => { const s = (REF[code] || {}).state; return s === 0 || s === 1 || s === 2 || s === 3 ? s : null; };
+
+  // ---- 今天的買賣點標籤（規則和 K 線圖、雷達同一套；判斷寫在 watchbs.js，這裡只負責拿資料、畫出來）----
+  //   「是不是買點」的狀態：loadStars 讀 /api/lines（盤中每 90 秒重讀目前這一組）；盤中即時判斷：每秒用現價重算
+  const BS = {}, BSAT = {}, LV = {}; // 代號 → WatchBS.prep 的結果、讀到的時間、wlive 今天這根 { d, state, g }
+  const bsCtx = code => { const t = now(), q = Q[code] || {}, lv = LV[code] || {}, r = REF[code] || {}, today = lv.d === t.date;
+    return { today: t.date, hm: t.hm, dow: t.dow, qDate: dnorm(q.date), price: q.price, st: today ? lv.state : undefined, h20: r.h20, g: today ? lv.g : 0 }; };
+  const bsOf = code => { try { return window.WatchBS ? WatchBS.tag(BS[code], bsCtx(code)) : null; } catch (e) { return null; } };
+  const bsRank = code => { const x = bsOf(code); return x ? x.r : 9; };
+  const BSK = { sellOpen: 'b1', sellClose: 'b1', buyOpen: 'b2', buyClose: 'b2', sellLive: 'b3', buyLive: 'b4', hold: 'b5' };
+  const EXPL = new Set(); // 點開說明的代號
+  const bsHtml = (code, x) => !x ? '' : `<span class="bsp ${BSK[x.k]}">${esc(x.t)}</span>${x.sub ? `<span class="bss">${esc(x.sub)}</span>` : ''}<i class="bsi" title="說明">${EXPL.has(code) ? '▴' : 'ⓘ'}</i>`
+    + (EXPL.has(code) ? `<span class="bsx">${esc(x.tip)}</span>` : '');
+  function bsPaint(el, code) { if (!el) return; const x = bsOf(code), h = bsHtml(code, x); if (el._h !== h) { el._h = h; el.innerHTML = h; el.hidden = !x; if (x) el.title = x.tip; else el.removeAttribute('title'); } }
+  function bsPaintK() { if (MODE !== 'k') return; document.querySelectorAll('.buyc [data-bs]').forEach(el => bsPaint(el, el.dataset.bs)); }
+  function bsToggle(code) { if (EXPL.has(code)) EXPL.delete(code); else EXPL.add(code); document.querySelectorAll(`[data-bs="${CSS.escape(code)}"]`).forEach(el => bsPaint(el, code)); }
+  // 盤中出現「新的」盤中買點／賣點（和上一次檢查比；同一檔同一種一天只提示一次）→ 頁面上方跳一行，點了在這頁開 K 線圖
+  const BSPREV = {}; let ALERTS = [];
+  const BSSEEN = (() => { try { const o = JSON.parse(sessionStorage.getItem('wbsseen') || '{}'); return new Set(o.d === now().date ? o.k : []); } catch (e) { return new Set(); } })();
+  const seenSave = () => { try { sessionStorage.setItem('wbsseen', JSON.stringify({ d: now().date, k: [...BSSEEN] })); } catch (e) {} };
+  function bsAlerts() { const t = now(); let ch = false;
+    for (const w of W) { const c = w.code; if (!BS[c]) continue; const x = bsOf(c), k = x && x.live ? x.k : null; const had = c in BSPREV, prev = BSPREV[c]; BSPREV[c] = k;
+      if (!k || prev === k) continue; const key = t.date + '|' + c + '|' + k; if (BSSEEN.has(key)) continue; BSSEEN.add(key); seenSave();
+      if (!had) continue; // 第一次檢查（剛打開頁面、剛切組）只當基準，不提示
+      ALERTS = [{ code: c, name: w.name || c, k }, ...ALERTS.filter(a => a.code !== c)].slice(0, 6); ch = true; }
+    if (ch || (ALERTS.length && !inMkt())) paintAlerts(); }
+  function paintAlerts() { const el = $('#wbsalert'); if (!el) return; if (!inMkt()) ALERTS = [];
+    const A = ALERTS.filter(a => W.some(w => w.code === a.code)).slice(0, 4);
+    if (!A.length) { el.classList.add('hidden'); el.innerHTML = ''; return; }
+    el.innerHTML = `<span class="wbsah">盤中：</span>${A.map(a => `<button type="button" class="wbsai ${a.k === 'buyLive' ? 'b4' : 'b3'}" data-bsa="${esc(a.code)}">${esc(a.name)} 出現${a.k === 'buyLive' ? '買點' : '賣點'}（看收盤）</button>`).join('')}<button type="button" class="wbsax" data-bsax aria-label="關閉提示" title="關閉">✕</button>`;
+    el.classList.remove('hidden'); }
 
   // ---- 今天的小 K 棒（開高低收；顏色＝K 棒狀態色，還不知道狀態時紅漲綠跌）----
   const kKey = code => { const q = Q[code] || {}; return [q.open, q.high, q.low, q.price, q.prev, stateOf(code)].join(); };
@@ -164,10 +196,11 @@
 
   // ---- 畫面 ----
   const customPos = () => { const m = new Map(); CORD.forEach((c, i) => { if (!m.has(c)) m.set(c, i); }); return code => m.has(code) ? m.get(code) : 1e6; };
-  function sortedList() { const pos = customPos(); const items = W.map((w, i) => ({ w, i, chg: chgOf(w.code), str: strength(w.code), st: stateOf(w.code) }));
+  function sortedList() { const pos = customPos(); const items = W.map((w, i) => ({ w, i, chg: chgOf(w.code), str: strength(w.code), st: stateOf(w.code), bs: LSORT === 'bs' ? bsRank(w.code) : 9 }));
     const nz = (v, d) => Number.isFinite(v) ? v : d, byOrd = (a, b) => pos(a.w.code) - pos(b.w.code) || a.i - b.i;
     if (LSORT === 'chg') items.sort((a, b) => (nz(a.chg, -9) === -9) - (nz(b.chg, -9) === -9) || LDIR * (nz(b.chg, -9) - nz(a.chg, -9)) || byOrd(a, b)); // 沒有報價的永遠排最後
     else if (LSORT === 'str') items.sort((a, b) => (a.str.t === '—') - (b.str.t === '—') || LDIR * (b.str.s - a.str.s || nz(b.chg, 0) - nz(a.chg, 0)) || byOrd(a, b));
+    else if (LSORT === 'bs') items.sort((a, b) => (a.bs === 9) - (b.bs === 9) || LDIR * (a.bs - b.bs) || byOrd(a, b)); // 沒有標籤的永遠排最後
     else if (LSORT === 'st') items.sort((a, b) => (a.st == null) - (b.st == null) || LDIR * ((a.st ?? 9) - (b.st ?? 9) || nUp(b.w.code) - nUp(a.w.code) || wUp(b.w.code) - wUp(a.w.code)) || byOrd(a, b));
     else { items.sort(byOrd); if (LDIR < 0) items.reverse(); }
     return items; }
@@ -185,10 +218,11 @@
         <div class="lc3"><svg class="spk" viewBox="0 0 100 32" preserveAspectRatio="none" aria-hidden="true"><line class="spb" x1="0" x2="100" y1="16" y2="16"/><path class="spl" d=""/></svg></div>
         <div class="lc4"><span class="stg sx" data-tag>—</span></div>
         <div class="lc5"><span class="lst"><i class="sdot"></i><span data-stn>—</span></span><span data-ls></span></div>
+        <div class="lbs" data-bs="${esc(w.code)}" hidden></div>
         <div class="lact"><button class="ghost" data-mv="-1" title="往前移" aria-label="往前移">▲</button><button class="ghost" data-mv="1" title="往後移" aria-label="往後移">▼</button><button class="ghost lrm" data-rm="${w.id}">移除</button></div>
       </div>`; }).join('');
     if (!SPIO && 'IntersectionObserver' in window) SPIO = new IntersectionObserver(es => { for (const e of es) { const c = e.target.dataset.code; if (e.isIntersecting) { VISIBLE.add(c); sparkWant(c); } else VISIBLE.delete(c); } }, { rootMargin: '150px 0px' });
-    for (const row of box.children) { row._e = { px: row.querySelector('[data-px]'), chg: row.querySelector('[data-chg]'), tag: row.querySelector('[data-tag]'), stn: row.querySelector('[data-stn]'), dot: row.querySelector('.sdot'), stars: row.querySelector('[data-ls]'), k: row.querySelector('.mk'), spark: row.querySelector('.spk') };
+    for (const row of box.children) { row._e = { px: row.querySelector('[data-px]'), chg: row.querySelector('[data-chg]'), tag: row.querySelector('[data-tag]'), stn: row.querySelector('[data-stn]'), dot: row.querySelector('.sdot'), stars: row.querySelector('[data-ls]'), k: row.querySelector('.mk'), spark: row.querySelector('.spk'), bs: row.querySelector('[data-bs]') };
       patchRow(row); if (SPIO) SPIO.observe(row); else { VISIBLE.add(row.dataset.code); sparkWant(row.dataset.code); } } }
   // 只改有變的地方（每秒呼叫）
   const setT = (el, t, k) => { if (el._t !== t) { el._t = t; el.textContent = t; } if (k !== undefined && el._k !== k) { el._k = k; el.className = k; } };
@@ -198,18 +232,25 @@
     const s = strength(code); setT(E.tag, s.t, 'stg ' + s.k); if (E.tag._tip !== s.tip) { E.tag._tip = s.tip; E.tag.title = s.tip; }
     const st = stateOf(code); setT(E.stn, st == null ? '—' : SNAME[st]); if (E.dot._c !== st) { E.dot._c = st; E.dot.style.background = st == null ? '#475569' : SCOL[st]; }
     const sh = starHtml(code); if (E.stars._h !== sh) { E.stars._h = sh; E.stars.innerHTML = sh; }
+    bsPaint(E.bs, code);
     const kk = kKey(code); if (row._kk !== kk) { row._kk = kk; drawK(E.k, code); }
     sparkTail(code); const sv = (SP[code] ? SP[code].ver : 0) + '|' + q.prev; if (row._sv !== sv) { row._sv = sv; drawSpark(E.spark, code); } }
-  function patchList() { if (MODE === 'k') return; for (const row of $('#ll').children) if (row._e) patchRow(row); }
+  let reT = 0;
+  function patchList() { if (MODE === 'k') return;
+    if (LSORT === 'bs' && !EDIT && Date.now() - reT > 3000 && sortedList().map(x => x.w.code).join() !== ORDER.join()) { reT = Date.now(); renderList(); return; } // 標籤變了、順序跟著變（最多 3 秒重排一次）
+    for (const row of $('#ll').children) if (row._e) patchRow(row); }
   let patchT = 0; function patchSoon() { if (patchT || MODE === 'k') return; patchT = setTimeout(() => { patchT = 0; patchList(); }, 250); }
   const viewerList = () => ORDER.map(c => ({ code: c, name: (W.find(w => w.code === c) || {}).name || '' }));
   setTimeout(() => {
     document.querySelectorAll('[data-mode-btn]').forEach(b => b.onclick = () => { if (MODE === b.dataset.modeBtn) return; MODE = b.dataset.modeBtn; LS.set(gk('wmode'), MODE); EDIT = false; render(); });
     document.querySelectorAll('[data-lsort]').forEach(b => b.onclick = () => { const k = b.dataset.lsort; if (LSORT === k) LDIR = -LDIR; else { LSORT = k; LDIR = 1; } LS.set(gk('wlsort'), LSORT); LS.set(gk('wldir'), String(LDIR)); modeUI(); renderList(); });
     $('#ledit').onclick = () => { EDIT = !EDIT; if (EDIT && (LSORT !== 'name' || LDIR !== 1)) { LSORT = 'name'; LDIR = 1; LS.set(gk('wlsort'), LSORT); LS.set(gk('wldir'), '1'); } modeUI(); renderList(); }; // 編輯時回到自訂順序，才能上下移動
+    $('#wl').addEventListener('click', e => { const b = e.target.closest('.wbs'); if (b) bsToggle(b.dataset.bs); });
+    const al = $('#wbsalert'); if (al) al.addEventListener('click', e => { if (e.target.closest('[data-bsax]')) { ALERTS = []; paintAlerts(); return; }
+      const a = e.target.closest('[data-bsa]'); if (!a) return; const c = a.dataset.bsa; ALERTS = ALERTS.filter(x => x.code !== c); paintAlerts(); if (window.StockViewer) StockViewer.open(c, viewerList()); });
     const box = $('#ll');
     box.addEventListener('click', async e => { const row = e.target.closest('.lrow'); if (!row) return; const code = row.dataset.code;
-      if (!EDIT) { if (window.StockViewer) StockViewer.open(code, viewerList()); return; }
+      if (!EDIT) { if (e.target.closest('.lbs')) { bsToggle(code); return; } if (window.StockViewer) StockViewer.open(code, viewerList()); return; }
       const mv = e.target.closest('[data-mv]'), rm = e.target.closest('[data-rm]');
       if (mv) { const k = ORDER.indexOf(code), j = k + +mv.dataset.mv; if (k < 0 || j < 0 || j >= ORDER.length) return; const a = ORDER.slice(); a.splice(k, 1); a.splice(j, 0, code); CORD = a; LS.set(gk('wcustom'), JSON.stringify(CORD)); renderList();
         const again = box.querySelector(`.lrow[data-code="${CSS.escape(code)}"] [data-mv="${mv.dataset.mv}"]`); if (again) again.focus({ preventScroll: true }); return; }
@@ -218,21 +259,28 @@
     box.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.classList.contains('lrow') && !EDIT) { e.preventDefault(); if (window.StockViewer) StockViewer.open(e.target.dataset.code, viewerList()); } });
   }, 0);
 
+  // K 線檢視的排序（render 和「買賣點變了要不要重排」共用）
+  function kItems() { const items = W.map(w => { const q = Q[w.code] || {}; const chg = q.price && q.prev ? q.price / q.prev - 1 : NaN; return { w, q, chg, sig: sigOf(w.code), bs: SORT === 'bs' ? bsRank(w.code) : 9 }; });
+    if (SORT === 'chg') items.sort((a, b) => (Number.isFinite(b.chg) ? b.chg : -9) - (Number.isFinite(a.chg) ? a.chg : -9));
+    else if (SORT === 'sig') items.sort((a, b) => b.sig.length - a.sig.length);
+    else if (SORT === 'stars') items.sort((a, b) => nUp(b.w.code) - nUp(a.w.code) || wUp(b.w.code) - wUp(a.w.code) || (Number.isFinite(b.chg) ? b.chg : -9) - (Number.isFinite(a.chg) ? a.chg : -9));
+    else if (SORT === 'bs') items.sort((a, b) => a.bs - b.bs); // 穩定排序：同一級照加入順序
+    return items; }
+  // K 線檢視：只在「讀到新的買賣點狀態」時檢查順序（K 線圖整頁重畫比較重，不每秒重排）
+  const bsOrderChanged = () => kItems().map(x => x.w.code).join() !== ORDER.join();
   function render() {
     const t = now();
     $('#status').innerHTML = `<span><b>${t.date.slice(5).replace('-', '/')} ${t.hm}</b></span><span class="muted small">行情 ${QAT || '—'}</span><button id="rf" class="ghost small">更新</button>`; $('#rf').onclick = async () => { await quotes(); render(); };
     document.querySelectorAll('[data-sort]').forEach(b => { b.classList.toggle('on', b.dataset.sort === SORT); b.onclick = () => { SORT = b.dataset.sort; LS.set(gk('wsort'), SORT); render(); }; });
     $('#wCount').textContent = W.length ? `${W.length} 檔` : ''; renderTabs();
     modeUI(); if (MODE !== 'k') { $('#wl').innerHTML = ''; renderList(); return; } $('#ll').innerHTML = ''; if (SPIO) SPIO.disconnect(); VISIBLE.clear();
-    const items = W.map(w => { const q = Q[w.code] || {}; const chg = q.price && q.prev ? q.price / q.prev - 1 : NaN; return { w, q, chg, sig: sigOf(w.code) }; });
-    if (SORT === 'chg') items.sort((a, b) => (Number.isFinite(b.chg) ? b.chg : -9) - (Number.isFinite(a.chg) ? a.chg : -9));
-    else if (SORT === 'sig') items.sort((a, b) => b.sig.length - a.sig.length);
-    else if (SORT === 'stars') items.sort((a, b) => nUp(b.w.code) - nUp(a.w.code) || wUp(b.w.code) - wUp(a.w.code) || (Number.isFinite(b.chg) ? b.chg : -9) - (Number.isFinite(a.chg) ? a.chg : -9));
+    const items = kItems();
     $('#wl').innerHTML = items.length ? items.map(({ w, q, chg, sig }) => {
       const badges = sig.slice(0, 3).map(s => `<span class="tag" style="background:${s.kind === 'swing' ? '#ff1f1f' : '#fb923c'};color:#fff">${s.kind === 'swing' ? '波段' : '短線'} ${esc(s.d.slice(5).replace('-', '/'))}</span>`).join('');
       return `<article class="buyc ${sig.some(s => s.kind === 'swing') ? 'swing' : 'plain'} ${OPEN.has(w.code) ? 'open' : ''}" data-code="${esc(w.code)}">
         <div class="row1 tap"><span class="nm">${esc(w.name || q.name || '')} <span class="cd">${esc(w.code)}</span></span><span data-stars="${esc(w.code)}">${starHtml(w.code)}</span>${badges}
           <span class="px ${cls(chg)}" data-px>${fmt(q.price)}</span><span class="${cls(chg)}" data-chg>${pct(chg, 2)}</span><button class="ghost small wdel" data-del="${w.id}" title="從自選股移除">✕</button><span class="chev">▾</span></div>
+        ${(x => `<div class="wbs" data-bs="${esc(w.code)}" ${x ? `title="${esc(x.tip)}"` : 'hidden'}>${bsHtml(w.code, x)}</div>`)(bsOf(w.code))}
         <div class="wnote"><input data-note="${w.id}" value="${esc(w.note || '')}" placeholder="備註（例如：等回到 20 日線再看）" maxlength="200"></div>
         <div class="mini ${OPEN.has(w.code) ? '' : 'hidden'}"><div class="mtitle muted small">讀取中…</div><canvas></canvas>
           <div class="btns"><a class="btnlink" href="chart.html#${esc(w.code)}">放大看完整走勢</a><a class="btnlink ghostlink" href="pulse.html#${esc(w.code)}">把脈</a><a class="btnlink vtlink" href="paper.html?buy=${esc(w.code)}">模擬買進</a><button class="ghost small" data-del="${w.id}">移除</button></div></div>
@@ -290,32 +338,38 @@
     if (VIEW) { VIEW = null; $('#wview').classList.add('hidden'); $('#wvbar').classList.add('hidden'); }
     if (!GEDIT) GDEL = 0; await reload(); render();
     const miss = W.map(w => w.code).filter(c => !Q[c]); if (miss.length) { await quotes(miss); render(); }
-    const ns = W.map(w => w.code).filter(c => !STARS[c]); if (ns.length) loadStars(ns); if (LIVE) LIVE(true); }
+    const ns = W.map(w => w.code).filter(c => !STARS[c] || bsDue(c)); if (ns.length) loadStars(ns); if (LIVE) LIVE(true); }
+  // 買賣點狀態多久重讀一次：平日 08:55～14:35 每 90 秒（盤中訊號、13:31 後的收盤確認），其他時間 30 分鐘；只讀目前這一組，頁面在背景就停
+  const bsHot = () => { const t = now(); return t.dow > 0 && t.dow < 6 && t.hm >= '08:55' && t.hm < '14:35'; };
+  const bsDue = c => !BSAT[c] || Date.now() - BSAT[c] > (bsHot() ? 90e3 : 30 * 60e3);
+  let BSBUSY = false;
+  function bsTimer() { if (document.hidden || !W.length) return; patchList(); bsPaintK(); // 時段換了（例如 09:00 開盤、13:30 收盤）標籤文字跟著變
+    const due = W.map(w => w.code).filter(bsDue); if (!due.length || BSBUSY) return; BSBUSY = true; loadStars(due).finally(() => { BSBUSY = false; }); }
   let LIVE = null;
   async function quotes(only) { const codes = only || W.map(w => w.code); if (!codes.length) return; try { const r = await authFetch(sb, '/api/quotes?codes=' + codes.join(',')); const j = await r.json(); Q = { ...Q, ...(j.quotes || {}) }; QAT = j.at ? new Date(j.at).toLocaleTimeString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false }) : ''; } catch (e) { QAT = '讀取失敗'; } }
   async function start() {
     try {
       const [st, pl] = await Promise.all([cachedStocks(() => all(() => sb.from('stocks').select('code,name,market').order('code'))).catch(() => []), sb.from('daily_plan_public').select('d,swing:data->swing,buys:data->buys').order('d', { ascending: false }).limit(10)]);
       STOCKS = st; PLANS = (pl.data || []); await reload(); await quotes(); render();
-      loadStars();
+      BSBUSY = true; loadStars().finally(() => { BSBUSY = false; });
       // 停在這頁就持續更新：盤中每秒向伺服器要一次「價格＋三顆星＋今天這根 K 棒」，三樣同時更新
       const mkt = () => { const t = now(); return t.dow > 0 && t.dow < 6 && t.hm >= '08:59' && t.hm < '13:36'; };
       let busy = false, tick = 0;
       async function live(force) { if (busy || document.hidden || !(mkt() || force === true) || !W.length) return; busy = true;
         try { const r = await authFetch(sb, '/api/wlive?codes=' + W.map(w => w.code).join(',')); const j = await r.json(); if (!r.ok || j.error) throw new Error(j.error);
           for (const [c, q] of Object.entries(j.q || {})) Q[c] = { ...(Q[c] || {}), ...q, traded: q.price != null };
-          for (const [c, x] of Object.entries(j.s || {})) { STARS[c] = [x.trend, x.flow, x.mom]; REF[c] = { ...(REF[c] || {}), state: x.state, ...(x.yh != null ? { yh: x.yh, yl: x.yl, h20: x.h20 } : {}) }; }
+          for (const [c, x] of Object.entries(j.s || {})) { STARS[c] = [x.trend, x.flow, x.mom]; LV[c] = { d: x.d, state: x.state, g: x.g }; REF[c] = { ...(REF[c] || {}), state: x.state, ...(x.yh != null ? { yh: x.yh, yl: x.yl, h20: x.h20 } : {}) }; }
           // liveErr：這一秒完全讀不到報價（畫面保留原本的數字）；stale：拿到的是稍早的報價，時間顯示那份報價抓到的時間
           if (j.liveErr) { if (!/讀不到/.test(QAT)) QAT = (QAT ? QAT + '　' : '') + '即時報價暫時讀不到'; }
           else QAT = (j.stale && j.qAt ? new Date(j.qAt).toLocaleTimeString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false }) + '（稍有延遲）' : j.at ? new Date(j.at).toLocaleTimeString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false }) : QAT);
-          patchRows(); document.querySelectorAll('[data-stars]').forEach(el => { const h = starHtml(el.dataset.stars); if (el._h !== h) { el._h = h; el.innerHTML = h; } });
+          patchRows(); bsAlerts(); document.querySelectorAll('[data-stars]').forEach(el => { const h = starHtml(el.dataset.stars); if (el._h !== h) { el._h = h; el.innerHTML = h; } });
           if (WTF === 'd') document.querySelectorAll('.buyc.open').forEach(c => { const code = c.dataset.code, x = (j.s || {})[code]; if (!x) return; const key = JSON.stringify(x);
             const m = c.querySelector('.mini'); const rc = m.getBoundingClientRect(); const seen = rc.bottom > 0 && rc.top < innerHeight; // 只重畫有變動、而且看得到的圖
             if (seen && m._last !== key) { m._last = key; MiniChart.live(m, x); } });
           // 分 K 每分鐘重讀一次（分 K 的棒子要照時間切，交給伺服器）
           if (WTF !== 'd' && ++tick % 60 === 0) document.querySelectorAll('.buyc.open').forEach(c => MiniChart(sb, c.dataset.code, c.querySelector('.mini'), PLANS, WTF, true));
         } catch (e) { /* 這一秒失敗就下一秒再試 */ } finally { busy = false; } }
-      LIVE = live; setInterval(live, 1000); live(true); setInterval(sparkSweep, 15000); addEventListener('scroll', () => document.querySelectorAll('.buyc.open .mini').forEach(m => { m._last = ''; }), { passive: true });
+      LIVE = live; setInterval(live, 1000); live(true); setInterval(sparkSweep, 15000); setInterval(bsTimer, 15000); document.addEventListener('visibilitychange', bsTimer); addEventListener('scroll', () => document.querySelectorAll('.buyc.open .mini').forEach(m => { m._last = ''; }), { passive: true });
       document.addEventListener('visibilitychange', live);
     } catch (e) { $('#status').innerHTML = `<span class="err">讀取失敗：${esc(e.message || e)}</span>`; }
   }

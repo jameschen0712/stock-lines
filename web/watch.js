@@ -159,13 +159,13 @@
     el.innerHTML = `<span class="wbsah">盤中：</span>${A.map(a => `<button type="button" class="wbsai ${a.k === 'buyLive' ? 'b4' : 'b3'}" data-bsa="${esc(a.code)}">${esc(a.name)} 出現${a.k === 'buyLive' ? '買點' : '賣點'}（看收盤）</button>`).join('')}<button type="button" class="wbsax" data-bsax aria-label="關閉提示" title="關閉">✕</button>`;
     el.classList.remove('hidden'); }
 
-  // ---- 今天的小 K 棒（開高低收；顏色＝K 棒狀態色，還不知道狀態時紅漲綠跌）----
-  const kKey = code => { const q = Q[code] || {}; return [q.open, q.high, q.low, q.price, q.prev, stateOf(code)].join(); };
-  function drawK(svg, code) { const q = Q[code] || {}, st = stateOf(code); const w = svg.firstChild, b = svg.lastChild;
+  // ---- 今天的小 K 棒（開高低收；一般看盤軟體的畫法：現價高於開盤紅 K、低於開盤綠 K、相等灰色十字。不用股脈狀態色，狀態看右下角標籤）----
+  const kKey = code => { const q = Q[code] || {}; return [q.open, q.high, q.low, q.price, q.prev].join(); };
+  function drawK(svg, code) { const q = Q[code] || {}; const w = svg.firstChild, b = svg.lastChild;
     const p = q.price, o = q.open || p, pv = q.prev || o; if (!(p > 0) || !(o > 0)) { w.setAttribute('visibility', 'hidden'); b.setAttribute('visibility', 'hidden'); return; }
     const h = Math.max(q.high || p, p, o), l = Math.min(q.low || p, p, o);
     const span = Math.max(pv * 0.035, h - pv, pv - l) * 1.05, Y = v => (15 - (v - pv) / span * 13).toFixed(1); // 中間＝昨收；至少畫出 ±3.5% 的範圍，漲跌大小看得出來
-    const col = st != null ? SCOL[st] : p >= o ? '#ef4444' : '#22c55e'; const y1 = +Y(Math.max(o, p)), y2 = +Y(Math.min(o, p));
+    const col = p > o ? '#ef4444' : p < o ? '#22c55e' : '#9ca3af'; const y1 = +Y(Math.max(o, p)), y2 = +Y(Math.min(o, p));
     w.setAttribute('visibility', 'visible'); b.setAttribute('visibility', 'visible'); w.setAttribute('y1', Y(h)); w.setAttribute('y2', Y(l)); w.setAttribute('stroke', col);
     b.setAttribute('y', y1); b.setAttribute('height', Math.max(1.2, y2 - y1).toFixed(1)); b.setAttribute('fill', col); }
 

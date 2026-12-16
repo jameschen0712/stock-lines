@@ -55,7 +55,7 @@
 
   // ---------- 搜尋 ----------
   let STOCKS = [], INDEX = {}, IXROWS = [], sel = -1, list = [];
-  const chart = new Chart($('#cv'), i => showInfo(i)); let cur = null;
+  const chart = new Chart($('#cv'), i => showInfo(i)); chart.showPv = true; let cur = null;
   function suggest() {
     const q = $('#q').value.trim(); const ul = $('#sugg');
     if (!q) { ul.classList.add('hidden'); return; }
@@ -107,7 +107,7 @@
     const p = v => v == null ? '—' : (v >= 0 ? '+' : '') + (v * 100).toFixed(1) + '%'; const c = v => v > 0 ? 'upc' : v < 0 ? 'dnc' : '';
     el.innerHTML = `<b>突破新高在這檔的成績</b>（${esc(s.from.slice(0, 7))} 起，只看這檔的 K 線、不含大盤濾網，每次都做；買點、賣點出現的隔天開盤成交，扣手續費和證交稅）：${s.n} 筆，<span class="upc">${s.w} 賺</span>／<span class="dnc">${s.l} 賠</span>，平均賺 ${p(s.aw)}、平均賠 ${p(s.al)}，累計 <b class="${c(s.tot)}">${p(s.tot)}</b>（同期一直抱著 <span class="${c(s.bh)}">${p(s.bh)}</span>）${s.pk != null ? `。每筆平均：持有期間最高曾賺 ${p(s.pk)}，照規則賣出時 ${p(s.avg)}（停利參考：這套賣法會吐回一段，換抱住大波段）` : ''}${s.hold ? (B.pend && B.pend.d === s.hold.d ? '；今天盤中出現買點，收盤確認後才算（照規則明天開盤買）' : `；目前持有中（${esc(s.hold.d)} 出現買點、隔天開盤買，到現在 ${p(s.hold.r)}）`) : ''}。<span class="muted">整套策略：勝率約 48%、平均賺 32%、平均賠 11%（賺過 30% 後 K 棒連 2 天多頭整理就賣；賺過 50% 後連 2 天收盤低於 20 日線、K 棒不是多頭強也賣）；盤整時會連續小賠，是換到大漲時抱得住的代價。實際只同時抱 10 檔，這檔不一定每次都買得到。</span>`; }
   function tfBar() { setTimeout(drawBar, 0); const b = $('#tfbar'); if (!b) return; b.innerHTML = TFS.map(([k, t]) => `<button class="ghost small ${TF === k ? 'on' : ''}" data-tf="${k}">${t}</button>`).join('') + `<span class="muted small">${TF === 'd' ? '日 K' : TF === 'w' ? '週 K（每根是一週）' : '分 K（' + { '1m': '只有今天', '5m': '約最近 8 個交易日', '15m': '約最近 1 個月', '30m': '約最近 2 個月', '60m': '約最近 3 個多月' }[TF] + '）'}；三條線用同樣算法套在這個週期上，買賣點標記只看日 K</span>`;
-    b.querySelectorAll('[data-tf]').forEach(x => x.onclick = () => { TF = x.dataset.tf; try { localStorage.setItem('tf', TF); } catch (e) {} if (cur) open(cur.s); }); b.appendChild(Chart.markBar(() => chart.draw())); }
+    b.querySelectorAll('[data-tf]').forEach(x => x.onclick = () => { TF = x.dataset.tf; try { localStorage.setItem('tf', TF); } catch (e) {} if (cur) open(cur.s); }); b.appendChild(Chart.markBar(() => chart.draw(), { pv: TF === 'd' })); }
   // 日 K（已還原）合成週 K
   // 伺服器這次沒拿到即時報價（J.liveErr）：圖照畫，只在圖上方加一行小字
   function liveNote(J) { let n = document.getElementById('livewarn'); if (!(J && J.liveErr)) { if (n) n.remove(); return; }
@@ -137,10 +137,10 @@
       if (!J.rows) { $('#title').innerHTML = `<span class="nm">${s.name}</span><span class="cd">${s.code}</span><span class="muted">資料不足</span>`; return; }
       const rows = J.rows, L = J.L; const idx = J.idx.map(v => v ?? undefined); tfBar();
       const rules = await ruleSignals(s.code); const swing = {}; for (const [d, r, ret] of ((SIGS && SIGS.w) || {})[s.code] || []) swing[d] = { r, ret }; const sells = J.sells; cur = { s, rows, L, rules, swing, sells }; chart.set({ rows, L, idx, rules, swing, sells, brk: J.brk, user: USERLINES(s.code) }); drawBar(); brkStat(J.brk);
-      if (window.Forecast && $('#fc')) { if (s.market === 'IDX') $('#fc').innerHTML = ''; else Forecast.mount($('#fc'), J.fc, rows.at(-1).rc ?? rows.at(-1).c, 'fcN', async (which, n) => {
-        if (!which) { chart.set({ rows, L, idx, rules, swing, sells, brk: J.brk, user: USERLINES(s.code) }); drawBar(); brkStat(J.brk); return; }
-        const G = await LinesAPI(sb, s.code, { tf: 'd', sim: which, simn: n }).catch(() => null); if (!G || G.ghostFrom == null) return;
-        chart.set({ rows: G.rows, L: G.L, idx: G.idx.map(v => v ?? undefined), rules, swing, sells, ghostFrom: G.ghostFrom }); chart.n = Math.min(G.rows.length, Math.max(chart.n, n * 3)); chart.end = G.rows.length; chart.draw(); }); }
+      if (window.Forecast && $('#fc')) { if (s.market === 'IDX') $('#fc').innerHTML = ''; else Forecast.mount($('#fc'), J.fc, rows.at(-1).rc ?? rows.at(-1).c, 'fcN', async (on, n, prev, keep) => {
+        if (!on) { chart.set({ rows, L, idx, rules, swing, sells, brk: J.brk, user: USERLINES(s.code) }); drawBar(); brkStat(J.brk); return null; }
+        const G = await LinesAPI(sb, s.code, { tf: 'd', sim: 'rand', simn: n, ...(prev != null ? (keep ? { pick: prev } : { avoid: prev }) : {}), _: Date.now() }).catch(() => null); if (!G || G.ghostFrom == null) return null;
+        chart.set({ rows: G.rows, L: G.L, idx: G.idx.map(v => v ?? undefined), rules, swing, sells, ghostFrom: G.ghostFrom }); chart.n = Math.min(G.rows.length, Math.max(chart.n, n * 3)); chart.end = G.rows.length; chart.draw(); return G.ghostPick ?? 0; }); }
       const last = rows.at(-1), prev = rows.at(-2), ch = last.rc - (last.ref ?? prev.rc), pct = ch / (last.ref ?? prev.rc) * 100;
       $('#title').innerHTML = `<span class="nm">${s.name}</span><span class="cd">${s.code}　${s.market === 'IDX' ? '指數' : s.market === 'TWSE' ? '上市' : '上櫃'}</span><span class="px ${ch >= 0 ? 'upc' : 'dnc'}">${fmt(last.rc)}</span><span class="${ch >= 0 ? 'upc' : 'dnc'}">${ch >= 0 ? '▲' : '▼'} ${fmt(Math.abs(ch))} (${pct.toFixed(2)}%)</span><span class="muted small">${last.d}</span>${s.market === 'IDX' ? '' : `<a class="btnlink vtlink" href="paper.html?buy=${s.code}">模擬買進</a><a class="btnlink ghostlink" href="paper.html?short=${s.code}">模擬放空</a><a class="btnlink ghostlink" href="playback.html#${s.code}">操作回放</a>`}`;
       { const k = L.state.findIndex(v => v != null); const n = document.getElementById('warm') || Object.assign(document.createElement('p'), { id: 'warm', className: 'muted small warm' }); $('#info').after(n);
@@ -167,7 +167,8 @@
   const fmt = (v, d) => Number.isFinite(v) ? v.toLocaleString('zh-TW', { minimumFractionDigits: d ?? (Math.abs(v) >= 1000 ? 0 : 2), maximumFractionDigits: d ?? (Math.abs(v) >= 1000 ? 0 : 2) }) : '—';
   const ST = [['多頭強', '#ef4444'], ['多頭整理', '#22d3ee'], ['空頭反彈', '#e040fb'], ['空頭', '#22c55e']];
   function showInfo(i) {
-    if (!cur) return; const r = cur.rows[i], p = cur.rows[i - 1], L = cur.L;
+    if (!cur) return; const D = chart.data && chart.data.rows ? chart.data : cur; const r = D.rows[i], p = D.rows[i - 1], L = D.L; if (!r) return; // 畫了歷史例子時，圖上的 K 棒比 cur 多
+    if (r.ghost) { $('#info').innerHTML = `<span class="muted small">${r.d}　這根是「歷史上一個類似例子」套到現在價格的模擬 K 棒，不是真的行情、也不是預測</span>`; return; }
     const base = r.ref ?? (p ? p.rc : r.rc), ch = r.rc - base;
     const st = L.state[i] != null ? `<span class="tag" style="background:${ST[L.state[i]][1]}">${ST[L.state[i]][0]}</span>` : '';
     const sg = L.sig[i] === 'buy' ? '<b class="upc">買點</b>' : L.sig[i] === 'sell' ? '<b class="dnc">賣點</b>' : '';

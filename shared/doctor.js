@@ -5,7 +5,7 @@
 // 回測過的只有買進規則 A／B／P（見 research/winrate）。
 
 import './sellsig.js';
-import { fcCell } from './forecast.js';
+import { fcCell, vol20 as fcVol } from './forecast.js';
 const SellSig = globalThis.SellSig;
 
 export const STATE_NAMES = ['多頭強', '多頭整理', '空頭反彈', '空頭'];
@@ -111,7 +111,7 @@ export function diagnose({ q, bars, ix, taiex, inst, cred, peers, hold, plan, st
   const ind = { st3: [L.state[n - 2], L.state[n - 1], L.state[n]], c0: C[n], c1: C[n - 1], m20p: sma(C, 20)[n - 1], m10: ma(10), m20, m60, m240, m20up: m20 > m20_5, hi250, lo250, lo20, lo60, hi20, prevLow, prevHigh, atr, atrPct: atr / price, vol20,
     ret5: ret(5), ret20: ret(20), ret60: ret(60), ixRet5: ixRet(5), ixRet20: ixRet(20), ixRet60: ixRet(60),
     state: st, stateName: STATE_NAMES[st] || '—', mom: L.mom[n], trend: L.trend[n], flow: L.flow[n], lastSig, marketAbove60: above };
-  ind.fc = fcCell(st, L.mom[n], above !== false);
+  ind.fc = fcCell(st, L.mom[n], above !== false, fcVol(B));
 
   const odds = cell ? { n: cell.n, up5: cell.up5, med5: cell.med5, up20: cell.up20, med20: cell.med20, lo20: cell.r20q[0], hi20: cell.r20q[4], ddMed: cell.dd20q[2], ddBad: cell.dd20q[0],
     text: `歷史上和現在相似的情況（${STATE_NAMES[st]}、動能 ${pct(L.mom[n])}、加權${above ? '在' : '在'} 60 日線${above ? '上' : '下'}）共 ${cell.n.toLocaleString()} 次，20 個交易日後上漲機率 ${p0(cell.up20)}，中位數 ${pct(cell.med20)}。` } : null;

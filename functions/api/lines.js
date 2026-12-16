@@ -39,10 +39,11 @@ async function paged(D, q) { const out = []; for (let f = 0; f < 6000; f += 1000
 // weekly（日 K 併成週 K）搬到 shared/calc.js：每日更新算「新買點的週三線」也用同一份
 
 // 歷史相似情況（統計資料只放在伺服器）
-import { fcKey, fcCell } from '../../shared/forecast.js';
+import { fcKey, fcCell, vol20 } from '../../shared/forecast.js';
 import FP from '../../shared/data/forecast_paths.json';
-function ghost(rows, P, which, n) {
-  const k = which === 'rand' ? Math.floor(Math.random() * P.length) : ({ bear: 4, mid: 10, bull: 16 })[which] ?? 10; const a = P[k];
+// 「歷史上一個類似例子」：從這一格的歷史走勢裡隨機抽一條（avoid＝上一次抽到的，不要重複；pick＝指定同一條、只改天數），套到現在的價格上。不是預測。
+function ghost(rows, P, k, n) {
+  const a = P[k];
   const last = rows.at(-1); const c0 = last.c, rc0 = last.rc ?? last.c; const v20 = rows.slice(-20).reduce((x, r) => x + (+r.v || 0), 0) / 20;
   const out = []; let t = Date.parse(String(last.d).slice(0, 10) + 'T00:00:00Z');
   for (let j = 0; j < Math.min(n, a.length / 5); j++) { do { t += 864e5; } while ([0, 6].includes(new Date(t).getUTCDay()));
@@ -151,7 +152,7 @@ export async function onRequestGet(ctx) {
   // z=1：回傳精簡格式（網頁 linesapi.js 會還原成原本的 rows）；快取鍵含 z，兩種格式分開存
   const C0 = typeof caches !== 'undefined' && P.get('sim') !== 'rand' ? caches.default : null; const tw = new Date(Date.now() + 8 * 3600e3), hm = tw.toISOString().slice(11, 16), wd = tw.getUTCDay();
   const ttl = until ? 3600 : (wd >= 1 && wd <= 5 && hm >= '08:55' && hm <= '13:40') ? 30 : 600;
-  const ck = new Request('https://lines-cache.stock-lines/v5?' + [...P.entries()].filter(([k]) => k !== '_').sort().map(([k, v]) => k + '=' + encodeURIComponent(v)).join('&'));
+  const ck = new Request('https://lines-cache.stock-lines/v6?' + [...P.entries()].filter(([k]) => k !== '_').sort().map(([k, v]) => k + '=' + encodeURIComponent(v)).join('&'));
   if (C0) { try { const hit = await C0.match(ck); if (hit) return new Response(hit.body, { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': hit.headers.get('X-Live-Err') ? 'private, max-age=5' : 'private, max-age=20', 'X-Lines-Cache': 'hit' } }); } catch (e) { } }
   // liveErr：這次沒拿到即時報價（降級）→ 回應最後多一個 liveErr 欄位；deg：降級或用到降級的資料 → 只快取 15 秒（不要把降級結果留 10 分鐘）
   let liveErr = null, deg = false;
@@ -219,11 +220,12 @@ export async function onRequestGet(ctx) {
     let L = compute(rows); const k = rows.length - 1;
     // 大盤在 60 日線上嗎（歷史相似情況的分組用）
     const iv = idx.filter(Number.isFinite); const above = iv.length >= 60 ? iv.at(-1) > iv.slice(-60).reduce((a, b) => a + b, 0) / 60 : true;
-    let fc = null, ghostFrom = null;
+    let fc = null, ghostFrom = null, ghostPick = null;
     if (tf === 'd' && code !== 't00') {
-      fc = fcCell(L.state[k], L.mom[k], above); const key = fcKey(L.state[k], L.mom[k], above, FP.cells);
-      const sim = P.get('sim'); if (sim && key) { const PP = FP.cells[key];
-        if (PP) { const G = ghost(rows, PP, sim, Math.min(60, +P.get('simn') || 20)); if (G.length) { ghostFrom = rows.length; rows = rows.concat(G); idx = idx.concat(G.map(() => null)); L = compute(rows); } } }
+      fc = fcCell(L.state[k], L.mom[k], above, vol20(rows)); const key = fcKey(L.state[k], L.mom[k], above, FP.cells);
+      const sim = P.get('sim'); if (sim === 'rand' && key) { const PP = FP.cells[key];
+        if (PP && PP.length) { const av = +P.get('avoid'), kp = P.get('pick'); let pk = Math.floor(Math.random() * PP.length); if (kp != null && /^\d+$/.test(kp) && +kp < PP.length) pk = +kp; else if (PP.length > 1 && pk === av) pk = (pk + 1 + Math.floor(Math.random() * (PP.length - 1))) % PP.length;
+          const G = ghost(rows, PP, pk, Math.min(60, +P.get('simn') || 20)); if (G.length) { ghostFrom = rows.length; ghostPick = pk; rows = rows.concat(G); idx = idx.concat(G.map(() => null)); L = compute(rows); } } }
     }
     // 賣點（只留回測有效的，給圖上標記）
     const sells = {}; if (tf === 'd') { const C = rows.map(r => r.c), O = rows.map(r => r.o), V = rows.map(r => r.v); for (let i = 60; i < (ghostFrom ?? rows.length); i++) { const t = SellSig.detect(C, O, V, i, false).filter(x => SellSig.TYPES[x].good); if (t.length) sells[rows[i].d] = t; } }
@@ -240,7 +242,7 @@ export async function onRequestGet(ctx) {
     // 只回傳最後 nMax 根（指標已經用完整資料算好）
     const s0 = Math.max(0, rows.length - nMax - (ghostFrom != null ? rows.length - ghostFrom : 0));
     const cut = a => a.slice(s0);
-    return out({ code, tf, until, ghostFrom: ghostFrom != null ? ghostFrom - s0 : null,
+    return out({ code, tf, until, ghostFrom: ghostFrom != null ? ghostFrom - s0 : null, ...(ghostPick != null ? { ghostPick } : {}),
       rows: cut(rows).map(r => ({ d: r.d, o: r2(r.o), h: r2(r.h), l: r2(r.l), c: r2(r.c), v: Math.round(r.v || 0), ro: r2(r.ro), rh: r2(r.rh), rl: r2(r.rl), rc: r2(r.rc), ref: r.ref == null ? null : r2(r.ref), adj: r2(r.adj || 0), ...(r.ghost ? { ghost: 1 } : {}) })),
       L: { trend: cut(L.trend).map(r4), flow: cut(L.flow).map(r4), mom: cut(L.mom).map(r4), state: cut(L.state), sig: cut(L.sig), m26: cut(L.m26).map(r2) },
       idx: cut(idx), sells, brk, fc, now: { state: L.state[k], mom: r4(L.mom[k]), above } }, until ? 'private, max-age=3600' : 'private, max-age=20');

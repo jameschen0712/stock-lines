@@ -394,11 +394,11 @@
       const ST = ['多頭強', '多頭整理', '空頭反彈', '空頭'];
       const canvas = cv.cloneNode(); cv.replaceWith(canvas); // 換一檔就換新的畫布，避免舊的事件
       KC = new Chart(canvas, i => { const x = rows[i]; title.textContent = `${R.blind ? blindLbl(x.d) : x.d}　開 ${fmt(x.raw ? x.raw.o : x.o)} 高 ${fmt(x.raw ? x.raw.h : x.h)} 低 ${fmt(x.raw ? x.raw.l : x.l)} 收 ${fmt(x.raw ? x.raw.c : x.c)}　${ST[L.state[i]] || ''}　動能 ${(L.mom[i] * 100).toFixed(1)}%${swing[x.d] ? '　▲ 波段買點' : rules[x.d] ? '　△ 短線買點' : ''}`; });
-      const base = { rows, L, idx: IDX, rules, swing, blind: !!R.blind, sells: J.sells }; KC.set(base);
-      { const tb = $('#ktool'); if (tb) { tb.innerHTML = ''; tb.appendChild(Chart.markBar(() => KC.draw())); } }
-      if (window.Forecast && $('#kfc')) Forecast.mount($('#kfc'), J.fc, raw.at(-1).c, 'rpFcN', async (which, n) => { // 只用到今天為止的資料
-        if (!which) { KC.set(base); return; } const G = await LinesAPI(sb, code, { tf: 'd', until: d, n: 300, sim: which, simn: n }).catch(() => null); if (!G || G.ghostFrom == null || OPEN !== code) return;
-        KC.set({ ...base, rows: G.rows, L: G.L, idx: G.idx.map(v => v ?? undefined), ghostFrom: G.ghostFrom }); KC.n = Math.min(G.rows.length, Math.max(KC.n, n * 3)); KC.end = G.rows.length; KC.draw(); });
+      KC.showPv = true; const base = { rows, L, idx: IDX, rules, swing, blind: !!R.blind, sells: J.sells }; KC.set(base);
+      { const tb = $('#ktool'); if (tb) { tb.innerHTML = ''; tb.appendChild(Chart.markBar(() => KC.draw(), { pv: true })); } }
+      if (window.Forecast && $('#kfc')) Forecast.mount($('#kfc'), J.fc, raw.at(-1).c, 'rpFcN', async (on, n, prev, keep) => { // 只用到今天為止的資料
+        if (!on) { KC.set(base); return null; } const G = await LinesAPI(sb, code, { tf: 'd', until: d, n: 300, sim: 'rand', simn: n, ...(prev != null ? (keep ? { pick: prev } : { avoid: prev }) : {}), _: Date.now() }).catch(() => null); if (!G || G.ghostFrom == null || OPEN !== code) return null;
+        KC.set({ ...base, rows: G.rows, L: G.L, idx: G.idx.map(v => v ?? undefined), ghostFrom: G.ghostFrom }); KC.n = Math.min(G.rows.length, Math.max(KC.n, n * 3)); KC.end = G.rows.length; KC.draw(); return G.ghostPick ?? 0; });
       const last = raw.at(-1), prev = raw.at(-2), v0 = last.c * last.v / 1e6, v20 = raw.slice(-20).reduce((a, r) => a + r.c * r.v, 0) / 20 / 1e6;
       const ma = n => raw.length >= n ? raw.slice(-n).reduce((a, r) => a + r.c, 0) / n : NaN; const chg = prev ? last.c / prev.c - 1 : NaN;
       const sg = ((dayData(d).s[d] || []).find(x => x[0] === code) || [, , , ''])[3]; const p = R.pos[code];

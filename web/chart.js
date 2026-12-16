@@ -93,8 +93,8 @@
       g.fillRect(x - cw / 2, y1, cw, Math.max(1, y2 - y1));
       g.globalAlpha = 1;
     }
-    // 模擬區：虛線分隔＋標示
-    const GF = this.data.ghostFrom; if (GF != null && GF >= a && GF < b) { const xg = X(GF) - bw / 2; g.strokeStyle = '#38bdf8'; g.setLineDash([4, 4]); g.beginPath(); g.moveTo(xg, m0); g.lineTo(xg, lay.axisY); g.stroke(); g.setLineDash([]); g.fillStyle = '#38bdf8'; g.font = 'bold 12px system-ui'; g.fillText('模擬（歷史相似走勢）▶', xg + 6, m0 + 14); g.font = '11px system-ui, -apple-system, "Noto Sans TC", sans-serif'; }
+    // 歷史例子區（伺服器隨機抽的一段歷史走勢）：虛線分隔＋標示
+    const GF = this.data.ghostFrom; if (GF != null && GF >= a && GF < b) { const xg = X(GF) - bw / 2; g.strokeStyle = '#38bdf8'; g.setLineDash([4, 4]); g.beginPath(); g.moveTo(xg, m0); g.lineTo(xg, lay.axisY); g.stroke(); g.setLineDash([]); g.fillStyle = '#38bdf8'; g.font = 'bold 12px system-ui'; g.fillText('歷史上一個類似例子（不是預測）▶', xg + 6, m0 + 14); g.font = '11px system-ui, -apple-system, "Noto Sans TC", sans-serif'; }
     // 轉折（和股神系統一樣）：K 棒換顏色的那天標箭頭（標當天實際的最低／最高價，不用還原價，避免早年出現負數）。轉成多頭強／空頭反彈 → 向上箭頭標當天最低價；
     // 轉成多頭整理／空頭 → 向下箭頭標當天最高價。箭頭顏色＝轉成的 K 棒顏色，價格用還原後的價格（跟圖上刻度一致）
     const MK = Chart.marks(), TURN = MK.turn, OWN = MK.own;
@@ -116,6 +116,15 @@
         if (!this.data.blind && !DENSE) { const t = px(rows[i].rh ?? rows[i].h), tw = g.measureText(t).width; const yy = place(x, y - w * 1.4 - 11, tw + 2, 12, -1); if (yy != null) g.fillText(t, x, yy + 4); } }
       g.textAlign = 'left';
     }
+    // 前高、前低（看圖輔助，只在日 K、有開「前高前低」時畫）：轉折點 N=5——當天高點嚴格高於前 5 天、且不低於後 5 天，要等到 5 天後才確認；
+    // 標最近一個已確認的前高、前低水平線（淡色，不搶買賣點）。價格用還原價畫在刻度上，字寫當天實際價格。
+    if (this.showPv && MK.pv && !(this.data.tf && this.data.tf !== 'd') && !TF_INTRADAY(this.data)) {
+      const end = this.data.ghostFrom ?? rows.length, P = Chart.pivots(rows, end, 5);
+      const pvl = (i, isH) => { if (i == null) return; const p = isH ? rows[i].h : rows[i].l, y = Y(p); if (y < m0 || y > m1) return; const x0 = Math.max(lay.x0, X(i)), x1 = Math.min(lay.x1, X(end - 1) + bw / 2); if (x1 <= x0) return;
+        g.strokeStyle = 'rgba(203,213,225,.45)'; g.lineWidth = 1; g.setLineDash([2, 3]); g.beginPath(); g.moveTo(x0, y); g.lineTo(x1, y); g.stroke(); g.setLineDash([]);
+        const t = `${isH ? '前高' : '前低'}${this.data.blind ? '' : ' ' + px(isH ? (rows[i].rh ?? rows[i].h) : (rows[i].rl ?? rows[i].l))}`; g.font = '10px system-ui, -apple-system, sans-serif'; g.textAlign = 'right'; g.fillStyle = 'rgba(203,213,225,.75)';
+        g.fillText(t, x1 - 2, isH ? y - 3 : y + 11); g.textAlign = 'left'; };
+      pvl(P.h, true); pvl(P.l, false); }
     // ---- 自己畫的線 ----
     const xr = [lay.x0, lay.x1];
     const hline = (p, col, label, dash, from) => { const y = Y(p); if (y < m0 || y > m1) return; const x0 = from != null ? Math.max(xr[0], X(from)) : xr[0];
@@ -293,10 +302,17 @@
 
   // 圖上要標什麼：轉折（股神式箭頭＋價格）、買賣點（我們回測的波段／短線買點、賣點）；記在這台裝置
   const TF_INTRADAY = d => d.rows && d.rows.length && String(d.rows[0].d).length > 10;
-  // 轉折價位（K 棒換色那天的高低價，看圖用的參考價，不是買賣訊號）可以開關；均線交叉／長期格局已拿掉（固定關閉）
-  Chart.marks = () => { let M = {}; try { M = JSON.parse(localStorage.getItem('chartMarks2') || '{}'); } catch (e) {} return { own: true, turn: true, ...M, cross: false }; };
-  Chart.markBar = function (onChange) { const box = document.createElement('span'); box.className = 'markbar';
-    const draw = () => { const M = Chart.marks(); box.innerHTML = `<button class="ghost small ${M.turn ? 'on' : ''}" data-mk="turn">轉折價位</button><button class="ghost small ${M.own ? 'on' : ''}" data-mk="own">買賣點</button>`; };
+  // 轉折價位（K 棒換色那天的高低價，看圖用的參考價，不是買賣訊號）、前高前低可以開關；均線交叉／長期格局已拿掉（固定關閉）
+  // 前高前低只畫在有設 chart.showPv 的大圖（K 線圖頁、歷史練習），markBar 要傳 { pv: true } 才有開關和說明
+  Chart.marks = () => { let M = {}; try { M = JSON.parse(localStorage.getItem('chartMarks2') || '{}'); } catch (e) {} return { own: true, turn: true, pv: true, ...M, cross: false }; };
+  // 最近一個已確認的轉折高點／低點（N 根）：只看 [0, end)；第 t 根要到 t+N 才確認，所以 t ≤ end-1-N
+  Chart.pivots = function (rows, end, N = 5) { const H = i => rows[i].h, Lo = i => rows[i].l; let h = null, l = null;
+    for (let t = end - 1 - N; t >= N && (h == null || l == null); t--) { let okh = h == null, okl = l == null;
+      for (let q = t - N; q <= t + N && (okh || okl); q++) { if (q === t) continue; if (q < t) { if (H(q) >= H(t)) okh = false; if (Lo(q) <= Lo(t)) okl = false; } else { if (H(q) > H(t)) okh = false; if (Lo(q) < Lo(t)) okl = false; } }
+      if (okh) h = t; if (okl) l = t; }
+    return { h, l }; };
+  Chart.markBar = function (onChange, opt) { const pv = !!(opt && opt.pv); const box = document.createElement('span'); box.className = 'markbar';
+    const draw = () => { const M = Chart.marks(); box.innerHTML = `<button class="ghost small ${M.turn ? 'on' : ''}" data-mk="turn">轉折價位</button><button class="ghost small ${M.own ? 'on' : ''}" data-mk="own">買賣點</button>${pv ? `<button class="ghost small ${M.pv ? 'on' : ''}" data-mk="pv">前高前低</button>${M.pv ? '<span class="pvnote muted small">前高、前低只是看圖輔助：歷史上價格碰到前高或前低時，約六成會在 10 天內穿過去，不要假設壓力或支撐一定擋得住（2016–2026）。</span>' : ''}` : ''}`; };
     draw(); box.onclick = e => { const t = e.target.closest('[data-mk]'); if (!t) return; const M = Chart.marks(); M[t.dataset.mk] = !M[t.dataset.mk]; try { localStorage.setItem('chartMarks2', JSON.stringify(M)); } catch (e2) {} draw(); onChange && onChange(); };
     return box; };
   G.Chart = Chart; G.ChartColors = C;

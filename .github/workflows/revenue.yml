@@ -1,0 +1,96 @@
+name: 月營收歷史資料（手動）
+# 從公開資訊觀測站「營業收入統計表」抓上市＋上櫃每月營收，每年一個 CSV，commit 到 data/revenue/（研究用，不影響網站）。
+# 先用 probe 看官方網址通不通、格式對不對，再用 fetch 分段同時抓。不需要任何金鑰。
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'probe（只試一個月的各種網址，不寫檔）或 fetch（抓資料並 commit）'
+        default: 'fetch'
+      segments:
+        description: 'fetch 的年份分段，逗號分隔，每段同時跑（例：2014-2017,2018-2021,2022-2026；只補一年就填 2019-2019）'
+        default: '2014-2017,2018-2021,2022-2026'
+      gap_ms:
+        description: '同一網站兩次請求最少間隔（毫秒），被擋就調大'
+        default: '4000'
+      probe_ym:
+        description: 'probe 要試的年月'
+        default: '2024-01'
+permissions:
+  contents: write
+concurrency: { group: revenue-history, cancel-in-progress: false }
+jobs:
+  probe:
+    if: ${{ github.event.inputs.mode == 'probe' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - run: node tools/test_revenue_parse.mjs
+      - run: node tools/revenue_fetch.mjs probe ${{ github.event.inputs.probe_ym }}
+        env: { REV_GAP_MS: '${{ github.event.inputs.gap_ms }}' }
+
+  plan:
+    if: ${{ github.event.inputs.mode == 'fetch' }}
+    runs-on: ubuntu-latest
+    outputs:
+      seg: ${{ steps.p.outputs.seg }}
+    steps:
+      - id: p
+        env: { SEGS: '${{ github.event.inputs.segments }}' }
+        run: |
+          J=$(echo "$SEGS" | tr -d ' ' | tr ',' '\n' | grep -E '^[0-9]{4}-[0-9]{4}$' | jq -R . | jq -cs .)
+          echo "分段：$J"; [ "$J" != "[]" ] || { echo "segments 格式不對"; exit 1; }
+          echo "seg=$J" >> "$GITHUB_OUTPUT"
+
+  fetch:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        seg: ${{ fromJSON(needs.plan.outputs.seg) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - run: node tools/test_revenue_parse.mjs
+      - run: |
+          A=$(echo "${{ matrix.seg }}" | cut -d- -f1); B=$(echo "${{ matrix.seg }}" | cut -d- -f2)
+          node tools/revenue_fetch.mjs fetch $A $B out
+        env: { REV_GAP_MS: '${{ github.event.inputs.gap_ms }}' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: 'rev-${{ matrix.seg }}', path: 'out/*', retention-days: 7, if-no-files-found: warn }
+
+  commit:
+    needs: fetch
+    if: ${{ always() && github.event.inputs.mode == 'fetch' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - uses: actions/download-artifact@v4
+        with: { path: parts, merge-multiple: true }
+      - name: 併入 data/revenue（新的列數少於舊檔 95% 就不覆蓋，避免抓壞的蓋掉好的）
+        run: |
+          mkdir -p data/revenue; ls -la parts || true
+          for f in parts/*.csv; do
+            [ -e "$f" ] || continue
+            y=$(basename "$f" .csv); old=data/revenue/$y.csv
+            n=$(wc -l < "$f"); o=0; [ -e "$old" ] && o=$(wc -l < "$old")
+            if [ "$n" -ge $(( o * 95 / 100 )) ]; then cp "$f" "$old"; cp "parts/$y.status.json" data/revenue/ 2>/dev/null || true; echo "$y：$o → $n 列"
+            else echo "::warning::$y 新抓的只有 $n 列（舊檔 $o 列），不覆蓋"; fi
+          done
+      - name: 檢查（結果存成 data/revenue/check.txt）
+        run: node tools/revenue_check.mjs data/revenue --hist web/hist > data/revenue/check.txt 2>&1 || true; cat data/revenue/check.txt
+      - run: |
+          git config user.name "gumai-bot" && git config user.email "bot@users.noreply.github.com"
+          git add data/revenue
+          if git diff --cached --quiet; then echo "沒有變更"; exit 0; fi
+          git commit -qm "月營收歷史資料（${{ github.event.inputs.segments }}）"
+          for i in 1 2 3; do git pull -q --rebase && git push -q && exit 0; sleep 20; done; exit 1

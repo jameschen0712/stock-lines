@@ -25,11 +25,16 @@ on:
       gap_ms:
         description: '同一網站兩次請求最少間隔（毫秒，另加 0～2 秒隨機），被擋就調大'
         default: '4000'
+      from_run:
+        description: '補救用：填之前某次執行的 run id（網址 /actions/runs/後面的數字），只把那次留下的 artifacts 併進 data/fund（不抓資料，其他欄位不用管）'
+        default: ''
 permissions:
   contents: write
+  actions: read
 concurrency: { group: fund-history, cancel-in-progress: false }
 jobs:
   plan:
+    if: ${{ inputs.from_run == '' }}
     runs-on: ubuntu-latest
     outputs:
       jobs: ${{ steps.p.outputs.jobs }}
@@ -75,9 +80,32 @@ jobs:
           ls -laR out
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: 'fund-${{ matrix.part }}-${{ matrix.seg }}', path: 'out/', retention-days: 7, if-no-files-found: warn }
+        with: { name: 'fund-${{ matrix.part }}-${{ matrix.seg }}', path: 'out/', retention-days: 14, if-no-files-found: warn }
+      - name: 這一段自己先推上 main（不等最後的工作，萬一後面的工作沒跑也不會丟資料）
+        if: always()
+        run: |
+          tools/fund/merge.sh out
+          tools/fund/push.sh "基本面歷史資料（${{ matrix.part }} ${{ matrix.seg }}）"
 
-  commit:
+  recover:
+    # 補救：把之前某次執行（例如最後一步沒跑成功）留下的 artifacts 併進 data/fund
+    if: ${{ inputs.from_run != '' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - uses: actions/download-artifact@v4
+        with: { path: parts, merge-multiple: true, run-id: '${{ inputs.from_run }}', github-token: '${{ github.token }}' }
+      - run: ls -laR parts | head -100; tools/fund/merge.sh parts
+      - name: 算衍生指標＋檢查（結果存成 data/fund/check.txt）
+        run: |
+          node tools/fund/build.mjs data/fund || true
+          node tools/fund/check.mjs data/fund > data/fund/check.txt 2>&1 || true; cat data/fund/check.txt
+      - run: tools/fund/push.sh "基本面歷史資料：併入 run ${{ inputs.from_run }} 的 artifacts"
+
+  summary:
+    # 各段都已自己推上 main；這裡只拉最新的，算衍生指標、跑檢查
     needs: fetch
     if: ${{ always() && needs.fetch.result != 'skipped' }}
     runs-on: ubuntu-latest
@@ -85,28 +113,9 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: '22' }
-      - uses: actions/download-artifact@v4
-        with: { path: parts, merge-multiple: true }
-      - name: 併入 data/fund（新檔列數少於舊檔 95% 就不覆蓋，避免抓壞的蓋掉好的）
-        run: |
-          mkdir -p data/fund; ls -laR parts || true
-          for d in raw probe; do [ -d parts/$d ] && mkdir -p data/fund/$d && cp parts/$d/* data/fund/$d/ || true; done
-          for f in parts/*/*.csv.gz; do
-            [ -e "$f" ] || continue
-            sub=$(basename $(dirname "$f")); y=$(basename "$f" .csv.gz); old=data/fund/$sub/$y.csv.gz; mkdir -p data/fund/$sub
-            n=$(zcat "$f" | wc -l); o=0; [ -e "$old" ] && o=$(zcat "$old" | wc -l)
-            if [ "$n" -ge $(( o * 95 / 100 )) ]; then cp "$f" "$old"; cp "parts/$sub/$y.status.json" data/fund/$sub/ 2>/dev/null || true; echo "$sub $y：$o → $n 列"
-            else echo "::warning::$sub $y 新抓的只有 $n 列（舊檔 $o 列），不覆蓋"; fi
-          done
-          # 整年都失敗（沒有 csv）只留 status，讓檢查看得到失敗原因
-          for s in parts/*/*.status.json; do [ -e "$s" ] || continue; sub=$(basename $(dirname "$s")); b=$(basename "$s" .status.json); [ -e "data/fund/$sub/$b.csv.gz" ] || cp "$s" data/fund/$sub/; done
       - name: 算衍生指標＋檢查（結果存成 data/fund/check.txt）
         run: |
+          git pull -q --rebase || true
           node tools/fund/build.mjs data/fund || true
           node tools/fund/check.mjs data/fund > data/fund/check.txt 2>&1 || true; cat data/fund/check.txt
-      - run: |
-          git config user.name "gumai-bot" && git config user.email "bot@users.noreply.github.com"
-          git add data/fund
-          if git diff --cached --quiet; then echo "沒有變更"; exit 0; fi
-          git commit -qm "基本面歷史資料（${{ inputs.part }}：${{ inputs.segments }}）"
-          for i in 1 2 3; do git pull -q --rebase && git push -q && exit 0; sleep 20; done; exit 1
+      - run: tools/fund/push.sh "基本面歷史資料：衍生指標與檢查（${{ inputs.part }}：${{ inputs.segments }}）"

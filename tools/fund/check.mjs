@@ -55,7 +55,8 @@ for (let y = Y0; y <= Y1; y++) {
 // 台積電已知全年 EPS
 for (const [y, v] of [[2022, 39.2], [2023, 32.34]]) {
   if (y < Y0 || y > Y1) continue;
-  const r = (read('financials', y) || []).find(x => x.code === '2330' && +x.q === 4);
+  if (!read('financials', y)) continue; // 沒有檔案前面已經報過
+  const r = read('financials', y).find(x => x.code === '2330' && +x.q === 4);
   if (!r) bad('financials', y, `找不到 2330 Q4`); else if (Math.abs(N(r.eps) - v) > 0.011) bad('financials', y, `2330 全年 EPS ${r.eps}，應該是 ${v}`); else console.log(`✓ 2330 ${y} 全年 EPS ${r.eps}（應為 ${v}）`);
 }
 
@@ -69,7 +70,7 @@ for (let y = Y0; y <= Y1; y++) {
   if (unk.length) bad('dividends', y, `${unk.length} 筆「權息」還沒查到現金（例 ${unk.slice(0, 3).map(r => r.code + ' ' + r.exd).join('、')}）`);
   if (st && st.failed.length) bad('dividends', y, `失敗 ${st.failed.length}：${st.failed.slice(0, 3).join('；')}`);
 }
-if (Y0 <= 2014 && Y1 >= 2014) { const r = (read('dividends', 2014) || []).find(x => x.code === '2330' && x.exd === '2014-07-14'); if (!r || Math.abs(N(r.cash) - 3) > 0.01) bad('dividends', 2014, `2330 2014-07-14 現金股利 ${r && r.cash}，應約 3 元`); else console.log(`✓ 2330 2014-07-14 現金股利 ${r.cash}（實際 3 元）`); }
+if (Y0 <= 2014 && Y1 >= 2014 && read('dividends', 2014)) { const r = (read('dividends', 2014) || []).find(x => x.code === '2330' && x.exd === '2014-07-14'); if (!r || Math.abs(N(r.cash) - 3) > 0.01) bad('dividends', 2014, `2330 2014-07-14 現金股利 ${r && r.cash}，應約 3 元`); else console.log(`✓ 2330 2014-07-14 現金股利 ${r.cash}（實際 3 元）`); }
 
 const fm = path.join(DIR, 'metrics.csv.gz');
 if (fs.existsSync(fm)) { const m = L.fromCSV(L.gunz(fs.readFileSync(fm))); const t = m.filter(r => r.roe_ttm !== ''); console.log(`\n== metrics：${m.length} 列，有 ROE(TTM) ${t.length} 列，${kb(fm)} KB；dividends_by_year ${kb(path.join(DIR, 'dividends_by_year.csv.gz'))} KB`); }

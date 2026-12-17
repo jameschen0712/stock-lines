@@ -69,6 +69,7 @@
   }
   $('#q').addEventListener('input', suggest);
   $('#q').addEventListener('keydown', e => {
+    if (e.isComposing || e.keyCode === 229) return; // 中文輸入法選字的 Enter 不算
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (!list.length) return; sel = (sel + (e.key === 'ArrowDown' ? 1 : -1) + list.length) % list.length; [...$('#sugg').children].forEach((li, i) => li.classList.toggle('on', i === sel)); }
     if (e.key === 'Enter') { e.preventDefault(); const exact = STOCKS.find(s => s.code === $('#q').value.trim() || s.name === $('#q').value.trim()); open(exact || list[sel]); }
     if (e.key === 'Escape') $('#sugg').classList.add('hidden');

@@ -60,6 +60,7 @@
 .wgpop button{display:flex;width:100%;align-items:center;gap:8px;justify-content:space-between;background:transparent;border:0;color:inherit;padding:11px 10px;border-radius:8px;font-size:15px;text-align:left;cursor:pointer}
 .wgpop button:hover:not(:disabled){background:#1e2b3b}.wgpop button:disabled{opacity:.55;cursor:default}.wgpop button small{color:var(--muted,#8391a3);font-size:12px;white-space:nowrap}
 .wgpop button b{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wgpop button.danger b{color:#f87171}
 .wgtabs{display:flex;gap:6px;overflow-x:auto;padding:2px 0 8px;scrollbar-width:none;-webkit-overflow-scrolling:touch}.wgtabs::-webkit-scrollbar{display:none}
 .wgtabs button{flex:0 0 auto;white-space:nowrap;padding:7px 12px;border-radius:999px;font-size:14px;background:transparent;color:var(--muted,#8391a3);border:1px solid var(--line,#1f2b3a);font-weight:400}
 .wgtabs button.on{color:var(--text,#e2e8f0);background:#1e2b3b;border-color:#2f6f6a;font-weight:600}.wgtabs button.on i{font-style:normal;margin-left:4px;color:var(--muted,#8391a3);font-size:12px}
@@ -73,11 +74,11 @@
   // 關掉選單（點選單外面、或又開了另一個）＝取消
   function closePop() { if (!pop) return; pop.remove(); pop = null; document.removeEventListener('click', outside, true); const cb = outside.cb; outside.cb = null; if (cb) cb(null); }
   function outside(e) { if (pop && !pop.contains(e.target)) { e.stopPropagation(); e.preventDefault(); closePop(); } }
-  function menu(anchor, title, items) { // items: [{t, sub, disabled}] → Promise<index|null>
+  function menu(anchor, title, items) { // items: [{t, sub, disabled, cls}] → Promise<index|null>
     style(); closePop();
     return new Promise(res => {
       pop = document.createElement('div'); pop.className = 'wgpop'; pop.setAttribute('role', 'menu');
-      pop.innerHTML = `<h4>${esc(title)}</h4>` + items.map((x, i) => `<button type="button" role="menuitem" data-i="${i}" ${x.disabled ? 'disabled' : ''}><b>${esc(x.t)}</b>${x.sub ? `<small>${esc(x.sub)}</small>` : ''}</button>`).join('');
+      pop.innerHTML = `<h4>${esc(title)}</h4>` + items.map((x, i) => `<button type="button" role="menuitem" data-i="${i}" ${x.cls ? `class="${esc(x.cls)}"` : ''} ${x.disabled ? 'disabled' : ''}><b>${esc(x.t)}</b>${x.sub ? `<small>${esc(x.sub)}</small>` : ''}</button>`).join('');
       document.body.appendChild(pop);
       const r = anchor.getBoundingClientRect(), w = pop.offsetWidth, vw = document.documentElement.clientWidth;
       const left = Math.max(8, Math.min(r.right - w, vw - w - 8)); let top = r.bottom + 6;

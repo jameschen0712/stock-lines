@@ -56,6 +56,7 @@
     const a = Math.max(0, this.end - this.n), b = this.end; // 可見範圍 [a,b)
     const bw = (lay.x1 - lay.x0) / (b - a); this.view = { a, b, bw };
     const X = i => lay.x0 + (i - a + 0.5) * bw;
+    const HT = this._hits = []; // 圖上標記的位置（滑過／點一下顯示說明用）：{ k 種類, i 第幾根, x0, x1, y0, y1, ... }
     g.font = '11px system-ui, -apple-system, "Noto Sans TC", sans-serif';
 
     // ---- 主圖 ----
@@ -110,6 +111,7 @@
     if (TURN && !VDENSE) for (let i = a; i < b; i++) {
       const s = TR[i]; if (!s || (this.data.ghostFrom != null && i >= this.data.ghostFrom)) continue; const x = X(i), w = Math.max(4, Math.min(6, bw * 0.45)), col = C.state[L.state[i]];
       g.font = 'bold 11px system-ui, -apple-system, sans-serif'; g.textAlign = 'center'; g.fillStyle = col;
+      HT.push(s === 'up' ? { k: 'turn', i, up: 1, x0: x - w - 3, x1: x + w + 3, y0: Y(rows[i].l), y1: Y(rows[i].l) + 5 + w * 1.4 + 18 } : { k: 'turn', i, up: 0, x0: x - w - 3, x1: x + w + 3, y0: Y(rows[i].h) - 5 - w * 1.4 - 18, y1: Y(rows[i].h) });
       if (s === 'up') { const y = Y(rows[i].l) + 5; g.beginPath(); g.moveTo(x, y); g.lineTo(x - w, y + w * 1.4); g.lineTo(x + w, y + w * 1.4); g.closePath(); g.fill(); g.fillRect(x - 1, y + w * 1.4, 2, 4);
         if (!this.data.blind && !DENSE) { const t = px(rows[i].rl ?? rows[i].l), tw = g.measureText(t).width; const yy = place(x, y + w * 1.4 + 11, tw + 2, 12, 1); if (yy != null) g.fillText(t, x, yy + 4); } }
       else { const y = Y(rows[i].h) - 5; g.beginPath(); g.moveTo(x, y); g.lineTo(x - w, y - w * 1.4); g.lineTo(x + w, y - w * 1.4); g.closePath(); g.fill(); g.fillRect(x - 1, y - w * 1.4 - 4, 2, 4);
@@ -123,7 +125,7 @@
       const pvl = (i, isH) => { if (i == null) return; const p = isH ? rows[i].h : rows[i].l, y = Y(p); if (y < m0 || y > m1) return; const x0 = Math.max(lay.x0, X(i)), x1 = Math.min(lay.x1, X(end - 1) + bw / 2); if (x1 <= x0) return;
         g.strokeStyle = 'rgba(203,213,225,.45)'; g.lineWidth = 1; g.setLineDash([2, 3]); g.beginPath(); g.moveTo(x0, y); g.lineTo(x1, y); g.stroke(); g.setLineDash([]);
         const t = `${isH ? '前高' : '前低'}${this.data.blind ? '' : ' ' + px(isH ? (rows[i].rh ?? rows[i].h) : (rows[i].rl ?? rows[i].l))}`; g.font = '10px system-ui, -apple-system, sans-serif'; g.textAlign = 'right'; g.fillStyle = 'rgba(203,213,225,.75)';
-        g.fillText(t, x1 - 2, isH ? y - 3 : y + 11); g.textAlign = 'left'; };
+        g.fillText(t, x1 - 2, isH ? y - 3 : y + 11); g.textAlign = 'left'; HT.push({ k: 'pv', i, isH, x0: x1 - 2 - g.measureText(t).width - 4, x1, y0: isH ? y - 15 : y - 3, y1: isH ? y + 3 : y + 15 }); };
       pvl(P.h, true); pvl(P.l, false); }
     // ---- 自己畫的線 ----
     const xr = [lay.x0, lay.x1];
@@ -178,8 +180,9 @@
         let y0 = place(x, yAnchor + dir * (hh / 2 + 10), w, hh, dir); if (y0 == null) { y0 = Math.max(m0 + hh / 2, Math.min(m1 - hh / 2, yAnchor + dir * (hh / 2 + 10))); } // 買賣框一定要畫：真的放不下就貼著 K 棒畫
         const bx = Math.max(lay.x0 + w / 2, Math.min(lay.x1 - w / 2, x)); // 方框不超出圖的左右邊
         g.strokeStyle = col; g.lineWidth = 1.5; g.beginPath(); g.moveTo(x, yAnchor + dir * 2); g.lineTo(x, y0 - dir * hh / 2); g.stroke();
+        HT.push({ k: 'brk', i, dir, col, txt, x0: bx - w / 2, x1: bx + w / 2, y0: y0 - hh / 2, y1: y0 + hh / 2 });
         g.fillStyle = col; g.fillRect(bx - w / 2, y0 - hh / 2, w, hh); g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(txt, bx, y0 + 0.5); g.textAlign = 'left'; g.textBaseline = 'alphabetic'; };
-      const tri = (yA, dir, col) => { const s2 = 5, y = yA + dir * 8; g.fillStyle = col; g.beginPath(); g.moveTo(x, y); g.lineTo(x - s2, y + dir * s2 * 1.6); g.lineTo(x + s2, y + dir * s2 * 1.6); g.closePath(); g.fill(); };
+      const tri = (yA, dir, col) => { const s2 = 5, y = yA + dir * 8; HT.push({ k: 'brk', i, dir, col, x0: x - 8, x1: x + 8, y0: Math.min(y, y + dir * 9) - 3, y1: Math.max(y, y + dir * 9) + 3 }); g.fillStyle = col; g.beginPath(); g.moveTo(x, y); g.lineTo(x - s2, y + dir * s2 * 1.6); g.lineTo(x + s2, y + dir * s2 * 1.6); g.closePath(); g.fill(); };
       if (VDENSE && d !== BLAST) { if (BK.b && BK.b[d]) tri(Y(rows[i].l), 1, '#dc2626'); if (BK.s && BK.s[d]) tri(Y(rows[i].h), -1, '#16a34a'); continue; } // 看好幾年時只畫小三角，放大才寫價格
       const PD = BK.pend && BK.pend.d === d ? BK.pend : null;
       if (PD && !PD.buy) { box(`突破 ${pr(rows[i].rc ?? rows[i].c)}｜${PD.why ? '大盤濾網擋住，不買' : '收盤確認'}`, Y(rows[i].l), 1, '#6b7280'); continue; }
@@ -209,6 +212,7 @@
       g.fillStyle = '#f59e0b'; g.strokeStyle = '#fff'; g.lineWidth = 1.2; g.fill(); g.stroke();
       g.fillStyle = '#111'; g.font = `bold ${Math.round(sz * 0.85)}px system-ui`; g.textAlign = 'center'; g.textBaseline = 'middle';
       g.fillText('!', x, y - sz * 1.05); g.textAlign = 'left'; g.textBaseline = 'alphabetic';
+      HT.push({ k: 'risk', i, t, x0: x - sz - 5, x1: x + sz + 5, y0: y - sz * 1.6 - 5, y1: y + 5 });
     }
     // 上班族波段買點（13:00 尾盤買、抱 40 個交易日）：大紅實心三角形＋「波」
     for (let i = a; i < b; i++) {
@@ -280,23 +284,67 @@
   Chart.prototype.pan = function (bars) { if (!this.data) return; const N = this.data.rows.length; this.end = Math.max(this.n, Math.min(N, Math.round(this.end - bars))); this.draw(); };
   Chart.prototype.step = function (d) { if (!this.data) return; const N = this.data.rows.length; this.pick = Math.max(0, Math.min(N - 1, (this.pick ?? N - 1) + d)); const v = this.view; if (this.pick < v.a) this.pan(v.a - this.pick); if (this.pick >= v.b) this.pan(-(this.pick - v.b + 1)); this.draw(); this._emit(); };
 
+  // ---- 圖上標記的說明：電腦滑過去、手機點一下就出現小提示框（點到標記時優先顯示說明，不換成點那天的資料）----
+  const PRI = { risk: 0, brk: 1, turn: 2, pv: 3 };
+  Chart.prototype._hitAt = function (p) { const H = this._hits; if (!H || !H.length) return null; let best = null;
+    for (const h of H) if (p.x >= h.x0 && p.x <= h.x1 && p.y >= h.y0 && p.y <= h.y1 && (!best || PRI[h.k] < PRI[best.k])) best = h; return best; };
+  const escH = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const SNAMES = ['多頭強', '多頭整理', '空頭反彈', '空頭'];
+  Chart.prototype._tipHtml = function (h) { const D = this.data, R = D.rows, r = R[h.i], blind = D.blind, NT = D.tf && D.tf !== 'd';
+    const day = blind || !r ? '' : `<span class="ctd">${escH(String(r.d).slice(0, 10).replace(/-/g, '/'))}${NT ? (D.tf === 'w' ? ' 那一週' : ' ' + escH(String(r.d).slice(11, 16))) : ''}</span>`;
+    const pr = v => blind || !Number.isFinite(v) ? '' : ' ' + fmt(v, v >= 1000 ? 0 : 2);
+    if (h.k === 'risk') { // 條件和數字照 shared/sellsig.js（伺服器判斷 top：高檔爆量長黑）
+      const i = h.i, C = j => R[j].c, avg = (f, j0, j1) => { let t = 0, n = 0; for (let j = j0; j <= j1; j++) if (R[j]) { t += f(j); n++; } return n ? t / n : NaN; };
+      let hh = -Infinity; for (let j = Math.max(0, i - 55); j < i; j++) hh = Math.max(hh, C(j));
+      const vr = r.v / avg(j => R[j].v, i - 20, i - 1), body = r.o > 0 ? r.c / r.o - 1 : NaN, near = i > 0 ? C(i - 1) / hh : NaN;
+      const now = [Number.isFinite(vr) && vr > 0 ? `量是前 20 日均量的 ${vr.toFixed(1)} 倍` : '', Number.isFinite(body) ? `收盤比開盤跌 ${(-body * 100).toFixed(1)}%` : '', Number.isFinite(near) ? `前一天收盤在 55 日高點的 ${(near * 100).toFixed(0)}%` : ''].filter(Boolean).join('、');
+      return `<b class="ctr">▽! 高檔爆量長黑</b>${day}<p>股價在高檔、成交量放大、收長黑 K。</p>`
+        + `<p class="ctm">判斷條件（三個都成立）：前一天收盤在前 55 個交易日最高收盤的 95% 以上；當天成交量超過前 20 日平均量的 2.5 倍；收盤比開盤跌超過 3%。</p>`
+        + (now ? `<p class="ctm">這一天：${now}。</p>` : '')
+        + `<p class="ctm">回測：之後 20 天內大跌 15% 以上的機率 26%（平常 19%），60 天後的中位數比大盤差約 2.5%。</p>`
+        + `<p><b>這是風險提醒，不是賣點</b>：突破新高的買賣規則不會因為它賣出。</p>`; }
+    if (h.k === 'brk') { const pend = h.col === '#6b7280' || h.col === '#f97316', blk = h.col === '#6b7280';
+      const head = h.txt ? escH(h.txt) : h.dir > 0 ? '買點' : '賣點';
+      const why = blk ? '收盤突破了，但大盤濾網擋住，照規則這次不買。' : pend ? '盤中出現買點：收盤還站在突破價之上才算數，照規則明天開盤買。'
+        : h.dir > 0 ? '突破新高策略的買點：這天收盤出現買點，照規則下一個交易日開盤買；方框的價格是實際成交價（隔天開盤價）。'
+        : '突破新高策略的賣點：這天收盤出現賣點，照規則下一個交易日開盤賣；方框的價格是實際成交價（隔天開盤價）。';
+      return `<b style="color:${h.dir > 0 ? '#fca5a5' : '#86efac'}">${head}</b>${day}<p>${why}</p>${NT ? '<p class="ctm">週 K／分 K 只標位置，買賣是日 K 決定的。</p>' : ''}`; }
+    if (h.k === 'turn') { const L = D.L, s1 = L.state[h.i], s0 = L.state[h.i - 1];
+      const px = h.up ? (r.rl ?? r.l) : (r.rh ?? r.h);
+      return `<b style="color:${C.state[s1] || '#e2e8f0'}">${h.up ? '▲' : '▼'} 轉折價位${pr(px)}</b>${day}<p>K 棒在這天從「${SNAMES[s0] || '—'}」變成「${SNAMES[s1] || '—'}」，標當天的${h.up ? '最低' : '最高'}價，當參考價看。</p><p class="ctm">不是買賣訊號（回測和隨便選差不多）。</p>`; }
+    if (h.k === 'pv') { const px = h.isH ? (r.rh ?? r.h) : (r.rl ?? r.l);
+      return `<b>${h.isH ? '前高' : '前低'}${pr(px)}</b>${day}<p>最近一個已確認的轉折${h.isH ? '高' : '低'}點（比前 5 天${h.isH ? '高' : '低'}，後 5 天也沒有${h.isH ? '更高' : '更低'}）。</p><p class="ctm">歷史上價格碰到前高或前低時，約六成會在 10 天內穿過去，不要假設壓力或支撐一定擋得住（2016–2026）。</p>`; }
+    return ''; };
+  let tipCss = false;
+  Chart.prototype._showTip = function (h, cx, cy) { const html = this._tipHtml(h); if (!html) return this._hideTip();
+    if (!tipCss) { tipCss = true; const st = document.createElement('style'); st.textContent = '.ctip{position:fixed;z-index:400;max-width:min(300px,calc(100vw - 16px));background:#111a26;color:#e2e8f0;border:1px solid #334155;border-radius:10px;padding:8px 10px;font:13px/1.55 system-ui,-apple-system,"Noto Sans TC",sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.55);pointer-events:none}.ctip p{margin:4px 0 0}.ctip .ctm{color:#a8b8c8;font-size:12px}.ctip .ctd{color:#94a3b8;font-size:12px;margin-left:8px}.ctip .ctr{color:#fbbf24}'; document.head.appendChild(st); }
+    let el = this._tip; if (!el) { el = this._tip = document.createElement('div'); el.className = 'ctip'; el.setAttribute('role', 'tooltip'); document.body.appendChild(el); }
+    if (el._h !== html) { el._h = html; el.innerHTML = html; } el.style.display = 'block'; this._tipOn = h;
+    const vw = document.documentElement.clientWidth, vh = window.innerHeight, w = el.offsetWidth, ht = el.offsetHeight;
+    let x = cx + 14, y = cy - ht - 12; if (x + w > vw - 8) x = Math.max(8, cx - w - 14); if (x < 8) x = 8; if (y < 8) y = Math.min(vh - ht - 8, cy + 18);
+    el.style.left = Math.round(x) + 'px'; el.style.top = Math.round(Math.max(8, y)) + 'px'; };
+  Chart.prototype._hideTip = function () { if (this._tip && this._tipOn) { this._tip.style.display = 'none'; this._tipOn = null; } };
+
   Chart.prototype._bind = function () {
     const cv = this.cv; const pts = new Map(); let dragX = null, moved = 0, pinch = null;
     const rel = e => { const r = cv.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
-    cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId); pts.set(e.pointerId, rel(e)); moved = 0; if (pts.size === 1) dragX = rel(e).x; if (pts.size === 2) { const [p, q] = [...pts.values()]; pinch = { d: Math.abs(p.x - q.x) || 1, n: this.n }; } });
+    cv.addEventListener('pointerdown', e => { if (e.pointerType !== 'mouse') this._hideTip(); cv.setPointerCapture(e.pointerId); pts.set(e.pointerId, rel(e)); moved = 0; if (pts.size === 1) dragX = rel(e).x; if (pts.size === 2) { const [p, q] = [...pts.values()]; pinch = { d: Math.abs(p.x - q.x) || 1, n: this.n }; } });
     cv.addEventListener('pointermove', e => {
       const p = rel(e);
       if (pts.has(e.pointerId)) {
         pts.set(e.pointerId, p);
         if (pts.size === 2 && pinch) { const [u, w] = [...pts.values()]; const d = Math.abs(u.x - w.x) || 1; const target = Math.round(pinch.n * pinch.d / d); this.zoom(target / this.n, (u.x + w.x) / 2); return; }
-        if (dragX != null && this.view) { const dx = p.x - dragX; moved += Math.abs(dx); if (Math.abs(dx) >= this.view.bw) { const bars = Math.trunc(dx / this.view.bw); this.pan(bars); dragX += bars * this.view.bw; } }
-      } else if (e.pointerType === 'mouse') { this.pick = this._idxAt(p.x); this.draw(); this._emit(); }
+        if (dragX != null && this.view) { const dx = p.x - dragX; moved += Math.abs(dx); if (moved >= 6) this._hideTip(); if (Math.abs(dx) >= this.view.bw) { const bars = Math.trunc(dx / this.view.bw); this.pan(bars); dragX += bars * this.view.bw; } }
+      } else if (e.pointerType === 'mouse') { this.pick = this._idxAt(p.x); this.draw(); this._emit(); const h = this._hitAt(p); if (h) this._showTip(h, e.clientX, e.clientY); else this._hideTip(); cv.style.cursor = h ? 'pointer' : ''; }
     });
-    const up = e => { const p = rel(e); if (this.onDraw && pts.has(e.pointerId) && moved < 6 && pts.size === 1) { const pr = this.priceAt(p.y); pts.delete(e.pointerId); dragX = null; if (pr != null) this.onDraw(this._idxAt(p.x), pr); return; } if (pts.has(e.pointerId) && moved < 6 && pts.size === 1) { this.pick = this._idxAt(p.x); this.draw(); this._emit(); } pts.delete(e.pointerId); if (pts.size < 2) pinch = null; if (!pts.size) dragX = null; };
+    const up = e => { const p = rel(e); if (this.onDraw && pts.has(e.pointerId) && moved < 6 && pts.size === 1) { const pr = this.priceAt(p.y); pts.delete(e.pointerId); dragX = null; if (pr != null) this.onDraw(this._idxAt(p.x), pr); return; } if (pts.has(e.pointerId) && moved < 6 && pts.size === 1) { const h = this._hitAt(p); if (h) { this._showTip(h, e.clientX, e.clientY); pts.delete(e.pointerId); pinch = null; dragX = null; return; } this.pick = this._idxAt(p.x); this.draw(); this._emit(); } pts.delete(e.pointerId); if (pts.size < 2) pinch = null; if (!pts.size) dragX = null; };
     cv.addEventListener('pointerup', up);
+    cv.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') { this._hideTip(); cv.style.cursor = ''; } });
+    document.addEventListener('pointerdown', e => { if (e.target !== cv) this._hideTip(); }, true); // 點別的地方收起提示
+    window.addEventListener('scroll', () => this._hideTip(), { passive: true });
     // 手機上下滑動時，瀏覽器接手捲動頁面並送出 pointercancel：只清狀態，不當成點選
     cv.addEventListener('pointercancel', e => { pts.delete(e.pointerId); if (pts.size < 2) pinch = null; if (!pts.size) dragX = null; });
-    cv.addEventListener('wheel', e => { e.preventDefault(); if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) this.pan(-e.deltaX / (this.view ? this.view.bw : 8)); else this.zoom(e.deltaY > 0 ? 1.15 : 1 / 1.15, rel(e).x); }, { passive: false });
+    cv.addEventListener('wheel', e => { e.preventDefault(); this._hideTip(); if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) this.pan(-e.deltaX / (this.view ? this.view.bw : 8)); else this.zoom(e.deltaY > 0 ? 1.15 : 1 / 1.15, rel(e).x); }, { passive: false });
     window.addEventListener('keydown', e => { if (e.target.tagName === 'INPUT') return; if (e.key === 'ArrowLeft') this.step(-1); if (e.key === 'ArrowRight') this.step(1); if (e.key === '+' || e.key === '=') this.zoom(1 / 1.2); if (e.key === '-') this.zoom(1.2); });
   };
 

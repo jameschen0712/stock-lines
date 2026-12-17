@@ -50,22 +50,32 @@
   const gk = (base, g = CUR) => g === DEF ? base : base + '@' + g;
   async function all(q) { const out = []; for (let f = 0; ; f += 1000) { const { data, error } = await q().range(f, f + 999); if (error) throw error; out.push(...data); if (data.length < 1000) break; } return out; }
 
-  // ---- 搜尋加入 ----
+  // ---- 搜尋加入：打字只顯示建議清單，不會自己加入；要按「加入」、按 Enter，或從清單點一檔才加入 ----
+  //   之前的問題：建議清單預設選第一檔，中文輸入法（注音）按 Enter 選字時也會觸發 Enter → 把第一檔建議加進去
   let list = [], sel = -1;
+  const exactOf = q => { q = q.trim(); if (!q) return null; const u = q.toUpperCase(); return STOCKS.find(s => s.code.toUpperCase() === u) || STOCKS.find(s => s.name === q) || null; };
   function suggest() {
-    const q = $('#wq').value.trim(); const ul = $('#wsugg'); if (!q) { ul.classList.add('hidden'); return; }
-    const ql = q.toLowerCase(); list = STOCKS.filter(s => s.code.toLowerCase().startsWith(ql) || (s.name || '').includes(q)).slice(0, 10); sel = list.length ? 0 : -1;
-    ul.innerHTML = list.map((s, i) => `<li data-i="${i}" class="${i === sel ? 'on' : ''}"><span class="code">${esc(s.code)}</span><span>${esc(s.name)}</span><span class="mk">${s.market === 'TWSE' ? '上市' : '上櫃'}</span></li>`).join('') || '<li class="muted">清單裡找不到，按「加入」直接用代號加</li>';
+    const q = $('#wq').value.trim(); const ul = $('#wsugg'); if (!q) { ul.classList.add('hidden'); list = []; sel = -1; return; }
+    const ql = q.toLowerCase(), cp = s => s.code.toLowerCase().startsWith(ql);
+    list = STOCKS.filter(s => cp(s) || (s.name || '').includes(q)).sort((a, b) => (cp(b) - cp(a)) || a.code.localeCompare(b.code)).slice(0, 10);
+    const ex = exactOf(q); sel = ex ? list.indexOf(ex) : -1; // 只有完全符合（代號或名稱一模一樣）才預先選起來；其他要自己點或用 ↑↓ 選
+    ul.innerHTML = list.map((s, i) => `<li data-i="${i}" class="${i === sel ? 'on' : ''}"><span class="code">${esc(s.code)}</span><span>${esc(s.name)}</span><span class="mk">${s.market === 'TWSE' ? '上市' : '上櫃'}</span></li>`).join('') || '<li class="muted">清單裡找不到，輸入完整代號後按「加入」</li>';
     ul.classList.remove('hidden');
   }
   $('#wq').addEventListener('input', suggest);
-  $('#wq').addEventListener('keydown', e => { if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (!list.length) return; sel = (sel + (e.key === 'ArrowDown' ? 1 : -1) + list.length) % list.length; [...$('#wsugg').children].forEach((li, i) => li.classList.toggle('on', i === sel)); } if (e.key === 'Enter') { e.preventDefault(); add(list[sel] || null); } if (e.key === 'Escape') $('#wsugg').classList.add('hidden'); });
+  $('#wq').addEventListener('keydown', e => { if (e.isComposing || e.keyCode === 229) return; // 輸入法選字中的 Enter 不算
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (!list.length) return; const dn = e.key === 'ArrowDown'; sel = sel < 0 ? (dn ? 0 : list.length - 1) : (sel + (dn ? 1 : -1) + list.length) % list.length; $('#wsugg').classList.remove('hidden'); [...$('#wsugg').children].forEach((li, i) => li.classList.toggle('on', i === sel)); }
+    if (e.key === 'Enter') { e.preventDefault(); add(list[sel] || null); } if (e.key === 'Escape') $('#wsugg').classList.add('hidden'); });
   $('#wsugg').addEventListener('click', e => { const li = e.target.closest('li[data-i]'); if (li) add(list[+li.dataset.i]); });
   $('#wgo').onclick = () => add(list[sel] || null);
   document.addEventListener('click', e => { if (!e.target.closest('.wadd')) $('#wsugg').classList.add('hidden'); });
   async function add(s) {
-    const raw = $('#wq').value.trim(); let code = s ? s.code : (raw.match(/^[0-9A-Za-z]{4,6}$/) || [])[0]; let name = s ? s.name : null;
-    if (!code) { $('#wmsg').textContent = '請輸入正確的代號，或從清單選一檔。'; return; }
+    const raw = $('#wq').value.trim(); if (!s) s = exactOf(raw);
+    let code = s ? s.code : null, name = s ? s.name : null;
+    if (!code && raw) { // 沒有完全符合的：有建議就請他從清單選；清單裡沒有、但看起來是完整代號（4～6 碼）的才去查
+      if (list.length) { $('#wmsg').textContent = `有 ${list.length} 檔符合「${raw}」，請從清單點一檔。`; suggest(); return; }
+      if (/^[0-9A-Za-z]{4,6}$/.test(raw)) code = raw.toUpperCase(); }
+    if (!code) { $('#wmsg').textContent = '請輸入代號或名稱，再從清單選一檔。'; return; }
     if (W.some(w => w.code === code)) { $('#wmsg').textContent = `${code} 已經在${MULTI ? '「' + CUR + '」' : '自選股'}裡了。`; return; }
     if (!name) { try { const r = await authFetch(sb, '/api/quotes?codes=' + code); const j = await r.json(); const q = (j.quotes || {})[code]; if (!q || !q.name) { $('#wmsg').textContent = `查不到 ${code}。`; return; } name = q.name; } catch (e) { $('#wmsg').textContent = '查詢失敗，請稍後再試。'; return; } }
     const { error } = await sb.from('watchlist').insert(MULTI ? { code, name, grp: CUR } : { code, name }); if (error) { $('#wmsg').textContent = '加入失敗：' + error.message; return; }
@@ -227,6 +237,7 @@
         <div class="lc5"><span class="lst"><i class="sdot"></i><span data-stn>—</span></span><span data-ls></span></div>
         <div class="lbs" data-bs="${esc(w.code)}" hidden></div>
         <div class="lact"><button class="ghost" data-mv="-1" title="往前移" aria-label="往前移">▲</button><button class="ghost" data-mv="1" title="往後移" aria-label="往後移">▼</button><button class="ghost lrm" data-rm="${w.id}">移除</button></div>
+        <button type="button" class="lmore" data-more aria-label="${esc(w.name || w.code)}：移除、移到其他組、調整順序" title="移除、移到其他組、上移／下移（也可以長按或按右鍵）">⋯</button>
       </div>`; }).join('');
     if (!SPIO && 'IntersectionObserver' in window) SPIO = new IntersectionObserver(es => { for (const e of es) { const c = e.target.dataset.code; if (e.isIntersecting) { VISIBLE.add(c); sparkWant(c); } else VISIBLE.delete(c); } }, { rootMargin: '150px 0px' });
     for (const row of box.children) { row._e = { px: row.querySelector('[data-px]'), chg: row.querySelector('[data-chg]'), tag: row.querySelector('[data-tag]'), stn: row.querySelector('[data-stn]'), dot: row.querySelector('.sdot'), stars: row.querySelector('[data-ls]'), k: row.querySelector('.mk'), spark: row.querySelector('.spk'), bs: row.querySelector('[data-bs]') };
@@ -257,12 +268,24 @@
       const a = e.target.closest('[data-bsa]'); if (!a) return; const c = a.dataset.bsa; ALERTS = ALERTS.filter(x => x.code !== c); paintAlerts(); if (window.StockViewer) StockViewer.open(c, viewerList()); });
     const box = $('#ll');
     box.addEventListener('click', async e => { const row = e.target.closest('.lrow'); if (!row) return; const code = row.dataset.code;
+      if (LP.fired && Date.now() - LP.fired < 1500) { LP.fired = 0; return; } LP.fired = 0; // 剛剛長按打開了選單：這一下放開不算點擊
+      if (e.target.closest('[data-more]')) { rowMenu(code, e.target.closest('[data-more]')); return; }
       if (!EDIT) { if (e.target.closest('.lbs')) { bsToggle(code); return; } if (window.StockViewer) StockViewer.open(code, viewerList()); return; }
       const mv = e.target.closest('[data-mv]'), rm = e.target.closest('[data-rm]');
       if (mv) { const k = ORDER.indexOf(code), j = k + +mv.dataset.mv; if (k < 0 || j < 0 || j >= ORDER.length) return; const a = ORDER.slice(); a.splice(k, 1); a.splice(j, 0, code); CORD = a; LS.set(gk('wcustom'), JSON.stringify(CORD)); renderList();
         const again = box.querySelector(`.lrow[data-code="${CSS.escape(code)}"] [data-mv="${mv.dataset.mv}"]`); if (again) again.focus({ preventScroll: true }); return; }
       if (rm) { if (rm.dataset.confirm !== '1') { rm.dataset.confirm = '1'; rm.textContent = '確定移除？'; rm.classList.add('warnbtn'); setTimeout(() => { if (rm.isConnected) { rm.dataset.confirm = ''; rm.textContent = '移除'; rm.classList.remove('warnbtn'); } }, 4000); return; }
-        const { error } = await sb.from('watchlist').delete().eq('id', +rm.dataset.rm); if (error) { $('#wmsg').textContent = '移除失敗：' + error.message; return; } CORD = CORD.filter(c => c !== code); LS.set(gk('wcustom'), JSON.stringify(CORD)); await reload(); render(); } });
+        const w = W.find(x => x.id === +rm.dataset.rm); if (w) await removeRow(w); } });
+    // 長按（手機）／右鍵（電腦）也能打開同一個選單
+    const LP = { t: 0, x: 0, y: 0, fired: 0 }; const lpOff = () => { clearTimeout(LP.t); LP.t = 0; };
+    // 長按放開後瀏覽器可能再送一個 click：吃掉這一下，不然剛打開的選單會被當成「點外面」關掉
+    const swallow = () => { const f = ev => { off(); ev.stopImmediatePropagation(); ev.preventDefault(); }, off = () => { document.removeEventListener('click', f, true); document.removeEventListener('pointerup', later, true); }, later = () => setTimeout(off, 400);
+      document.addEventListener('click', f, true); document.addEventListener('pointerup', later, true); };
+    box.addEventListener('pointerdown', e => { if (EDIT || e.pointerType === 'mouse' || e.target.closest('[data-more]')) return; const row = e.target.closest('.lrow'); if (!row) return; lpOff(); LP.fired = 0; LP.x = e.clientX; LP.y = e.clientY;
+      LP.t = setTimeout(() => { LP.t = 0; LP.fired = Date.now(); swallow(); if (navigator.vibrate) try { navigator.vibrate(10); } catch (e2) {} rowMenu(row.dataset.code, row.querySelector('[data-more]') || row); }, 550); });
+    box.addEventListener('pointermove', e => { if (LP.t && Math.hypot(e.clientX - LP.x, e.clientY - LP.y) > 10) lpOff(); });
+    ['pointerup', 'pointercancel', 'scroll'].forEach(k => box.addEventListener(k, lpOff, { passive: true }));
+    box.addEventListener('contextmenu', e => { const row = e.target.closest('.lrow'); if (!row || EDIT) return; e.preventDefault(); if (LP.fired && Date.now() - LP.fired < 1500) return; rowMenu(row.dataset.code, row.querySelector('[data-more]') || row); });
     box.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.classList.contains('lrow') && !EDIT) { e.preventDefault(); if (window.StockViewer) StockViewer.open(e.target.dataset.code, viewerList()); } });
   }, 0);
 
@@ -304,8 +327,47 @@
     if (VIEW && ORDER.includes(VIEW)) posRefresh();
     if (0) document.querySelectorAll('.buyc .tap').forEach(row => row.onclick = () => { const c = row.closest('.buyc'); const m = c.querySelector('.mini'); const opening = m.classList.contains('hidden'); m.classList.toggle('hidden'); c.classList.toggle('open', opening); if (opening && !m.dataset.done) { m.dataset.done = '1'; MiniChart(sb, c.dataset.code, m, PLANS); } });
     document.querySelectorAll('[data-note]').forEach(inp => inp.onchange = async () => { const { error } = await sb.from('watchlist').update({ note: inp.value.trim() || null }).eq('id', +inp.dataset.note); $('#wmsg').textContent = error ? '備註儲存失敗：' + error.message : '備註已儲存'; const w = W.find(x => x.id === +inp.dataset.note); if (w && !error) w.note = inp.value.trim(); });
-    document.querySelectorAll('[data-del]').forEach(b => b.onclick = async e => { e.stopPropagation(); if (b.dataset.confirm !== '1') { b.dataset.confirm = '1'; b.textContent = '確定移除？'; b.classList.add('warnbtn'); setTimeout(() => { if (b.isConnected) { b.dataset.confirm = ''; b.textContent = b.classList.contains('wdel') ? '✕' : '移除'; b.classList.remove('warnbtn'); } }, 4000); return; } const { error } = await sb.from('watchlist').delete().eq('id', +b.dataset.del); if (error) { $('#wmsg').textContent = '移除失敗：' + error.message; return; } await reload(); render(); });
+    document.querySelectorAll('[data-del]').forEach(b => b.onclick = async e => { e.stopPropagation(); if (b.dataset.confirm !== '1') { b.dataset.confirm = '1'; b.textContent = '確定移除？'; b.classList.add('warnbtn'); setTimeout(() => { if (b.isConnected) { b.dataset.confirm = ''; b.textContent = b.classList.contains('wdel') ? '✕' : '移除'; b.classList.remove('warnbtn'); } }, 4000); return; } const w = W.find(x => x.id === +b.dataset.del); if (w) await removeRow(w); });
   }
+
+  // ---- 每一檔的選單（清單、卡片的「⋯」、長按、右鍵）：看 K 線、上移／下移、移到其他組、移除 ----
+  //   只動目前這一組（watchlist 的一列就是「某一組裡的一檔」）；移除要再確認一次，之後 5 秒內可以「復原」
+  let UNDO = null;
+  function toast(msg, undo) { let el = $('#wundo'); if (!el) { el = document.createElement('div'); el.id = 'wundo'; el.className = 'wundo'; el.setAttribute('role', 'status'); el.setAttribute('aria-live', 'polite'); document.body.appendChild(el); }
+    clearTimeout(toast.t); UNDO = undo || null; el.innerHTML = `<span>${esc(msg)}</span>${undo ? '<button type="button" data-undo>復原</button>' : ''}<button type="button" class="wux" data-ux aria-label="關閉">✕</button>`; el.classList.add('on');
+    el.onclick = async e => { if (e.target.closest('[data-ux]')) { el.classList.remove('on'); UNDO = null; return; } if (!e.target.closest('[data-undo]')) return; const f = UNDO; UNDO = null; el.classList.remove('on'); clearTimeout(toast.t); if (f) await f(); };
+    toast.t = setTimeout(() => { el.classList.remove('on'); UNDO = null; }, 5000); }
+  const rowOf = (w, g) => MULTI ? { code: w.code, name: w.name || '', grp: g, note: w.note || null } : { code: w.code, name: w.name || '', note: w.note || null };
+  async function putBack(row, created) { // 復原：放回原本那一組（保留備註；能的話保留原本的加入時間，「加入順序」不會變）
+    let { error } = await sb.from('watchlist').insert(created ? { ...row, created_at: created } : row);
+    if (error && created && !/duplicate/i.test(error.message || '')) ({ error } = await sb.from('watchlist').insert(row));
+    return error && !/duplicate/i.test(error.message || '') ? error : null; }
+  const where1 = () => MULTI && GROUPS.length > 1 ? `「${CUR}」` : '自選股';
+  async function removeRow(w) {
+    const { error } = await sb.from('watchlist').delete().eq('id', w.id); if (error) { $('#wmsg').textContent = '移除失敗：' + error.message; return; }
+    const g = CUR, from = where1(), cord = CORD.length ? CORD.slice() : W.map(x => x.code); CORD = CORD.filter(c => c !== w.code); // 復原時照原本的順序放回去 LS.set(gk('wcustom'), JSON.stringify(CORD)); OPEN.delete(w.code); saveOpen();
+    await reload(); render(); $('#wmsg').textContent = '';
+    toast(`已移除 ${w.name || w.code}${from === '自選股' ? '' : `（${from}）`}`, async () => { const e2 = await putBack(rowOf(w, g), w.created_at); if (e2) { $('#wmsg').textContent = '復原失敗：' + e2.message; return; }
+      LS.set(gk('wcustom', g), JSON.stringify(cord)); if (g === CUR) CORD = cord; await reload(); render(); loadStars([w.code]); toast(`已復原 ${w.name || w.code}`); }); }
+  async function moveRow(w, g2) { const g = CUR, had = ALL.some(r => r.code === w.code && r.grp === g2);
+    if (!had) { const e1 = await putBack(rowOf(w, g2)); if (e1) { $('#wmsg').textContent = '移動失敗：' + e1.message; return; } }
+    const { error } = await sb.from('watchlist').delete().eq('id', w.id); if (error) { $('#wmsg').textContent = '移動失敗：' + error.message; await reload(); render(); return; }
+    const cord = CORD.length ? CORD.slice() : W.map(x => x.code); CORD = CORD.filter(c => c !== w.code); LS.set(gk('wcustom'), JSON.stringify(CORD)); await reload(); render(); $('#wmsg').textContent = '';
+    toast(`已把 ${w.name || w.code} 移到「${g2}」${had ? '（那組本來就有）' : ''}`, async () => { const e2 = await putBack(rowOf(w, g), w.created_at); if (e2) { $('#wmsg').textContent = '復原失敗：' + e2.message; return; }
+      if (!had) await sb.from('watchlist').delete().eq('code', w.code).eq('grp', g2);
+      LS.set(gk('wcustom', g), JSON.stringify(cord)); if (g === CUR) CORD = cord; await reload(); render(); loadStars([w.code]); toast(`已復原 ${w.name || w.code}`); }); }
+  // 上移／下移：照畫面上看到的順序移一格，之後改用「自訂順序」排（和「編輯」裡的 ▲▼ 同一份順序）
+  function moveOrder(code, d) { const a = ORDER.slice(), k = a.indexOf(code), j = k + d; if (k < 0 || j < 0 || j >= a.length) return;
+    a.splice(k, 1); a.splice(j, 0, code); CORD = a; LS.set(gk('wcustom'), JSON.stringify(CORD)); LSORT = 'name'; LDIR = 1; LS.set(gk('wlsort'), LSORT); LS.set(gk('wldir'), '1'); modeUI(); renderList();
+    const r = $('#ll').querySelector(`.lrow[data-code="${CSS.escape(code)}"]`); if (r) { r.classList.add('lflash'); setTimeout(() => r.classList.remove('lflash'), 700); if (r.scrollIntoView) r.scrollIntoView({ block: 'nearest' }); } }
+  async function rowMenu(code, anchor) { const w = W.find(x => x.code === code); if (!w) return; const nm = w.name || code, k = ORDER.indexOf(code), others = MULTI ? GROUPS.filter(g => g !== CUR) : [];
+    const acts = [['open', { t: '看 K 線' }], ['up', { t: '上移', disabled: k <= 0 }], ['dn', { t: '下移', disabled: k < 0 || k >= ORDER.length - 1 }],
+      ...(others.length ? [['mv', { t: '移到其他組…' }]] : []), ['rm', { t: '移除', sub: MULTI && GROUPS.length > 1 ? `只從「${CUR}」` : '', cls: 'danger' }]];
+    const i = await WG.menu(anchor, `${nm} ${code}`, acts.map(x => x[1])); if (i == null) return; const act = acts[i][0];
+    if (act === 'open') { if (window.StockViewer) StockViewer.open(code, viewerList()); return; }
+    if (act === 'up' || act === 'dn') return moveOrder(code, act === 'up' ? -1 : 1);
+    if (act === 'mv') { const j = await WG.menu(anchor, `把 ${nm} 移到哪一組？`, others.map(g => ({ t: g, sub: ALL.some(r => r.code === code && r.grp === g) ? '那組已經有' : '' }))); if (j == null) return; return moveRow(w, others[j]); }
+    if (act === 'rm') { const ok = await WG.menu(anchor, `確定從${where1()}移除 ${nm}？`, [{ t: '確定移除', cls: 'danger' }, { t: '取消' }]); if (ok === 0) await removeRow(w); } }
 
   const emptyMsg = () => `<p class="muted">${MULTI && GROUPS.length > 1 ? `「${esc(CUR)}」還沒有股票` : '還沒有自選股'}。在上面輸入代號或名稱加入，例如 2330。</p>`;
   async function reload() {

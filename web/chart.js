@@ -205,7 +205,7 @@
       const tw = g.measureText(t).width, ty = m0 + (XD && MK.cross !== false && !TF_INTRADAY(this.data) ? 30 : 14);
       g.fillStyle = 'rgba(14,21,32,.82)'; g.fillRect(lay.x0 + 4, ty - 12, Math.min(tw + 10, lay.x1 - lay.x0 - 8), 17);
       g.fillStyle = PD ? '#fdba74' : '#fca5a5'; g.textAlign = 'left'; g.fillText(t, lay.x0 + 9, ty + 1); }
-    // 賣點（回測有效的風險警示）：綠色倒三角＋「賣」，在 K 線上方
+    // 風險提醒（高檔爆量長黑，不是賣點）：橘色倒三角＋「!」，在 K 線上方
     const SL = OWN && !this.data.mini ? this.data.sells : null; /* 風險提醒只在大圖顯示 */ if (SL) for (let i = a; i < b; i++) {
       const t = SL[rows[i].d]; if (!t) continue; const x = X(i), sz = Math.max(7, Math.min(11, bw * 0.7)), y = Y(rows[i].h) - 10 - (TR[i] === 'dn' ? 6 + off : 0);
       g.beginPath(); g.moveTo(x, y); g.lineTo(x - sz, y - sz * 1.6); g.lineTo(x + sz, y - sz * 1.6); g.closePath();
@@ -301,7 +301,7 @@
       return `<b class="ctr">▽! 高檔爆量長黑</b>${day}<p>股價在高檔、成交量放大、收長黑 K。</p>`
         + `<p class="ctm">判斷條件（三個都成立）：前一天收盤在前 55 個交易日最高收盤的 95% 以上；當天成交量超過前 20 日平均量的 2.5 倍；收盤比開盤跌超過 3%。</p>`
         + (now ? `<p class="ctm">這一天：${now}。</p>` : '')
-        + `<p class="ctm">回測：之後 20 天內大跌 15% 以上的機率 26%（平常 19%），60 天後的中位數比大盤差約 2.5%。</p>`
+        + `<p class="ctm">回測（2015–2026）：之後 20 個交易日內大跌 15% 以上的機率比平常高，60 天後的表現也比較差；但大多數時候沒有大跌。</p>`
         + `<p><b>這是風險提醒，不是賣點</b>：突破新高的買賣規則不會因為它賣出。</p>`; }
     if (h.k === 'brk') { const pend = h.col === '#6b7280' || h.col === '#f97316', blk = h.col === '#6b7280';
       const head = h.txt ? escH(h.txt) : h.dir > 0 ? '買點' : '賣點';

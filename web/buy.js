@@ -66,19 +66,19 @@
     return { list: list.filter(x => x.types.size), todayPlan, liveInfo, P0, open, t };
   }
 
-  // ---------- 今日賣點（收盤後的計畫） ----------
+  // ---------- 今日風險提醒（收盤後的計畫；高檔爆量長黑等，不是賣點） ----------
   let SF = LS.get('sellFilter2', ['top']);
   function renderSells() {
     const P0 = PLANS[0]; const box = $('#slist'); if (!box) return; const T = window.SellSig ? SellSig.TYPES : {};
     const L = (P0 && P0.sells) || [];
-    $('#ssub').innerHTML = P0 ? `${esc(P0.d)} 收盤後算出來的（上市股票）。綠色是回測有效的風險警示，灰色是常見但回測沒用的。` : '';
+    $('#ssub').innerHTML = P0 ? `${esc(P0.d)} 收盤後算出來的（上市股票）。橘色是回測有效的風險提醒（<b>不是賣點</b>，買賣規則不會因為它賣出），灰色是常見但回測沒用的。` : '';
     const cnt = {}; for (const x of L) for (const t of x.types) cnt[t] = (cnt[t] || 0) + 1;
-    $('#stypes').innerHTML = Object.entries(T).map(([k, t]) => `<label class="tchip ${SF.includes(k) ? 'on' : ''}" style="--c:${t.good ? '#16a34a' : '#64748b'}" title="${esc(t.stat)}"><input type="checkbox" data-st="${k}" ${SF.includes(k) ? 'checked' : ''}>${t.name}<b>${cnt[k] || 0}</b>${t.good ? '<i>回測有效</i>' : ''}</label>`).join('');
+    $('#stypes').innerHTML = Object.entries(T).map(([k, t]) => `<label class="tchip ${SF.includes(k) ? 'on' : ''}" style="--c:${t.good ? '#f59e0b' : '#64748b'}" title="${esc(t.stat)}"><input type="checkbox" data-st="${k}" ${SF.includes(k) ? 'checked' : ''}>${t.name}<b>${cnt[k] || 0}</b>${t.good ? '<i style="color:#fbbf24">風險提醒</i>' : ''}</label>`).join('');
     const F = L.filter(x => x.types.some(t => SF.includes(t)));
     $('#scnt').textContent = F.length ? F.length + ' 檔' : '';
-    box.innerHTML = F.length ? `<div class="scroll"><table class="tbl"><tr><th>股票</th><th>賣點</th><th>收盤</th><th>漲跌</th><th>現價</th><th>20日均成交值</th><th></th></tr>${F.map(x => { const q = Q[x.code] || {}; const chg = q.price && q.prev ? q.price / q.prev - 1 : NaN;
-      return `<tr><td><a href="chart.html#${esc(x.code)}">${esc(x.name)} ${esc(x.code)}</a></td><td>${x.types.map(t => `<span class="tag ${T[t] && T[t].good ? 'sgood' : 'sgray'}" title="${esc(T[t] ? T[t].stat : '')}">▼ ${esc(T[t] ? T[t].name : t)}</span>`).join(' ')}</td><td>${fmt(x.close)}</td><td class="${cls(x.chg)}">${pct(x.chg, 2)}</td><td class="${cls(chg)}">${q.price ? `${fmt(q.price)}（${pct(chg, 2)}）` : '—'}</td><td>${(x.val20 / 1e8).toFixed(1)} 億</td><td><a class="btnlink ghostlink" href="pulse.html#${esc(x.code)}">把脈</a></td></tr>`; }).join('')}</table></div>`
-      : `<p class="muted">${P0 && !P0.sells ? '賣點從下一次收盤更新後開始有資料。' : '目前選的賣點類型今天沒有股票。'}</p>`;
+    box.innerHTML = F.length ? `<div class="scroll"><table class="tbl"><tr><th>股票</th><th>訊號</th><th>收盤</th><th>漲跌</th><th>現價</th><th>20日均成交值</th><th></th></tr>${F.map(x => { const q = Q[x.code] || {}; const chg = q.price && q.prev ? q.price / q.prev - 1 : NaN;
+      return `<tr><td><a href="chart.html#${esc(x.code)}">${esc(x.name)} ${esc(x.code)}</a></td><td>${x.types.map(t => `<span class="tag ${T[t] && T[t].good ? 'srisk' : 'sgray'}" title="${esc(T[t] ? T[t].stat : '')}">${T[t] && T[t].good ? '▽!' : '▼'} ${esc(T[t] ? T[t].name : t)}</span>`).join(' ')}</td><td>${fmt(x.close)}</td><td class="${cls(x.chg)}">${pct(x.chg, 2)}</td><td class="${cls(chg)}">${q.price ? `${fmt(q.price)}（${pct(chg, 2)}）` : '—'}</td><td>${(x.val20 / 1e8).toFixed(1)} 億</td><td><a class="btnlink ghostlink" href="pulse.html#${esc(x.code)}">把脈</a></td></tr>`; }).join('')}</table></div>`
+      : `<p class="muted">${P0 && !P0.sells ? '風險提醒從下一次收盤更新後開始有資料。' : '目前選的類型今天沒有股票。'}</p>`;
     document.querySelectorAll('[data-st]').forEach(c => c.onchange = () => { SF = [...document.querySelectorAll('[data-st]:checked')].map(x => x.dataset.st); LS.set('sellFilter2', SF); renderSells(); });
   }
 

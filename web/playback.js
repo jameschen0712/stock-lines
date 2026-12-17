@@ -17,7 +17,7 @@
   const RN = { A: '強勢股急殺', B: '超跌跳空', P: '恐慌反轉日' }, TP = { A: 0.05, B: 0.03, P: 0.05 };
   const HOW = { A: '近一個月漲幅排在前 20% 的強勢股，卻跌到 26 日均線下 10% 以上', B: '跌到 26 日均線下 10% 以上、大盤在 60 日線下，當天最低價還高於前一天最高價（跳空沒回補）', P: '同一天 30 檔以上股票超跌後一起收長紅（恐慌反轉日），這檔是成交值最大的前 10 檔' };
   const STAT = { A: '回測 337 筆，勝率 95%，平均 +4.2%，最差 −18%', B: '回測 1,353 筆，勝率 97%，平均 +2.1%，最差 −33%', P: '回測 158 筆，勝率 96%，平均 +4.3%，最差 −18%' };
-  const SELLN = { top: '高檔爆量長黑', fade: '過熱後轉弱', hot: '過熱' };
+  const SELLN = { top: '高檔爆量長黑', fade: '過熱後轉弱', hot: '過熱' }; // 伺服器只回傳 top（風險提醒，不是賣點）
 
   async function boot() { const { data } = await sb.auth.getSession(); if (!data.session) { $('#login').classList.remove('hidden'); return; } $('#login').classList.add('hidden'); $('#app').classList.remove('hidden'); init(); }
   $('#loginForm').addEventListener('submit', async e => { e.preventDefault(); const { error } = await sb.auth.signInWithPassword({ email: (v => v.includes('@') ? v : v + '@gumai.tw')($('#email').value.trim()), password: $('#password').value }); if (error) { $('#loginErr').textContent = '帳號或密碼不正確'; return; } boot(); });
@@ -157,7 +157,7 @@
           if (i > pos.i && r.ro >= pos.tp) sell(i, r.ro, '開盤就超過停利價，開盤賣', `今天開盤 ${fmt(r.ro)} 就已經超過停利價 ${fmt(pos.tp)}，照規則<b>開盤直接賣</b>。`);
           else if (r.rh >= pos.tp) sell(i, pos.tp, `碰到停利價 ${fmt(pos.tp)} 賣出`, `今天最高 ${fmt(r.rh)}，碰到停利價 <b>${fmt(pos.tp)}</b>，掛的停利單成交。`);
           else if (held >= 20) sell(i, r.rc, '抱滿 20 個交易日，收盤賣', `已經抱了 20 個交易日還沒碰到停利價，照規則<b>收盤賣出</b>，不再等。`);
-          else if (sells[d] && sells[d].length) LOG.push({ i, t: '警示', note: `出現賣點（${sells[d].map(t => SELLN[t] || t).join('、')}）：大跌機率比平常高，短線單照停利規則處理` });
+          else if (sells[d] && sells[d].length) LOG.push({ i, t: '警示', note: `風險提醒（${sells[d].map(t => SELLN[t] || t).join('、')}，不是賣點）：之後大跌的機率比平常高，短線單照停利規則處理` });
         } else if (held >= 40) sell(i, r.rc, '波段抱滿 40 個交易日，收盤賣', `波段買點規則是<b>抱 40 個交易日收盤賣</b>，中間不停損也不停利；今天到期。`);
       }
       // 3. 今天收盤出現的買點

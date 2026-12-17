@@ -7,7 +7,7 @@
 <title>股脈｜今日買點</title>
 <meta name="claude:search" content="股脈今日買點：列出今天出現買點的台股，分成上班族波段買點（13:00 尾盤買、抱 40 個交易日）與短線買點（隔天開盤買），每檔附理由，點開可直接看 K 線走勢與指標。深色看盤風格。">
 <link rel="stylesheet" href="style.css">
-<link rel="stylesheet" href="today.css">
+<link rel="stylesheet" href="today.css?v=20261217ss">
 </head>
 <body>
 <div id="login" class="screen hidden">
@@ -64,20 +64,21 @@
   </section>
 
   <section class="block" id="sellBlock">
-    <h2>今日賣點 <span class="count" id="scnt"></span></h2>
+    <h2>今日風險提醒 <span class="count" id="scnt"></span></h2>
     <p class="muted small" id="ssub"></p>
     <details class="explain">
-      <summary>每種賣點是什麼意思？有沒有用？</summary>
+      <summary>這些訊號是什麼意思？是賣點嗎？</summary>
+      <p class="small"><b>這裡沒有賣點。</b>照規則的賣點只有：月線跌破季線、賺過 30% 後 K 棒連 2 天多頭整理、賺過 50% 後連 2 天收在月線下且 K 棒不是多頭強、大盤跌破 120 日線 3% 全部出場、急跌買進的部位在大盤站回季線時出場——這些會出現在「今日」頁的導師建議和開盤的單。下面列的只是給手上有股票的人看的提醒。</p>
       <div class="scroll"><table class="tbl xtbl">
-        <tr><th>賣點</th><th>白話說明</th><th>歷史回測（2015–2026，前後兩段都看）</th><th>建議</th></tr>
-        <tr><td><span class="tag sgood">▼ 高檔爆量長黑</span></td><td>股價在近期高點附近，突然爆出 2.5 倍以上的量、收一根跌 3% 以上的黑 K。</td><td>之後 20 個交易日內大跌 15% 以上的機率是平常的 1.5～1.7 倍；40 個交易日後 55～57% 是跌的</td><td rowspan="3"><b class="ok2">回測有效（風險警示）</b>：手上有的話，先賣一半鎖住獲利，剩下的設防守價</td></tr>
-        <tr><td><span class="tag sgood">▼ 過熱後轉弱</span></td><td>漲到離 26 日均線 20% 以上的過熱區，接著跌破 5 日線。</td><td>之後 20 個交易日內大跌 15% 以上的機率是平常的 1.8～2.3 倍</td></tr>
-        <tr><td><span class="tag sgood">▼ 過熱</span></td><td>股價第一次漲到離 26 日均線 25% 以上。</td><td>大跌機率約平常的 2.2 倍；但平均報酬仍是正的（少數會繼續大漲），所以是「不要追、可以先賣一部分」</td></tr>
+        <tr><th>訊號</th><th>白話說明</th><th>歷史回測（2015–2026）</th><th>建議</th></tr>
+        <tr><td><span class="tag srisk">▽! 高檔爆量長黑</span></td><td>股價在近期高點附近，突然爆出 2.5 倍以上的量、收一根跌 3% 以上的黑 K。</td><td>之後 20 個交易日內大跌 15% 以上的機率比平常高，60 天後的表現也比較差；但大多數時候沒有大跌</td><td><b>風險提醒，不是賣點</b>：買賣規則不會因為它賣出，照規則續抱；只是提醒你這檔近期波動可能變大</td></tr>
+        <tr><td><span class="tag sgray">▼ 過熱後轉弱</span></td><td>漲到離 26 日均線 20% 以上的過熱區，接著跌破 5 日線。</td><td rowspan="2">之後波動大、大跌的機率較高，但 60 天平均報酬並沒有比較差（強勢股常常一路過熱）</td><td rowspan="2" class="muted">2026-12 重新回測後<b>不再當賣點</b>，只當參考</td></tr>
+        <tr><td><span class="tag sgray">▼ 過熱</span></td><td>股價第一次漲到離 26 日均線 25% 以上。</td></tr>
         <tr><td><span class="tag sgray">▼ 短線翻空</span></td><td>K 線圖上的短線由多轉空。</td><td rowspan="3">之後的報酬、大跌機率都和繼續抱差不多</td><td rowspan="3" class="muted">常見但回測沒用，<b>只當參考，不要單靠它賣</b></td></tr>
         <tr><td><span class="tag sgray">▼ 跌破20日線</span></td><td>收盤從 20 日線上跌到線下。</td></tr>
         <tr><td><span class="tag sgray">▼ 跌破20日低點</span></td><td>收盤跌破近 20 個交易日最低的收盤價。</td></tr>
       </table></div>
-      <p class="muted small">放空：我們測過 19 種訊號拿來放空，扣掉手續費、證交稅和借券費後全部賠錢，所以網站不提供放空點。賣點是給「手上有股票的人」看的風險提醒。</p>
+      <p class="muted small">放空：我們測過 19 種訊號拿來放空，扣掉手續費、證交稅和借券費後全部賠錢，所以網站不提供放空點。</p>
     </details>
     <div class="fl" id="stypes"></div>
     <div id="slist"></div>
@@ -97,11 +98,11 @@
 <script src="config.js"></script>
 <script src="auth.js"></script>
 <script src="linesapi.js?v=20261216pf"></script>
-<script src="chart.js?v=20261217ux"></script>
-<script src="sellsig.js"></script>
+<script src="chart.js?v=20261217ss"></script>
+<script src="sellsig.js?v=20261217ss"></script>
 <script src="minichart.js"></script>
 <script src="strategies.js"></script>
-<script src="buy.js"></script>
+<script src="buy.js?v=20261217ss"></script>
 <script src="mnav.js"></script>
 </body>
 </html>

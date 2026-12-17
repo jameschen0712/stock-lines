@@ -286,9 +286,9 @@ export function diagnose({ q, bars, ix, taiex, inst, cred, peers, hold, plan, st
   if (H && hold.target && price >= hold.target) alerts.push(`到達目標價 ${fmt(hold.target)}`);
   if (H && hold.alert && q.low != null && q.high != null && live && q.low <= hold.alert && q.high >= hold.alert) alerts.push(`碰到提醒價 ${fmt(hold.alert)}`);
 
-  // 賣點（shared/sellsig.js；回測有效的才變成建議，常見但沒用的只標示）
+  // 風險提醒（shared/sellsig.js；回測有效的 top 才列出來提醒，不是賣點；常見但沒用的只標示）
   let sells = []; try { sells = SellSig.detect(C, B.map(r => r.o), B.map(r => r.v), n, L.sig[n] === 'sell'); } catch (e) {}
-  if (H && SellSig.good(sells).length) alerts.push(`出現賣點：${SellSig.good(sells).map(t => SellSig.TYPES[t].name).join('、')}`);
+  if (H && SellSig.good(sells).length) alerts.push(`風險提醒（不是賣點）：${SellSig.good(sells).map(t => SellSig.TYPES[t].name).join('、')}`);
 
   return {
     sells,
@@ -370,19 +370,6 @@ export function advise(cards, market, plan, cap = MENTOR_CAP) {
     const H = c.hold, I = c.ind, w = H.value / total, sp = I.sp || null;
     const caveat = H.byRule ? '' : CAVEAT; // 分不出是不是照買點買的，一律加這句
     const concTxt = w > cap + 0.02 ? `這檔占你持股 ${Math.round(w * 100)}%，偏集中` : '';
-    const gs = SellSig.good(c.sells || []);
-    if (gs.length) {
-      let sh = Math.floor(H.shares / 2); if (sh >= 1000) sh = Math.floor(sh / 1000) * 1000; if (sh < 1) sh = H.shares;
-      const T = SellSig.TYPES; const nm = gs.map(t => T[t].name).join('、'); const gain = c.price / H.cost - 1;
-      items.push({ kind: 'sellsig', level: gs.includes('top') || gs.includes('fade') ? 'red' : 'yellow', code: c.code, name: c.name, sh, price: c.price, caveat,
-        short: `出現賣點（${nm}），今天賣一半（${fmt(sh)} 股）`,
-        title: `${c.name} 出現賣點：${nm}`,
-        action: `今天賣一半（${lotsTxt(sh)}，約 ${fmt(Math.round(sh * c.price))} 元）${gain > 0 ? '，先鎖住獲利' : ''}；剩下的設防守價 ${fmt(rnd(Math.min(c.price * 0.92, I.m20)))}，跌破再賣。`,
-        why: gs.map(t => `${T[t].name}：${T[t].stat}`).join('。') + '。這是風險變高的訊號，不是一定會跌；所以建議先賣一半，而不是全部賣掉。',
-        history: '回測（2015–2026）：常見的賣點（三線翻空、跌破 20 日線）之後的報酬和繼續抱差不多；「過熱」「過熱後轉弱」之後波動很大，但 60 天平均反而比大盤多賺，所以不當賣點。只有「高檔爆量長黑」之後大跌的機率明顯變高。',
-        ifWrong: '如果賣掉後繼續漲，你還有一半在手上；如果之後大跌，你已經先收回一半。' });
-      continue;
-    }
     // 突破新高的三種賣法（什麼條件算賣點沒有改；這裡只分清楚「哪一天出現的」）：
     //   (甲) 月線（20 日線）跌破季線（60 日線）；(乙) 最高賺過 30%：K 棒連 2 天多頭整理；(丙) 最高賺過 50%：連 2 天「收盤低於 20 日線、K 棒不是多頭強」
     //   (乙)(丙) 前後段互考沒有通過「兩段都贏 1 個百分點」，屬於報酬不輸、回檔略小、大賺的交易吐回比較少。
@@ -428,6 +415,19 @@ export function advise(cards, market, plan, cap = MENTOR_CAP) {
         history: '', ifWrong: '' });
       continue;
     }
+    // 高檔爆量長黑（shared/sellsig.js 的 top）：回測有效的「風險提醒」，不是賣點——不叫人賣、沒有股數，也不會擋掉上面照規則的賣點
+    const gs = SellSig.good(c.sells || []);
+    if (gs.length) {
+      const T = SellSig.TYPES; const nm = gs.map(t => T[t].name).join('、');
+      items.push({ kind: 'risk', level: 'yellow', code: c.code, name: c.name, price: c.price,
+        short: `風險提醒：${nm}（不是賣點，照規則續抱）`,
+        title: `${c.name} 出現風險提醒：${nm}`,
+        action: '不用因為這個賣。照「突破新高」的賣法處理（月線跌破季線、賺過 30%／50% 後轉弱、大盤濾網），這幾種出現才賣。',
+        why: gs.map(t => `${T[t].name}：${T[t].stat}`).join('。') + '。' + (concTxt ? `另外，${concTxt}。` : ''),
+        history: '回測（2015–2026）：常見的賣點（三線翻空、跌破 20 日線）之後的報酬和繼續抱差不多；「過熱」「過熱後轉弱」之後波動很大，但 60 天平均並沒有比較差，所以不當賣點。「高檔爆量長黑」之後大跌的機率比較高，但大多數時候沒有大跌，所以只當風險提醒。',
+        ifWrong: '' });
+      continue;
+    }
     // 集中度：只提醒，不叫人賣（使用者的決定；所以沒有股數、沒有「帶入賣出」）
     if (concTxt) items.push({ kind: 'conc', level: 'yellow', code: c.code, name: c.name, w, short: concTxt, title: `${c.name} 占你持股 ${Math.round(w * 100)}%，偏集中`,
       action: '不用因為這個賣。這只是提醒，不是賣出訊號。',
@@ -440,7 +440,7 @@ export function advise(cards, market, plan, cap = MENTOR_CAP) {
   if (MK && MK.stop120 && C.some(c => !(c.hold.dip || c.code === '0050'))) items.unshift({ kind: 'mkstop', level: 'red', short: '大盤跌破 120 日線 3%，持股全部出場', caveat: C.some(c => !(c.hold.dip || c.code === '0050') && !c.hold.byRule) ? CAVEAT_ALL : '', title: `大盤跌破 120 日線（約 ${fmt(Math.round(MK.ma120))}）3%`, action: '照「突破新高」的大盤濾網：持股全部出場、先不買，等大盤站回 120 日線再開始。',
     why: '大盤濾網是這套規則裡唯一能明顯降低回檔的部分（回測裡加了它，最大回檔明顯變小，報酬還變高；加了之後最大回檔仍約 −33%～−39%）。', history: '', ifWrong: '如果出場後大盤馬上反彈，等站回再進場，少賺一段是為了避開大跌。' });
   // 同一檔只留一條：有賣出類的建議（賣點、月線跌破季線、大盤濾網全部出場…）就不再另外提醒「偏集中」，免得一句說賣、一句說不用動
-  const SELLK = new Set(['sellsig', 'brksell', 'dipsell', 'switch']);
+  const SELLK = new Set(['brksell', 'dipsell', 'switch']);
   const allOut = items.some(x => x.kind === 'mkstop'), sellCodes = new Set(items.filter(x => SELLK.has(x.kind) && x.code).map(x => x.code)), used = new Set(), out = [];
   for (const x of items) { if (x.kind === 'conc' && (allOut || sellCodes.has(x.code))) continue;
     if (x.code && x.kind !== 'dipsell') { if (used.has(x.code)) continue; used.add(x.code); } out.push(x); }

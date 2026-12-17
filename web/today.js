@@ -288,7 +288,7 @@
     const inOrd = x => !!ORDSET && (x.kind === 'mkstop' || x.kind === 'dipsell' || (x.kind === 'dipbuy' && ORDSET.dip) || (x.kind === 'brksell' && !x.pending && ORDSET.codes.has(x.code)));
     const today = x => { if (inOrd(x)) return x.kind === 'dipbuy' ? `已經列在上面的單（${ORDSET.day}開盤買）` : `已經列在上面的單（${ORDSET.day}開盤賣）`; /* 同一件事不講第二次；原因和細節還是可以點開看 */ if (x.short) return x.short;
       if (x.kind === 'conc' || x.kind === 'trim') return '這檔占你持股比例偏高（提醒，不用賣）';
-      if (x.kind === 'sellsig') return `出現賣點，今天賣一半（${fmt(x.sh, 0)} 股）`;
+      if (x.kind === 'risk' || x.kind === 'sellsig') return '風險提醒（高檔爆量長黑），不是賣點，照規則續抱';
       if (x.kind === 'switch') return '今天可以賣出，換到強勢股';
       if (x.kind === 'switch-wait') return '今天續抱，不殺低換股';
       if (x.kind === 'hold') return '今天不用動，續抱';

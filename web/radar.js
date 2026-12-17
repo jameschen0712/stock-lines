@@ -22,11 +22,12 @@
   // ---------- 今日買點（突破新高）：用即時價判斷 ----------
   const tnow = () => { const t = new Date(Date.now() + 8 * 3600e3); return { hm: t.toISOString().slice(11, 16), wd: t.getUTCDay(), date: t.toISOString().slice(0, 10) }; };
   const mOpen = () => { const t = tnow(); return t.wd >= 1 && t.wd <= 5 && t.hm >= '08:55' && t.hm <= '13:35'; };
-  const bCands = () => !NEAR ? [] : NEAR.brkAll || ((NEAR.brk && NEAR.brk.list) || []).map(z => [z[0], z[1], z[2], z[3], null, z[4], z[5]]);
+  const BP = window.BrkPts; // 買點的判斷和模擬投資頁共用 web/brkpts.js
+  const bCands = () => BP.cands(NEAR);
   // 上一個收盤才出現的新買點（daily_plan 的 strat.near.brkNew，每日更新照 K 線圖同一套狀態機算好，見 updater/brkheld.js）：
   //   每列 [代號, 名稱, 收盤（原始價）, 20 日均成交值, 新股 1/0, 收漲停 1/0, 週三線 1/0/−1]。
   //   brkAll 是「還差一點」的基準表，排除了上一個收盤已經創新高的股票，所以這些股票要從這裡拿，不然雷達上哪一區都看不到。舊資料沒有 brkNew 就是 null
-  const bNew = () => NEAR && NEAR.brkNew && NEAR.brkNew.d === D && Array.isArray(NEAR.brkNew.list) ? NEAR.brkNew.list : null;
+  const bNew = () => BP.brkNew(NEAR, D);
   const lp = code => { const q = BQ[code]; return q && q.price && q.date === tnow().date.replace(/-/g, '') ? q.price : null; };
   async function bQuotes() { const L = [...new Set(['t00', ...(bNew() || []).map(z => z[0]), ...bCands().map(z => z[0]), ...(heldList() || []).map(z => z[0])])]; const out = {}; BLOAD = true;
     const parts = []; for (let i = 0; i < L.length; i += 80) parts.push(L.slice(i, i + 80)); /* 各批同時問（以前一批一批等） */
@@ -38,29 +39,19 @@
   //   每列 [代號, 名稱, 買點日, 買進價（買點隔天開盤的原始價）, 上一個收盤, 20 日均成交值, 買點當時是新股 1/0, 收盤低於這個價就出現賣點]，已先篩到上一個收盤離買進價 ±12% 內；這裡用即時價篩 ±5%
   //   後面四欄（新的每日更新才有）：[…, 買點後第幾個交易日（買點隔天算第 1 天）, 上一個收盤 ≥ 月線 1/0, 上一個收盤的 K 棒狀態 0–3（−1 資料不足）, 買進後最高曾賺比例]
   //   用來分成「① 歷史成績和準時買差不多」「② 歷史成績比較差」兩類（條件和回測研究相同，都看上一個收盤那天）；舊資料沒有這四欄就不分類、照原樣列
-  let HALL = false, HSIDE = LS.get('radarHeldSide', 'all'), HORDER = [], HOPEN2 = false; const HNEAR = 0.05, HTOP = 20, HDAYS = 20, HMAXUP = 0.1;
-  const heldList = () => (NEAR && NEAR.brkHeld && Array.isArray(NEAR.brkHeld.list)) ? NEAR.brkHeld.list : null;
+  let HALL = false, HSIDE = LS.get('radarHeldSide', 'all'), HORDER = [], HOPEN2 = false; const HTOP = 20;
+  const heldList = () => BP.heldList(NEAR);
   const NEWTAG = '新股（大賠機率約老股 1.7 倍）';
-  const hasLate = z => z.length >= 12 && Number.isFinite(z[8]) && Number.isFinite(z[10]);
-  // 不符合「和準時買差不多」的是哪幾條（空陣列＝四條都符合）
-  function lateWhy(z) { const w = [], k = z[8], st = z[10], mx = z[11];
-    if (k > HDAYS) w.push(`買點後過了 ${k} 天`);
-    if (!z[9]) w.push('收盤跌破月線');
-    if (st !== 0) w.push(st === 1 ? 'K 棒多頭整理' : st === 2 ? 'K 棒空頭反彈' : st === 3 ? 'K 棒空頭' : z[6] ? '新股，資料不足以判斷' : 'K 棒資料不足');
-    if (Number.isFinite(mx) && mx >= HMAXUP) w.push(`買點後漲過 ${Math.floor(mx * 100 + 1e-6)}% 又跌回`);
-    return w; }
+  const hasLate = BP.hasLate; // 不符合「和準時買差不多」的是哪幾條：BP.lateWhy（空陣列＝四條都符合）
   function heldView(skip, vv, anyLive) {
     const title = '買點已過、現價離買進價 5% 以內';
     const src = heldList(), late = !!src && src.some(hasLate);
     const note = `<p class="muted small">這些股票照規則的買點已經過了、還沒出現賣點。規則是「買點隔天開盤買」；回測（2016–2026）比較過晚幾天才進場的成績，${late ? '分成下面兩類' : '分類會在下一次收盤更新後（約 17:00）出現'}。這些統計的樣本彼此重疊很多，只能看方向，1 個百分點以內的差別不要當真。這不是買進建議。買進價是買點隔天的實際開盤價，中間有除權息的沒有還原。</p>`;
     HORDER = []; if (!src) return `<h3>${title}</h3>${note}<p class="muted small">這份名單會在下一次收盤更新後（約 17:00）出現。</p>`;
-    const A = []; for (const z of src) { const c = z[0]; if (skip.has(c)) continue; /* 上面幾區已經列的不重複 */ const p = lp(c) ?? z[4]; let b = z[2], bp = z[3], sold = null; const H = HOLD[c];
-      /* 顯示出來的會再向 K 線圖確認一次（有今天盤中那一根）：今天出現賣點的標出來；對不上的不列 */
-      if (H && H.b) { if (H.s && H.s > H.b) { if (H.b !== z[2] || H.s <= D) continue; sold = H.s; } else if (H.b !== z[2]) { if (!H.bp) continue; b = H.b; bp = H.bp; } else if (H.bp) bp = H.bp; }
-      const d = p / bp - 1; if (!(Math.abs(d) <= HNEAR)) continue;
-      /* 分類用的四欄是照名單上那個買點算的；買點日對不上（很少見）或這一列沒有四欄，就放第二類並說明 */
-      const why = !late ? null : b !== z[2] || !hasLate(z) ? ['買點日和名單不同，下次收盤更新後才分類'] : lateWhy(z);
-      A.push({ z, c, p, b, bp, d, sold, why }); }
+    const A = []; for (const z of src) { const c = z[0]; if (skip.has(c)) continue; /* 上面幾區已經列的不重複 */ const p = lp(c) ?? z[4];
+      /* 顯示出來的會再向 K 線圖確認一次（有今天盤中那一根）：今天出現賣點的標出來；對不上的不列。分類用的四欄是照名單上那個買點算的；買點日對不上（很少見）或這一列沒有四欄，就放第二類並說明 */
+      const k = BP.heldPick(z, p, HOLD[c], D, late); if (!k) continue;
+      A.push({ z, c, p, ...k }); }
     A.sort((x, y) => Math.abs(x.d) - Math.abs(y.d) || y.z[5] - x.z[5]); /* 離買進價最近的排前面 */
     const lo = A.filter(x => x.d < 0), hi = A.filter(x => x.d >= 0), F = HSIDE === 'lo' ? lo : HSIDE === 'hi' ? hi : A;
     const row = x => { const z = x.z, thr = z[7], thrOk = Number.isFinite(thr) && thr > 0;
@@ -91,16 +82,16 @@
     const BN = bNew() || [], BNS = new Set(BN.map(z => z[0])); /* 上一個收盤的新買點：只放在「上一個交易日收盤出現的買點」那一區，其他區不重複 */
     const C = bCands().filter(z => !BNS.has(z[0])); if (!C.length && !BN.length) return '<p class="muted small">今日買點的基準價會在下一次收盤更新後出現。</p>';
     const anyLive = C.some(z => lp(z[0])) || BN.some(z => lp(z[0])); const ixp = lp('t00');
-    const L = C.map(z => { const p = lp(z[0]) ?? z[5]; const t2 = z[4] != null ? z[4] : T2060[z[0]]; const ok = p > z[2] && p > z[3] && Number.isFinite(t2) && p > t2 && !(STL[z[0]] === 2) && !(STL[z[0]] == null && z[7] === 1); /* K 棒還在空頭反彈的不算 */ const pend = p > z[2] && p > z[3] && t2 === undefined; /* 月線在季線上的價位還在讀 */ return { z, p, ok, pend, chg: z[5] ? p / z[5] - 1 : null, gap: p / z[2] - 1 }; });
+    const L = C.map(z => { const p = lp(z[0]) ?? z[5]; const t2 = z[4] != null ? z[4] : T2060[z[0]]; const { ok, pend } = BP.candOk(z, p, t2, STL[z[0]]); /* K 棒還在空頭反彈的不算；pend：月線在季線上的價位還在讀 */ return { z, p, ok, pend, chg: z[5] ? p / z[5] - 1 : null, gap: p / z[2] - 1 }; });
     /* 照規則是不是早就買了、還在持有中（K 線圖的持有狀態機）：持有中的今天再創新高不是新買點，不標 ★ */
     const refD = c => lp(c) ? tnow().date : D; L.forEach(x => { x.hs = holdState(x.z[0], refD(x.z[0])); });
     const hit = L.filter(x => x.ok).sort((a, b) => b.z[6] - a.z[6]); const hitNew = hit.filter(x => x.hs === 'new'), hitHold = hit.filter(x => x.hs === 'hold' || x.hs === 'sold'), hitY = L.filter(x => x.hs === 'yday').sort((a, b) => b.z[6] - a.z[6]), hitWait = hit.filter(x => x.hs === 'wait');
     const top10 = new Set(hitNew.slice(0, 10).map(x => x.z[0])); /* ★ 照策略：新買點裡成交值前 10 */
     const wkv = c => WK3[c] === 1 ? 0 : WK3[c] === 0 ? 2 : 1; for (const A of [hitNew, hitWait]) A.sort((a, b) => wkv(a.z[0]) - wkv(b.z[0]) || b.z[6] - a.z[6]); /* 週三線翻多的排前面 */ { const far = x => { const H = HOLD[x.z[0]]; return x.hs === 'hold' && H && H.bp ? x.p / H.bp - 1 : 9; }; hitHold.sort((a, b) => far(a) - far(b) || b.z[6] - a.z[6]); } /* 離買進價最近的排前面 */ PENDC = L.filter(x => x.pend || (x.p > x.z[2] && x.p > x.z[3])).map(x => x.z[0]); const nPend = L.filter(x => x.pend).length;
     const near = L.filter(x => !x.ok && !x.pend && x.gap > -0.03 && x.p > x.z[3]).sort((a, b) => b.gap - a.gap).slice(0, 15);
-    let mk = ''; if (MK) { const ix = ixp || MK.close; const stop = ix < MK.ma120 * 0.97, up = ix > MK.ma60;
+    let mk = ''; if (MK) { const ix = ixp || MK.close; const { stop, up } = BP.mkState(MK, ix);
       mk = stop ? `<b class="dnc">大盤濾網：加權 ${fmt(ix, 0)} 在 120 日線 3% 以下（約 ${fmt(MK.ma120 * 0.97, 0)}），收盤如果還在下面，今天不買，名單只供觀察。</b>` : !up ? `<b class="dnc">大盤濾網：加權 ${fmt(ix, 0)} 在季線（約 ${fmt(MK.ma60, 0)}）下，收盤如果還在下面，今天不買。</b>` : `<b class="upc">大盤濾網通過（加權 ${fmt(ix, 0)}）：收盤還成立的話，照規則明天開盤買 ★ 的股票。</b>`;
-      if (ix < MK.ma60 * 0.9) mk += '<br>急跌買進：加權比季線低 10% 以上，收盤還在下面的話，空手的錢可以平均買成交值前 10 大。'; }
+      if (BP.mkState(MK, ix).dip) mk += '<br>急跌買進：加權比季線低 10% 以上，收盤還在下面的話，空手的錢可以平均買成交值前 10 大。'; }
     const vv = v => v >= 1e8 ? fmt(v / 1e8, 1) + ' 億' : Math.round(v / 1e6) + ' 百萬';
     const row = (x, i, star) => `<div class="bwrap" data-bw="${esc(x.z[0])}"><div class="brow tap" data-chart="${esc(x.z[0])}"><span>${star ? '<b class="upc">★</b> ' : ''}<b>${esc(x.z[1])}</b> <span class="cd">${esc(x.z[0])}</span><span class="sub">${holdTag(x)}${WK3[x.z[0]] === 1 ? '<b class="upc">週三線✓</b>｜' : WK3[x.z[0]] === 0 ? '<span class="dnc">週三線✗</span>｜' : WK3[x.z[0]] === 'na' ? `<span class="dnc">${NEWTAG}</span>｜` : ''}${!x.ok && x.gap > 0 ? '<span class="dnc">月線還在季線下</span>｜' : ''}突破價 ${fmt(x.z[2])}｜成交值 ${vv(x.z[6])}</span></span><span class="rn">${fmt(x.p)}</span><span class="rn ${cls(x.chg)}">${pct(x.chg, 2)}</span><span class="rn ${cls(x.gap)}">${pct(x.gap, 1)}</span></div><div class="bmini hidden"><div class="mini"><div class="mtitle muted small"></div><canvas></canvas></div><div class="btns small"><a href="chart.html#${esc(x.z[0])}">完整走勢 ›</a> <button class="ghost small" data-wl="${esc(x.z[0])}">${WL.has(x.z[0]) ? '已在自選' : '＋自選股'}</button></div></div></div>`;
     const head = `<div class="brow rhead muted small"><span>股票</span><span class="rn">${anyLive ? '現價' : '收盤'}</span><span class="rn">今日</span><span class="rn">比突破價</span></div>`;
@@ -326,10 +317,9 @@
   // 週線三線（上週收完的週 K）：從 K 線 API 讀，同一檔一天只讀一次
   const WK3 = {}, T2060 = {}, STL = {}, HOLD = {}; let PENDC = [];
   // K 線圖的買賣點（brk.b／brk.s，伺服器用個股自己的 K 線算，含持有中的狀態機）：最後一個買點、最後一個賣點
-  const lastBS = B => { const lb = Object.keys(B.b || {}).sort().pop() || null, ls = Object.keys(B.s || {}).sort().pop() || null; return { b: lb, s: ls, bp: lb && B.bp && Number.isFinite(B.bp[lb]) ? B.bp[lb] : null, r: B.st && B.st.hold && B.st.hold.d === lb ? B.st.hold.r : null }; };
+  const lastBS = BP.lastBS;
   // new：照規則今天會買｜hold：早就買了、還沒賣｜sold：今天剛出現賣點（今天不會再買）｜wait：買賣狀態還在讀（或讀不到）
-  function holdState(c, ref) { const H = HOLD[c]; if (H === undefined) return 'wait'; if (!H || !H.b) return 'new';
-    if (H.s && H.s >= ref && H.s > H.b) return 'sold'; if (H.b < ref && !(H.s && H.s > H.b)) return H.b === D ? 'yday' : 'hold'; return 'new'; } /* yday：上一個交易日收盤才出現買點，照規則是今天開盤買 */
+  const holdState = (c, ref) => BP.holdState(HOLD[c], ref, D); /* yday：上一個交易日收盤才出現買點，照規則是今天開盤買 */
   const sd = d => d ? d.replace(/-/g, '/') : '';
   function holdTag(x) { const H = HOLD[x.z[0]]; if (x.hs === 'yday') return `<b class="upc">${sd(H.b)} 收盤出現買點，照規則今天開盤買</b>｜`;
     if (x.hs === 'hold') { const d = H.bp ? x.p / H.bp - 1 : null; return `<b style="color:#f59e0b">買點 ${sd(H.b)}，隔天開盤買進價 ${H.bp ? fmt(H.bp) : '—'}</b>｜${d != null ? `現價比買進價 <b class="${cls(d)}">${pct(d, 1)}</b>` : `照規則那時買到現在 ${Number.isFinite(H.r) ? pct(H.r, 0) : '—'}`}，還沒出現賣點｜`; }

@@ -121,8 +121,8 @@
       </section>
 
       <section class="block"><h2>模擬持股 <span class="count">${P.length ? P.length + ' 檔' : ''}</span></h2>
-        ${P.length ? `${PaperHold.html()}
-          <div id="pulseBox">${pulseCards()}</div>` : '<p class="muted">還沒有模擬持股。可以從「今日買點」或「自選股」按「模擬買進」，或在上面下單。</p>'}
+        ${P.length ? `${PaperHold.html(PaperBuy.html())}
+          <div id="pulseBox">${pulseCards()}</div>` : `<p class="muted">還沒有模擬持股。可以從下面的「今日買點」按「帶入下單」，或在上面下單。</p>${PaperBuy.html()}`}
       </section>
 
       ${SP.length ? `<section class="block vtshort"><h2>放空部位 <span class="count">${SP.length} 檔</span></h2><div class="scroll"><table class="tbl mct"><tr><th>股票</th><th>放空股數</th><th>賣出均價</th><th>現價</th><th>損益</th><th>擔保維持率</th><th></th></tr>${SP.map(p => { const q = Q[p.code] || {}; const sh = -p.shares; const avg = +p.cost / sh; const pl = q.price ? +p.cost - q.price * sh - fee(q.price * sh) : NaN; const k = q.price ? +p.cost * (1 + MARGIN) / (q.price * sh) : NaN;
@@ -142,7 +142,7 @@
         return `<tr><td>第 ${x.season} 期</td><td>${esc(String(x.started_at).slice(0, 10))}</td><td>${x.ended_at ? esc(String(x.ended_at).slice(0, 10)) : '進行中'}</td><td>${fmt(+x.start_cash, 0)}</td><td>${Number.isFinite(end) ? fmt(end, 0) + (x.active ? '<span class="muted small">（目前）</span>' : '') : '—'}</td><td class="${cls(r)}">${pct(r, 2)}</td>${S.admin ? `<td><button class="ghost small dangerlink" data-delseason="${x.id}" data-label="自己的第 ${x.season} 期">刪除</button></td>` : ''}</tr>`; }).join('')}</table></div>
         <button id="newseason" class="ghost small">開新的一期</button></section>
       ${adminHtml()}`;
-    bind(); drawEq(); if (T.code) showInfo(); PaperHold.after();
+    bind(); drawEq(); if (T.code) showInfo(); PaperHold.after(); PaperBuy.after();
   }
 
   // 開盤的單＋導師建議（和「今日」頁同一份畫面 web/ordui.js；持股、現金換成模擬帳戶的，由 /api/paper?pulse=1 算好）
@@ -177,8 +177,7 @@
         `<p class="muted small">「帶入下單」只會把股票、買賣和股數填進下面的下單區，不會自動成交；確認後按下單才算。模擬帳戶沒有預約單，下單一律用最新成交價馬上成交（規則是開盤成交，時間不同價格會有差）。</p>`;
     }
     return `<section class="block vttoday" id="vttoday"><h2>開盤的單＋導師建議 <span class="muted small">模擬帳戶</span></h2>
-      ${body}${dueH}
-      <div id="buyList" class="hidden"></div></section>`;
+      ${body}${dueH}</section>`;
   }
 
   // ---- 一鍵照導師建議做（模擬帳戶專用；不碰真實持股） ----
@@ -259,45 +258,6 @@
     } finally { OCBUSY = false; const b = $('#vtOneClick'); if (b && b.disabled) rerenderToday(); }
   }
 
-  // ---- 今日買點（全部，盤中即時；和「今日買點」頁同一套） ----
-  const BT = { swing: ['波段買點', '#ff1f1f', 1], short: ['短線買點', '#fb923c', 1] }; // 其他四種回測和隨便買差不多，已拿掉
-  let BF = (() => { try { const v = (JSON.parse(localStorage.getItem('vtBF')) || []).filter(k => BT[k]); return v.length ? v : Object.keys(BT); } catch (e) { return Object.keys(BT); } })();
-  let PLANS = null, BQ = {}, BQAT = 0, BMORE = 30, BMODE = (() => { try { return localStorage.getItem('vtBMode') || 'any'; } catch (e) { return 'any'; } })();
-  let BHTML = '', BINFO = '', BRUN = null;
-  const withTimeout = (p, ms, what) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error(what + '逾時')), ms))]);
-  function loadBuys() {
-    const show = () => { const b = $('#buyList'); if (b && BHTML) { b.innerHTML = BHTML; b.querySelectorAll('[data-qbuy]').forEach(qbuy); const m = $('#blmore'); if (m) m.onclick = () => { BMORE += 30; BRUN = null; loadBuys(); }; const r = $('#blretry'); if (r) r.onclick = () => { BQAT = 0; PLANS = null; loadBuys(); }; } const i = $('#blInfo'); if (i) i.textContent = BINFO; };
-    show(); // 先顯示上一次的結果，避免一直「讀取中」
-    if (BRUN) return BRUN.then(show);
-    BRUN = loadBuys0().finally(() => { BRUN = null; }).then(show);
-    return BRUN;
-  }
-  async function loadBuys0() {
-    try {
-      const t = S.now;
-      if (!PLANS) { const { data, error } = await withTimeout(sb.from('daily_plan_public').select('d,signals:data->signals,market:data->market,r20cut:data->r20cut,panicN:data->panicN').order('d', { ascending: false }).limit(2), 20000, '讀取買點'); if (error) throw error; PLANS = data || []; }
-      const P = PLANS.find(p => p.d < t.date), todayPlan = PLANS.find(p => p.d === t.date);
-      const trading = t.dow > 0 && t.dow < 6 && t.hm >= '09:00' && !todayPlan;
-      const LV = trading ? await withTimeout(authFetch(sb, '/api/live').then(r => r.json()), 25000, '盤中買點').catch(() => null) : null; // 盤中買點由伺服器算
-      if (Date.now() - BQAT > 100e3) { const codes = ['t00', ...new Set([...(LV && LV.list ? LV.list.map(x => x.code) : []), ...((todayPlan || PLANS[0] || {}).signals || []).map(s => s.code)])];
-        const r = await withTimeout(authFetch(sb, '/api/quotes?codes=' + codes.slice(0, 1200).join(',')), 25000, '即時報價'); if (!r.ok) throw new Error('即時報價 ' + r.status); BQ = (await r.json()).quotes || {}; BQAT = Date.now(); }
-      let list = [], when = '';
-      if (trading && LV && LV.live && LV.date === t.date) {
-        list = LV.list.map(x => ({ ...x, price: (BQ[x.code] && BQ[x.code].price) || x.price })); when = t.hm < '13:31' ? `盤中即時 ${t.hm}` : '今天收盤';
-      } else { const P1 = todayPlan || PLANS[0]; if (P1) { list = (P1.signals || []).map(s => ({ code: s.code, name: s.name, price: s.close, prev: s.close / (1 + s.chg), val20: s.val20, types: s.types.slice() })); when = `${P1.d} 收盤`; } }
-      const total = +S.account.cash + (S.positions || []).reduce((a, p) => a + pv(p, ((S.quotes || {})[p.code] || {}).price), 0);
-      const per = Math.max(10000, Math.min(total * 0.1, 100000));
-      const rank = x => (x.types.includes('swing') ? 2 : 0) + (x.types.includes('short') ? 1 : 0);
-      const F = list.filter(x => BMODE === 'all' ? BF.length && BF.every(k => x.types.includes(k)) : x.types.some(k => BF.includes(k))).sort((a, b) => rank(b) - rank(a) || b.val20 - a.val20);
-      BINFO = `${when}｜${F.length} 檔`;
-      BHTML = F.length ? `<div class="scroll"><table class="tbl mct"><tr><th>股票</th><th>買點</th><th>現價</th><th>漲跌</th><th>建議買</th><th></th></tr>${F.slice(0, BMORE).map(x => { const q = BQ[x.code] || {}; const px = q.price || x.price; const chg = (q.prev || x.prev) ? px / (q.prev || x.prev) - 1 : NaN; const lots = Math.max(1, Math.floor(per / (px * 1000))); const has = (S.positions || []).some(p => p.code === x.code);
-        return `<tr><td><a href="chart.html#${esc(x.code)}">${esc(x.name)} ${esc(x.code)}</a></td><td>${x.types.filter(k => BT[k]).map(k => `<span class="tag" style="background:${BT[k][1]};color:#fff">${BT[k][0]}</span>`).join(' ')}</td><td>${fmt(px)}</td><td class="${cls(chg)}">${pct(chg, 2)}</td><td>${has ? '已持有' : `${lots} 張`}</td><td><button class="small ghost" data-qbuy="${esc(x.code)}" data-lots="${lots}" data-note="照系統${esc(x.types.filter(k => BT[k]).map(k => BT[k][0]).join('＋'))}">帶入下單</button></td></tr>`; }).join('')}</table></div>
-        ${F.length > BMORE ? `<button id="blmore" class="ghost small">再顯示 30 檔（共 ${F.length}）</button>` : ''}
-        <p class="muted small">灰色買點回測和隨便買差不多，列出來給你練習判斷；紅、橘兩種是回測有效的。完整說明和 K 線在「今日買點」頁。</p>` : '<p class="muted small">目前選的買點類型今天沒有股票。</p>';
-    } catch (e) { BHTML = `<p class="err small">買點讀取失敗：${esc(e.message || e)} <button id="blretry" class="ghost small">重試</button></p>`; BINFO = ''; }
-  }
-  const qbuy = b => b.onclick = () => { T.side = 'buy'; T.code = b.dataset.qbuy; T.unit = 'lot'; T.qty = +b.dataset.lots; T.note = b.dataset.note || '照系統波段買點'; render(); quote(T.code); $('#ticket').scrollIntoView({ behavior: 'smooth' }); };
-
   let TD = null, TDL = false;
   function tdays(from) { // 從買進日之後到今天的交易日數
     if (!TD) { if (!TDL) { TDL = true; sb.from('index_daily').select('d').gte('d', new Date(Date.now() - 200 * 864e5).toISOString().slice(0, 10)).order('d').limit(1000).then(({ data }) => { TD = (data || []).map(r => r.d); rerenderToday(); }); } return null; }
@@ -343,9 +303,7 @@
     inp.onblur = () => setTimeout(() => { $('#wsugg').classList.add('hidden'); if (inp.value.trim() && inp.value.trim() !== T.code && /^[0-9A-Za-z]{4,6}$/.test(inp.value.trim())) pick(inp.value.trim()); }, 200);
     document.querySelectorAll('[data-coverc]').forEach(b => b.onclick = () => { T.side = 'cover'; T.code = b.dataset.coverc; const sh = +b.dataset.sh; if (sh % 1000 === 0) { T.unit = 'lot'; T.qty = sh / 1000; } else { T.unit = 'share'; T.qty = sh; } render(); quote(T.code); $('#ticket').scrollIntoView({ behavior: 'smooth' }); });
     document.querySelectorAll('[data-sellc]').forEach(b => b.onclick = () => sellc(b.dataset.sellc, +b.dataset.sh));
-    document.querySelectorAll('[data-qbuy]').forEach(qbuy); bindToday();
-    document.querySelectorAll('[data-bt]').forEach(c => c.onchange = () => { BF = [...document.querySelectorAll('[data-bt]:checked')].map(x => x.dataset.bt); try { localStorage.setItem('vtBF', JSON.stringify(BF)); } catch (e) {} c.closest('label').classList.toggle('on', c.checked); BMORE = 30; BHTML = ''; loadBuys(); });
-    loadBuys();
+    bindToday();
     document.querySelectorAll('[data-cancel]').forEach(b => b.onclick = async () => { if (!await ask('取消這筆預約單？', '<p>取消後不會成交。</p>', '取消預約單', true)) return; try { await api('POST', { action: 'cancel', id: +b.dataset.cancel }); load(); } catch (e) { alert(e.message); } });
     const ns = $('#newseason'); if (ns) ns.onclick = () => { $('#vt').insertAdjacentHTML('afterbegin', startHtml(true)); bindStart(); window.scrollTo({ top: 0, behavior: 'smooth' }); };
   }
@@ -429,6 +387,8 @@
     STOCKS = await cachedStocks(() => all(() => sb.from('stocks').select('code,name,market').order('code'))).catch(() => []);
     OrdUI.pxBind({ get: pxFetch, auto: true });
     PaperHold.init({ sb, positions: () => (S && S.positions) || [], quotes: () => (S && S.quotes) || {}, sell: sellc, sig: SIG, account: acctSum, advice: code => { const P = S && S.pulse; if (!P) return undefined; const M = P.mentor; return M ? (M.rows.find(r => r.code === code) || null) : null; } }); // 持股卡片的規則標籤以導師的結論為準
+    // 模擬持股裡的「今日買點」（web/paperbuy.js；和雷達同一套判斷）：帶入下單＝填代號、買進、股數、備註，不成交
+    PaperBuy.init({ sb, total: () => { const a = acctSum(); return a ? a.total : 0; }, held: code => ((S && S.positions) || []).some(p => p.code === code && +p.shares > 0), fill: (code, sh, note) => fillT(code, 'buy', sh, note) });
     await load();
     setInterval(() => { const t = new Date(Date.now() + 8 * 3600e3); const hm = t.toISOString().slice(11, 16), w = t.getUTCDay(); if (!document.hidden && w > 0 && w < 6 && hm >= '09:00' && hm < '13:31') load(); }, 120000);
   }

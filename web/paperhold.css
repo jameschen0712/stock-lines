@@ -38,3 +38,21 @@
 .ph2>.phpl b{font-size:20px;line-height:1.15}
 .ph2>.phpl span{font-size:12.5px;font-weight:600}
 .phsig{max-width:46%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* 模擬持股裡的「今日買點」（paperbuy.js）：手機一列兩行（名稱＋標籤｜價格，下一行建議股數＋帶入下單）；寬螢幕一行 */
+.pbuy{margin:12px 0;padding:10px 12px;background:#101a26;border:1px solid var(--line);border-radius:12px}
+.pbt{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px}
+.pbt h3{margin:0;font-size:17px}.pbt .muted button{margin-left:8px;padding:3px 10px}
+.pbbad{display:inline-block;font-size:12.5px;font-weight:600;color:#fecaca;background:#3a1518;border:1px solid #7f1d1d;border-radius:6px;padding:1px 7px;vertical-align:middle}
+.pbh{margin:12px 0 2px;font-size:15px}.pbh .hfold{width:100%}
+.pbr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;align-items:center;padding:8px 2px;border-bottom:1px solid #1d2a3a}
+.pbr.pbheld{opacity:.78}
+.pbl{min-width:0}.pbl .sub{display:block;font-size:12px;color:#8aa0b5;line-height:1.5;margin-top:1px}
+.pbn{background:none;border:0;padding:4px 0;margin:0;color:var(--text);font:inherit;font-size:15.5px;text-align:left;cursor:pointer;min-height:32px}
+.pbn b{font-weight:700}.pbn .cd{color:var(--muted);font-size:13px}.pbn:hover b{text-decoration:underline;text-underline-offset:3px}
+.pbp{display:flex;flex-direction:column;align-items:flex-end;white-space:nowrap;font-size:13px}.pbp b{font-size:15px}
+.pbq{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:13px}
+.pbgo{min-height:36px;padding:6px 14px;white-space:nowrap}
+.pbx{font-size:12.5px;color:var(--muted);border:1px dashed var(--line);border-radius:8px;padding:6px 10px;white-space:nowrap}
+.pbhas{color:#93c5fd}.pblu{color:#fca5a5}.pbw{color:#f59e0b;font-weight:600}
+.pbnote{margin-top:8px}
+@media (min-width:760px){.pbr{grid-template-columns:minmax(0,1fr) 110px 260px}.pbq{grid-column:auto;justify-content:flex-end}}

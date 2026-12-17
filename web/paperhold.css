@@ -1,0 +1,27 @@
+/* 模擬投資：模擬持股卡片（paperhold.js）。手機一檔一張；寬螢幕兩欄 */
+.phl{display:grid;grid-template-columns:1fr;gap:10px}
+@media (min-width:1000px){.phl{grid-template-columns:1fr 1fr}}
+.phc{background:#121b27;border:1px solid var(--line);border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;gap:7px;min-width:0}
+.ph1{display:flex;align-items:center;gap:8px;min-width:0}
+.ph1 .grow{flex:1}
+.phk{width:11px;height:34px;flex:none}
+.phn{color:var(--text);text-decoration:none;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:16px}
+.phn b{font-weight:700}.phn .cd{color:var(--muted);font-size:13px}
+.phn:hover b{text-decoration:underline;text-underline-offset:3px}
+.phsig{flex:none;font-size:11px}
+.ph1 button{flex:none;padding:5px 12px}
+.ph2{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px 8px}
+@media (min-width:600px){.ph2{grid-template-columns:repeat(5,minmax(0,1fr))}}
+.ph2>div{display:flex;flex-direction:column;min-width:0;background:#0e1622;border-radius:8px;padding:5px 7px}
+.ph2 small{color:var(--muted);font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ph2 b{font-size:15px;white-space:nowrap}
+.ph2 span{font-size:11.5px;overflow-wrap:anywhere}
+.phhit{font-style:normal;color:#fbbf24;font-weight:600}
+.ph3{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px}
+.ph3 .wstars{margin:0;font-size:13px;letter-spacing:0}
+.ph3 .lst{font-size:12px}
+.phbs{display:flex;flex-wrap:wrap;align-items:center;gap:3px 6px;font-size:12px;line-height:1.45;min-width:0}
+.phbs[data-phx]{cursor:pointer}
+.phthr{color:#a8b8c8;line-height:1.5;border-top:1px dashed var(--line);padding-top:6px}
+.phthr b{color:#e2e8f0}
+.phnote{margin-top:8px;line-height:1.6}

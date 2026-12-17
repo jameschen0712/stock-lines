@@ -118,8 +118,7 @@
       </section>
 
       <section class="block"><h2>模擬持股 <span class="count">${P.length ? P.length + ' 檔' : ''}</span></h2>
-        ${P.length ? `<div class="scroll"><table class="tbl vtt mct"><tr><th>股票</th><th>股數</th><th>平均成本</th><th>現價</th><th>損益</th><th>買進時</th><th></th></tr>${P.map(p => { const q = Q[p.code] || {}; const avg = +p.cost / +p.shares; const pl = q.price ? (q.price * +p.shares) / +p.cost - 1 : NaN; const s = SIG[p.signal || 'none'] || SIG.none;
-          return `<tr><td><a href="chart.html#${esc(p.code)}">${esc(p.name)} ${esc(p.code)}</a></td><td>${fmt(+p.shares, 0)}</td><td>${fmt(avg)}</td><td>${fmt(q.price)}</td><td class="${cls(pl)}">${pct(pl)}（${q.price ? fmt(q.price * +p.shares - +p.cost, 0) : '—'}）</td><td><span class="tag" style="background:${s[1]};color:#fff">${s[0]}</span></td><td><button class="ghost small" data-sellc="${esc(p.code)}" data-sh="${+p.shares}">賣出</button></td></tr>`; }).join('')}</table></div>
+        ${P.length ? `${PaperHold.html()}
           <div id="pulseBox">${pulseCards()}</div>` : '<p class="muted">還沒有模擬持股。可以從「今日買點」或「自選股」按「模擬買進」，或在上面下單。</p>'}
       </section>
 
@@ -140,7 +139,7 @@
         return `<tr><td>第 ${x.season} 期</td><td>${esc(String(x.started_at).slice(0, 10))}</td><td>${x.ended_at ? esc(String(x.ended_at).slice(0, 10)) : '進行中'}</td><td>${fmt(+x.start_cash, 0)}</td><td>${Number.isFinite(end) ? fmt(end, 0) + (x.active ? '<span class="muted small">（目前）</span>' : '') : '—'}</td><td class="${cls(r)}">${pct(r, 2)}</td>${S.admin ? `<td><button class="ghost small dangerlink" data-delseason="${x.id}" data-label="自己的第 ${x.season} 期">刪除</button></td>` : ''}</tr>`; }).join('')}</table></div>
         <button id="newseason" class="ghost small">開新的一期</button></section>
       ${adminHtml()}`;
-    bind(); drawEq(); if (T.code) showInfo();
+    bind(); drawEq(); if (T.code) showInfo(); PaperHold.after();
   }
 
   // 今天建議的操作：導師對模擬持股的建議＋今天的波段買點（照系統練習）
@@ -243,8 +242,8 @@
     const pc = $('#pulseBox'); if (pc) pc.innerHTML = pulseCards();
   }
   function pulseCards() { const cards = (S.pulse && S.pulse.cards) || []; return cards.length ? `<details class="vtpulse"><summary>看模擬持股的病歷卡與導師建議</summary><div class="pcs">${cards.filter(c => !c.error).map(c => PulseUI.card(c)).join('')}</div></details>` : ''; }
-  function bindToday() {
-    bindToday();
+  function bindToday() { // 「今天建議的操作」重畫後重新綁按鈕（原本這裡呼叫自己，會無限遞迴）
+    const el = $('#vttoday'); if (!el) return; el.querySelectorAll('[data-qbuy]').forEach(qbuy); el.querySelectorAll('[data-qsell]').forEach(qsell);
   }
 
   function adminHtml() {
@@ -266,13 +265,15 @@
     $('#wsugg').onclick = e => { const li = e.target.closest('li[data-i]'); if (li) pick(list[+li.dataset.i].code); };
     inp.onblur = () => setTimeout(() => { $('#wsugg').classList.add('hidden'); if (inp.value.trim() && inp.value.trim() !== T.code && /^[0-9A-Za-z]{4,6}$/.test(inp.value.trim())) pick(inp.value.trim()); }, 200);
     document.querySelectorAll('[data-coverc]').forEach(b => b.onclick = () => { T.side = 'cover'; T.code = b.dataset.coverc; const sh = +b.dataset.sh; if (sh % 1000 === 0) { T.unit = 'lot'; T.qty = sh / 1000; } else { T.unit = 'share'; T.qty = sh; } render(); quote(T.code); $('#ticket').scrollIntoView({ behavior: 'smooth' }); });
-    document.querySelectorAll('[data-sellc]').forEach(b => b.onclick = () => { T.side = 'sell'; T.code = b.dataset.sellc; const sh = +b.dataset.sh; if (sh % 1000 === 0) { T.unit = 'lot'; T.qty = sh / 1000; } else { T.unit = 'share'; T.qty = sh; } render(); quote(T.code); $('#ticket').scrollIntoView({ behavior: 'smooth' }); });
+    document.querySelectorAll('[data-sellc]').forEach(b => b.onclick = () => sellc(b.dataset.sellc, +b.dataset.sh));
     document.querySelectorAll('[data-qbuy]').forEach(qbuy); document.querySelectorAll('[data-qsell]').forEach(qsell);
     document.querySelectorAll('[data-bt]').forEach(c => c.onchange = () => { BF = [...document.querySelectorAll('[data-bt]:checked')].map(x => x.dataset.bt); try { localStorage.setItem('vtBF', JSON.stringify(BF)); } catch (e) {} c.closest('label').classList.toggle('on', c.checked); BMORE = 30; BHTML = ''; loadBuys(); });
     loadBuys();
     document.querySelectorAll('[data-cancel]').forEach(b => b.onclick = async () => { if (!await ask('取消這筆預約單？', '<p>取消後不會成交。</p>', '取消預約單', true)) return; try { await api('POST', { action: 'cancel', id: +b.dataset.cancel }); load(); } catch (e) { alert(e.message); } });
     const ns = $('#newseason'); if (ns) ns.onclick = () => { $('#vt').insertAdjacentHTML('afterbegin', startHtml(true)); bindStart(); window.scrollTo({ top: 0, behavior: 'smooth' }); };
   }
+  // 模擬持股的「賣出」：帶入下單區
+  function sellc(code, sh) { T.side = 'sell'; T.code = code; if (sh % 1000 === 0) { T.unit = 'lot'; T.qty = sh / 1000; } else { T.unit = 'share'; T.qty = sh; } render(); quote(T.code); $('#ticket').scrollIntoView({ behavior: 'smooth' }); }
   const save = () => { try { sessionStorage.setItem('vtT', JSON.stringify(T)); } catch (e) {} };
   function pick(code) { T.code = code.toUpperCase(); $('#tcode').value = T.code; $('#wsugg').classList.add('hidden'); quote(T.code); }
   async function quote(code) {
@@ -344,8 +345,11 @@
   async function start() {
     try { const s = JSON.parse(sessionStorage.getItem('vtT')); if (s && !pre.get('buy') && !pre.get('sell')) T = { ...T, ...s }; } catch (e) {}
     STOCKS = await cachedStocks(() => all(() => sb.from('stocks').select('code,name,market').order('code'))).catch(() => []);
+    PaperHold.init({ sb, positions: () => (S && S.positions) || [], quotes: () => (S && S.quotes) || {}, sell: sellc, sig: SIG });
     await load();
     setInterval(() => { const t = new Date(Date.now() + 8 * 3600e3); const hm = t.toISOString().slice(11, 16), w = t.getUTCDay(); if (!document.hidden && w > 0 && w < 6 && hm >= '09:00' && hm < '13:31') load(); }, 120000);
   }
   boot();
+  // 頁面上其他「chart.html#代號」連結也在這頁打開 K 線圖（模擬持股的名稱由 paperhold.js 處理，上一檔／下一檔照持股順序）
+  if (window.StockViewer) StockViewer.bindLinks(() => null);
 })();

@@ -217,7 +217,10 @@
     return { rows, cash0, cash, inS, outB, n0, n1, go: rows.filter(r => !r.skip) };
   }
   // fresh：送出前再查一次。多帶 t00 讓代號組合不同，避開 /api/quotes 那 15 秒的快取（拿到的是最新價）
-  const ocQuotes = async (L, fresh) => { try { const r = await authFetch(sb, '/api/quotes?codes=' + encodeURIComponent([...L.map(x => x.code), ...(fresh ? ['t00'] : [])].join(','))); return (await r.json()).quotes || {}; } catch (e) { return {}; } };
+  //   確認視窗：和「開盤的單」每一筆的現價共用 OrdUI 那一份快取（15 秒內的直接用，和伺服器 /api/quotes 的快取一樣新），缺的才去拿
+  const pxFetch = async codes => { const r = await authFetch(sb, '/api/quotes?codes=' + encodeURIComponent(codes.join(','))); if (!r.ok) throw new Error('即時報價 ' + r.status); return r.json(); };
+  const ocQuotes = async (L, fresh) => { try { if (!fresh) return await OrdUI.pxGet(L.map(x => x.code), 15e3);
+    const Q = (await pxFetch([...L.map(x => x.code), 't00'])).quotes || {}; OrdUI.pxPut(Q); OrdUI.pxPaint(); return Q; } catch (e) { return {}; } };
   async function oneClick() {
     if (OCBUSY) return; const P = S.pulse; if (!P || P.error) return; const O = P.order || null; const L = OrdUI.todo(P, O); if (!L.length) return;
     OCBUSY = true; const btn = $('#vtOneClick'); if (btn) { btn.disabled = true; btn.textContent = '計算中…'; }
@@ -310,6 +313,7 @@
     const rf = $('#vtPRefresh'); if (rf) rf.onclick = () => { rf.disabled = true; rf.textContent = '計算中…'; loadPulse(); };
     const oc = $('#vtOneClick'); if (oc) oc.onclick = oneClick;
     const P = S && S.pulse; if (P && !P.error) OrdUI.bindWatch(sb, P, P.order || null, nowT());
+    OrdUI.pxAfter(); // 每一筆買賣右邊的現價（盤中每 60 秒更新，頁面在背景就停）
   }
   // 「帶入下單」：只把代號、買賣、股數（整張用張、否則零股）、備註填進下單區並捲過去，不會成交
   function fillT(code, side, sh, note) { T.side = side === 'sell' ? 'sell' : 'buy'; T.code = code; if (sh >= 1000 && sh % 1000 === 0) { T.unit = 'lot'; T.qty = sh / 1000; } else { T.unit = 'share'; T.qty = sh; } T.note = note || ''; save(); render(); quote(T.code); $('#ticket').scrollIntoView({ behavior: 'smooth' }); }
@@ -413,6 +417,7 @@
   async function start() {
     try { const s = JSON.parse(sessionStorage.getItem('vtT')); if (s && !pre.get('buy') && !pre.get('sell')) T = { ...T, ...s }; } catch (e) {}
     STOCKS = await cachedStocks(() => all(() => sb.from('stocks').select('code,name,market').order('code'))).catch(() => []);
+    OrdUI.pxBind({ get: pxFetch, auto: true });
     PaperHold.init({ sb, positions: () => (S && S.positions) || [], quotes: () => (S && S.quotes) || {}, sell: sellc, sig: SIG });
     await load();
     setInterval(() => { const t = new Date(Date.now() + 8 * 3600e3); const hm = t.toISOString().slice(11, 16), w = t.getUTCDay(); if (!document.hidden && w > 0 && w < 6 && hm >= '09:00' && hm < '13:31') load(); }, 120000);

@@ -211,10 +211,11 @@
       ${pf.notes.length ? `<ul class="notes">${pf.notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul>` : ''}</div>` : '<p class="muted">還沒有登記持股，在下方「持股登記」新增後就會開始把脈。</p>';
     const card = c => PulseUI.card(c);
     el.innerHTML = top + (sb ? OrdUI.watchHtml(P, O) : '') + OrdUI.ordHtml(P, O, OT) + OrdUI.mentorHtml(P) + `<h3>持股總覽</h3>` + port + (cards.length ? `<details class="fold"><summary><b>每檔持股病歷</b> <span class="muted small">關鍵價、籌碼、盤中狀況、歷史類似情況（${cards.length} 檔）</span></summary><div class="pcs">${cards.map(card).join('')}</div></details>` : '') + (bad.length ? `<p class="muted small">無法把脈：${bad.map(c => esc((c.name || c.code) + '（' + c.error + '）')).join('、')}</p>` : '') +
-      (P.errors && P.errors.length ? `<p class="muted small">部分資料暫時抓不到：${esc(P.errors.slice(0, 3).join('；'))}</p>` : '');
+      (P.errors && P.errors.length ? `<p class="muted small" style="overflow-wrap:anywhere">部分資料暫時抓不到：${esc(P.errors.slice(0, 3).join('；'))}</p>` : '');
     const b = $('#pRefresh'); if (b) b.onclick = () => loadPulse(true);
     OrdUI.bindWatch(sb, P, O, taipeiNow()); // 「加到自選股」：建議裡要買、要賣的股票加到新分頁「導師 M/D」
     el.querySelectorAll('[data-ord]').forEach(r => r.onclick = () => { if (window.StockViewer) StockViewer.open(r.dataset.ord, OrdUI.list()); else location.href = 'chart.html#' + encodeURIComponent(r.dataset.ord); });
+    OrdUI.pxAfter(); // 每一筆買賣右邊的現價：先用快取填，缺的再一次批次去拿
   }
 
 
@@ -490,13 +491,14 @@
   async function reloadPos() { POS = (await api.positions()).map(p => ({ ...p, buy_price: +p.buy_price, sell_price: p.sell_price == null ? null : +p.sell_price })); render(); loadHistories(); }
   async function load(force) {
     await loadLive();
-    const codes = ['t00', 'o00', ...new Set([...(PLAN ? PLAN.buys.map(b => b.code) : []), ...POS.filter(p => !p.sell_date).map(p => p.code), ...(LIVEW && LIVEW.hits ? LIVEW.hits.map(h => h.w.code) : []), ...RECENT.flatMap(d => (d.buys || []).map(b => b.code))])].slice(0, 600);
-    try { const r = await api.quotes(codes); Q = r.quotes || {}; QAT = r.at ? new Date(r.at).toLocaleTimeString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false }) : null; QERR = r.failed ? `部分行情抓取失敗（${r.failed} 批）` : ''; }
+    const codes = ['t00', 'o00', ...new Set([...OrdUI.list().map(x => x.code), ...(PLAN ? PLAN.buys.map(b => b.code) : []), ...POS.filter(p => !p.sell_date).map(p => p.code), ...(LIVEW && LIVEW.hits ? LIVEW.hits.map(h => h.w.code) : []), ...RECENT.flatMap(d => (d.buys || []).map(b => b.code))])].slice(0, 600);
+    try { const r = await api.quotes(codes); Q = r.quotes || {}; OrdUI.pxPut(Q); OrdUI.pxPaint(); /* 開盤的單的現價和這裡同一批 */ QAT = r.at ? new Date(r.at).toLocaleTimeString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false }) : null; QERR = r.failed ? `部分行情抓取失敗（${r.failed} 批）` : ''; }
     catch (e) { QERR = '即時行情讀取失敗：' + (e.message || e); }
     render();
   }
   async function start() {
     $('#pDate').value = taipeiNow().date;
+    OrdUI.pxBind({ get: codes => api.quotes(codes), auto: false }); // 開盤的單的現價：今日頁每 60 秒的行情更新會順便帶（load），不另外開計時器
     if (window.StratOps) StratOps.init(sb);
     if (window.MentorUI && sb) MentorUI.init(sb);
     try {
@@ -506,7 +508,7 @@
       RECENT = await api.recentPlans().catch(() => []);
       await reloadPos(); loadPulse(); await load(); renderTg();
       // 盤中每 60 秒更新一次
-      timer = setInterval(() => { const ph = phase(taipeiNow()); if (ph.k === 'open' && !document.hidden) { load(); loadPulse(); loadHistories(); } }, 60000);
+      timer = setInterval(() => { const t = taipeiNow(), ph = phase(t); if (ph.k === 'open' && !document.hidden) { load(); loadPulse(); loadHistories(); } else if (ph.k === 'post' && t.hm < '13:35' && !document.hidden) load(); /* 收盤後幾分鐘再抓一次，拿到最後收盤價 */ }, 60000);
       document.addEventListener('visibilitychange', () => { if (!document.hidden && phase(taipeiNow()).k === 'open') load(); });
     } catch (e) { $('#status').innerHTML = `<span class="err">讀取失敗：${esc(e.message || e)}</span>`; }
   }

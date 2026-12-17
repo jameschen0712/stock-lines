@@ -111,7 +111,7 @@ const SCN = [
   ['noplan', '算不出來（沒有計畫）', () => { plan.strat.mkt = { ...MK0 }; SC.noPlan = true; resetAcct(300000, BASE); }],
   ['empty', '沒有模擬持股', () => { plan.strat.mkt = { ...MK0 }; resetAcct(1000000, []); }],
 ];
-if (ONLY === "watch") SCN.length = 0;
+if (ONLY === "watch" || ONLY === "price") SCN.length = 0;
 for (const [k, lab, setup] of SCN) { console.log(`模擬頁：${lab}`); SC.noPlan = false; setup();
   for (const WD of [375, 1280]) { const { p, ctx } = await page(WD); await waitPaper(p);
     const t = await p.$eval('#vttoday', e => e.innerText);
@@ -137,7 +137,7 @@ SC.noPlan = false;
 // ---------- 帶入下單 ----------
 console.log('帶入下單');
 plan.strat.mkt = { ...MK0 }; resetAcct(300000, BASE);
-for (const WD of (ONLY === "watch" ? [] : [375, 1280])) { const { p, ctx } = await page(WD); await waitPaper(p);
+for (const WD of (ONLY === "watch" || ONLY === "price" ? [] : [375, 1280])) { const { p, ctx } = await page(WD); await waitPaper(p);
   const sb = await p.$('#vttoday [data-fill][data-fs=sell]'); const want = await sb.evaluate(e => ({ code: e.dataset.fill, sh: +e.dataset.sh }));
   await sb.click(); await p.waitForTimeout(800);
   const T = await p.evaluate(() => ({ code: document.querySelector('#tcode').value, qty: +document.querySelector('#tqty').value, unit: document.querySelector('#tunit').value, note: document.querySelector('#tnote').value, side: (document.querySelector('.seg .on') || {}).dataset.side, sv: !document.querySelector('.sv') || document.querySelector('.sv').classList.contains('hidden') }));
@@ -152,11 +152,12 @@ for (const WD of (ONLY === "watch" ? [] : [375, 1280])) { const { p, ctx } = awa
 
 // ---------- 一鍵照導師建議做 ----------
 console.log('一鍵照導師建議做');
-for (const WD of (ONLY === "watch" ? [] : [375, 1280])) { plan.strat.mkt = { ...MK0 }; resetAcct(300000, BASE);
+for (const WD of (ONLY === "watch" || ONLY === "price" ? [] : [375, 1280])) { plan.strat.mkt = { ...MK0 }; resetAcct(300000, BASE);
   const { p, ctx } = await page(WD); await waitPaper(p);
   // 讓單子裡第一檔要買的漲停、讓第二檔要賣的跌停：確認視窗要標「會跳過」
   const buys = await p.$$eval('#vttoday .ord [data-fs=buy]', a => a.map(e => e.dataset.fill)); const sells = await p.$$eval('#vttoday [data-fill][data-fs=sell]', a => a.map(e => e.dataset.fill));
   SC.up = new Set([buys[0]]); SC.dn = new Set(sells[1] ? [sells[1]] : []); const LUc = buys[0], LDc = sells[1] || null;
+  await p.evaluate(() => OrdUI.pxReset()); // 網頁上那份報價快取（15 秒內確認視窗直接用）：情境換了價格，等同快取過期
   const cash0 = +DB.vt_accounts[0].cash, n0 = DB.vt_positions.filter(x => +x.shares > 0).length;
   await p.click('#vtOneClick'); await p.waitForSelector('.vtmodal .ocl', { timeout: 30000 }); await p.waitForTimeout(300);
   const mt = await p.$eval('.vtmodal', e => e.innerText);
@@ -192,10 +193,10 @@ for (const WD of (ONLY === "watch" ? [] : [375, 1280])) { plan.strat.mkt = { ...
 console.log('一鍵照做：跌停、漲停連動');
 const prc = c => probe.pulse.cards.find(x => x.code === c).price, mid = c => prc(c) > 20 && prc(c) < 250;
 const CHAIN = [...red.filter(mid).slice(0, 2).map(c => ({ code: c, name: '測試' + c, shares: 8000, cost: Math.round(prc(c) * 8000 * 0.95) })), ...calm.filter(mid).slice(0, 2).map(c => ({ code: c, name: '測試' + c, shares: 1000, cost: Math.round(prc(c) * 1000 * 0.95) }))];
-for (const WD of (ONLY === "watch" ? [] : [375, 1280])) { plan.strat.mkt = { ...MK0 }; resetAcct(20000, CHAIN); await new Promise(r => setTimeout(r, 2500));
+for (const WD of (ONLY === "watch" || ONLY === "price" ? [] : [375, 1280])) { plan.strat.mkt = { ...MK0 }; resetAcct(20000, CHAIN); await new Promise(r => setTimeout(r, 2500));
   const { p, ctx } = await page(WD); await waitPaper(p);
   const buys = await p.$$eval('#vttoday .ord [data-fs=buy]', a => a.map(e => ({ code: e.dataset.fill, sh: +e.dataset.sh }))); const sells = await p.$$eval('#vttoday [data-fill][data-fs=sell]', a => a.map(e => e.dataset.fill));
-  const A = sells[0], C = buys[0], B = buys[1], D = buys[2]; SC.dn = new Set([A]); SC.up = new Set([C.code]); await new Promise(r => setTimeout(r, 2500));
+  const A = sells[0], C = buys[0], B = buys[1], D = buys[2]; SC.dn = new Set([A]); SC.up = new Set([C.code]); await new Promise(r => setTimeout(r, 2500)); await p.evaluate(() => OrdUI.pxReset());
   await p.click('#vtOneClick'); await p.waitForSelector('.vtmodal .ocl', { timeout: 30000 }); await p.waitForTimeout(300);
   const mt = await p.$eval('.vtmodal', e => e.innerText); fs.writeFileSync(`${OUT}/oneclick_chain_confirm_${WD}.txt`, mt); await (await p.$('.vtbox')).screenshot({ path: `${OUT}/oneclick_chain_confirm_${WD}.png` });
   ok(new RegExp(`測試${A}[\\s\\S]*跌停[\\s\\S]*賣不掉`).test(mt) && new RegExp(`測試${C.code}[\\s\\S]*漲停[\\s\\S]*買不到`).test(mt), `[${WD}] A ${A} 跌停會跳過、C ${C.code} 漲停會跳過`);
@@ -210,6 +211,40 @@ for (const WD of (ONLY === "watch" ? [] : [375, 1280])) { plan.strat.mkt = { ...
   const cC = C.sh * +(series(C.code).at(-1).c * 1.1).toFixed(2); ok(cash1 >= 0 && cash1 >= cC * 0.98 - 1, `[${WD}] 現金 ${Math.round(cash1)} ≥ C 原本要花的 ${Math.round(cC)}（漲停那筆的錢留在現金，沒拿去買別檔）`);
   const bo = filled.find(o => o.code === B.code); ok(!bo || bo.shares <= B.sh, `[${WD}] B ${B.code}：${bo ? `買 ${bo.shares} 股（原本 ${B.sh}）` : '跳過'}`);
   SC.up = new Set(); SC.dn = new Set(); await ctx.close(); }
+
+// ---------- 每一筆買賣的現價：盤中／收盤後、一檔漲停買單、一檔跌停賣單；今日頁、模擬頁 375／1280；375 不能整頁橫向捲動 ----------
+console.log('開盤的單：現價');
+{ plan.strat.mkt = { ...MK0, stop120: true, above60: false }; resetAcct(300000, BASE); // 大盤全賣：持股全部列在開盤賣；買的列在「只供參考的名單」
+  const { p: p0, ctx: c0 } = await page(1280); await waitPaper(p0);
+  const LUc = (await p0.$$eval('#vttoday .ord [data-opx][data-ofs=buy]', a => a.map(e => e.dataset.opx)))[0], LDc = (await p0.$$eval('#vttoday .ord [data-fill][data-fs=sell]', a => a.map(e => e.dataset.fill)))[0]; await c0.close();
+  SC.up = new Set([LUc]); SC.dn = new Set([LDc]); await new Promise(r => setTimeout(r, 16000)); // 伺服器 /api/quotes 的 15 秒快取過期
+  const day = new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
+  for (const [ph, hm] of [['live', '10:30'], ['close', '15:00']]) for (const WD of (ONLY === 'watch' ? [] : [375, 1280])) for (const [pg, url, sel] of [['today', 'https://localhost:8443/', '#brief'], ['paper', 'https://localhost:8443/paper.html', '#vttoday']]) {
+    const { p, ctx } = await page(WD); await p.clock.setFixedTime(new Date(`${day}T${hm}:00+08:00`));
+    if (pg === 'paper') await waitPaper(p); else { await p.goto(url); await p.waitForFunction(() => { const e = document.querySelector('#brief'); return e && /開盤的單/.test(e.textContent); }, null, { timeout: 60000 }); }
+    await p.waitForFunction(s => { const a = [...document.querySelectorAll(s + ' [data-opx]')]; return a.length && a.every(e => e.textContent.trim()); }, sel, { timeout: 30000 }).catch(() => {}); await p.waitForTimeout(1500);
+    const cells = await p.$$eval(sel + ' [data-opx]', a => a.map(e => ({ code: e.dataset.opx, fs: e.dataset.ofs, t: e.textContent.trim() })));
+    const lu = cells.find(c => c.code === LUc && c.fs === 'buy'), ld = cells.find(c => c.code === LDc && c.fs === 'sell');
+    const tag = `[${pg} ${ph} ${WD}]`;
+    ok(cells.length > 0 && cells.filter(c => c.t).length === cells.length, `${tag} 每一筆都有現價（${cells.filter(c => c.t).length}/${cells.length}）：${(cells[0] || {}).t}`);
+    ok(cells.every(c => /比(收盤|昨收) [+-]\d+\.\d\d%/.test(c.t)), `${tag} 都有「比收盤 ±x.xx%」`);
+    if (ph === 'live') ok(lu && /現價/.test(lu.t) && /漲停買不到/.test(lu.t) && ld && /跌停賣不掉/.test(ld.t), `${tag} 漲停買單「${lu && lu.t}」、跌停賣單「${ld && ld.t}」`);
+    else ok(lu && /今天收盤/.test(lu.t) && !/買不到/.test(lu.t) && ld && !/賣不掉/.test(ld.t), `${tag} 收盤後標「今天收盤」、不標買不到／賣不掉（${lu && lu.t}｜${ld && ld.t}）`);
+    const tx = await p.$eval(sel, e => e.innerText); ok(!/不建議追/.test(tx) && /只供參考，不是不買的理由/.test(tx) && !/2\.5%～2\.9%/.test(tx), `${tag} 沒有追價門檻；買進名單下方有「只供參考」說明`);
+    if (WD === 375) { const w = await p.evaluate(() => ({ sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth, pre: (document.querySelector('#preBlock') || {}).scrollWidth || 0, wide0: [...document.querySelectorAll('body *')].filter(e => { const r = e.getBoundingClientRect(); return (r.width > 0 && (r.right + scrollX > innerWidth + 1 || r.left + scrollX < -1)) || (e.scrollWidth > innerWidth + 1 && getComputedStyle(e).overflowX === 'visible'); }).slice(-4).map(e => `${e.scrollWidth}:${e.tagName}${e.id ? '#' + e.id : ''}.${String(e.className).split(' ')[0]}←${e.parentElement.tagName}.${String(e.parentElement.className).split(' ')[0]}`).join(' ') }));
+      ok(w.sw <= w.cw + 1, `${tag} 沒有整頁橫向捲動（scrollWidth ${w.sw}、畫面 ${w.cw}${w.pre ? `、盤前快報 ${w.pre}` : ''}${w.sw > w.cw + 1 ? '；撐寬的：' + w.wide0 : ''}）`); }
+    await p.$$eval(sel + ' details.ordmore', a => a.forEach(d => d.open = true)); await p.waitForTimeout(200);
+    await (await p.$(sel)).screenshot({ path: `${OUT}/price_${pg}_${ph}_${WD}.png` });
+    if (pg === 'today' && WD === 375) await p.screenshot({ path: `${OUT}/price_today_${ph}_${WD}_full.png`, fullPage: true });
+    await ctx.close(); }
+  SC.up = new Set(); SC.dn = new Set(); plan.strat.mkt = { ...MK0 }; }
+// 盤前（09:00 前盤前快報展開，裡面有持股功課表格）：375 不能整頁橫向捲動，表格在框內左右捲
+{ const day = new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10); const { p, ctx } = await page(375); await p.clock.setFixedTime(new Date(`${day}T08:30:00+08:00`));
+  await p.goto('https://localhost:8443/'); await p.waitForSelector('#preBlock table', { timeout: 60000 }).catch(() => {}); await p.waitForTimeout(1500);
+  const w = await p.evaluate(() => ({ sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth, t: !!document.querySelector('#preBlock table'), pre: (document.querySelector('#preBlock') || {}).getBoundingClientRect().width, tbl: (document.querySelector('#preBlock .scroll') || {}).scrollWidth }));
+  ok(w.t && w.sw <= w.cw + 1, `[today 盤前 375] 盤前快報有表格、沒有整頁橫向捲動（scrollWidth ${w.sw}、畫面 ${w.cw}、表格內容寬 ${w.tbl}、框寬 ${Math.round(w.pre)}）`);
+  await (await p.$('#preBlock')).screenshot({ path: `${OUT}/premarket_375.png` }).catch(() => {}); await p.screenshot({ path: `${OUT}/premarket_375_full.png`, fullPage: true }); await ctx.close(); }
+if (ONLY === 'price') { ok(!errs.length, `沒有 JS 錯誤${errs.length ? '：' + errs.slice(0, 6).join(' / ') : ''}`); await b.close(); await m.close(); process.exit(fails ? 1 : 0); }
 
 // ---------- 加到自選股（新分頁「導師 M/D」）：今日頁 375、模擬頁 1280 ----------
 console.log('加到自選股');

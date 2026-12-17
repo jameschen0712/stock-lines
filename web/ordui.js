@@ -58,11 +58,13 @@
   const liveNow = P => !!(P && P.marketOpen && P.now && P.now.hm >= '09:00' && P.now.hm < '13:30');
   function ordHtml(P, O, T, opt = {}) {
     ORDLIST = []; if (!O) return P && P.orderErr ? `<section class="card"><b>🧾 開盤的單暫時算不出來</b><p class="small muted">已經記下原因，會盡快修好；賣點和導師建議照常看下面。</p><p class="small muted" style="word-break:break-all">${esc(P.orderErr)}</p></section>` : '';
-    const refLab = liveNow(P) ? '現價' : '收盤', tags = x => [x.since ? `<span class="muted">${x.since === 'earlier' ? '買點更早就出現，今天又創新高' : `買點在 ${+x.since.slice(5, 7)}/${+x.since.slice(8, 10)}，今天又創新高`}</span>` : '', x.lu ? '<b class="olu">今天收盤漲停</b>' : '', x.wk === 1 ? '<b class="upc">週三線✓</b>' : x.wk === 0 ? '<span class="dnc">週三線✗</span>' : '', x.nw || x.wk === -1 ? '<span class="onw">新股</span>' : '', x.held ? '<span class="muted">已持有</span>' : ''].filter(Boolean).join('｜');
+    const tags = x => [x.since ? `<span class="muted">${x.since === 'earlier' ? '買點更早就出現，今天又創新高' : `買點在 ${+x.since.slice(5, 7)}/${+x.since.slice(8, 10)}，今天又創新高`}</span>` : '', x.lu ? '<b class="olu">今天收盤漲停</b>' : '', x.wk === 1 ? '<b class="upc">週三線✓</b>' : x.wk === 0 ? '<span class="dnc">週三線✗</span>' : '', x.nw || x.wk === -1 ? '<span class="onw">新股</span>' : '', x.held ? '<span class="muted">已持有</span>' : ''].filter(Boolean).join('｜');
     const put = x => { if (!ORDLIST.some(y => y.code === x.code)) ORDLIST.push({ code: x.code, name: x.name }); }; // 上一檔／下一檔照卡片由上到下：先賣後買
-    const row = (x, o) => { put(x); return `<div class="ordr" data-ord="${esc(x.code)}" role="button" tabindex="0"><span class="on">${o.star ? '<b class="upc">★</b> ' : ''}<b>${esc(x.name)}</b> <span class="cd">${esc(x.code)}</span>${o.sub ? `<span class="sub">${o.sub}</span>` : ''}</span><span class="oq">${o.qty ? `<b>${o.qty}</b>` : ''}<span class="sub">${o.px}</span>${opt.fill && o.fill ? fillBtn(x.code, o.fill[0], o.fill[1], o.fill[2]) : ''}</span></div>`; };
-    const sellRow = x => row(x, { sub: esc(x.why), qty: lotTxt(x.shares), px: `${refLab} ${fmt(x.ref)}`, fill: ['sell', x.shares, '照開盤的單'] });
-    const buyRow = (x, star) => row(x, { star, sub: tags(x), qty: x.shares ? '約 ' + lotTxt(x.shares) : '', px: `收盤 ${fmt(x.close)}`, fill: star && x.shares ? ['buy', x.shares, '照開盤的單'] : null });
+    // 右邊：股數、收盤（單子算的基準）、現價和比收盤漲跌（pxPaint 填，盤中每 60 秒更新）（不設「超過多少不要追」門檻：回測沒有一個門檻前後兩段都比較好）
+    const row = (x, o) => { put(x); const fs = o.fs || 'buy', base = o.base;
+      return `<div class="ordr" data-ord="${esc(x.code)}" role="button" tabindex="0"><span class="on">${o.star ? '<b class="upc">★</b> ' : ''}<b>${esc(x.name)}</b> <span class="cd">${esc(x.code)}</span>${o.sub ? `<span class="sub">${o.sub}</span>` : ''}</span><span class="oq">${o.qty ? `<b>${o.qty}</b>` : ''}<span class="sub">${o.px}</span><span class="sub opx" data-opx="${esc(x.code)}" data-ofs="${fs}"${Number.isFinite(base) ? ` data-ob="${base}"` : ''}>${pxCell(x.code, fs, base)}</span>${opt.fill && o.fill ? fillBtn(x.code, o.fill[0], o.fill[1], o.fill[2]) : ''}</span></div>`; };
+    const sellRow = x => row(x, { fs: 'sell', base: liveNow(P) ? null : x.ref, sub: esc(x.why), qty: lotTxt(x.shares), px: liveNow(P) ? `<span class="opx0">現價 ${fmt(x.ref)}</span>` : `收盤 ${fmt(x.ref)}`, fill: ['sell', x.shares, '照開盤的單'] }); // 盤中伺服器的 ref 是把脈當時的價：改由現價那一格顯示（比昨收）
+    const buyRow = (x, star) => row(x, { base: x.close, sub: tags(x), qty: x.shares ? '約 ' + lotTxt(x.shares) : '', px: `收盤 ${fmt(x.close)}`, fill: star && x.shares ? ['buy', x.shares, '照開盤的單'] : null });
     const names = L => L.map(x => esc(x.name)).join('、');
     // 開盤賣
     let sell = '';
@@ -76,17 +78,61 @@
     else if (!O.mk.ok) buy = `<p class="ordwarn">${O.mk.stop120 ? '大盤濾網沒過（加權跌破 120 日線 3%）' : '大盤濾網沒過（加權在季線下）'}，照規則${T.day}不買。</p>` + (O.nRef ? `<details class="ordmore"><summary>只供參考的名單 ${O.nRef} 檔</summary>${O.refOnly.map(x => buyRow(x, false)).join('')}${O.nRef > O.refOnly.length ? `<p class="muted small">只列成交值最大的 ${O.refOnly.length} 檔。</p>` : ''}</details>` : '');
     else if (O.stars.length) buy = `<p class="muted small">照成交值大的先買，補到 10 檔；<b class="upc">★</b> 是照策略會買的。${O.per ? '' : opt.noPer || '還沒設定資金，所以沒寫股數（按右上角「資金」設定，每檔會照 1/10 算）。'}</p>` + O.stars.map(x => buyRow(x, true)).join('');
     else buy = `<p class="muted ordnone">${O.nNew ? `這次收盤有 ${O.nNew} 檔符合買進條件，但${O.full ? '你的 10 檔名額已經滿了' : '現金不夠再買一檔'}，照規則不買。` : '這次收盤沒有符合買進條件的股票。'}</p>`;
-    if (O.dip) { nBuy += O.dip.items.length; buy += `<p class="ordwarn">但「急跌買進」的條件成立：大盤比季線低 10% 以上，空手的錢平均買成交值前 10 大，等大盤站回季線再全部賣。</p>` + O.dip.items.map(x => row(x, { sub: '急跌買進', qty: x.shares ? '約 ' + lotTxt(x.shares) : '', px: `收盤 ${fmt(x.close)}`, fill: x.shares ? ['buy', x.shares, '照開盤的單（急跌買進）'] : null })).join(''); }
+    if (O.dip) { nBuy += O.dip.items.length; buy += `<p class="ordwarn">但「急跌買進」的條件成立：大盤比季線低 10% 以上，空手的錢平均買成交值前 10 大，等大盤站回季線再全部賣。</p>` + O.dip.items.map(x => row(x, { base: x.close, sub: '急跌買進', qty: x.shares ? '約 ' + lotTxt(x.shares) : '', px: `收盤 ${fmt(x.close)}`, fill: x.shares ? ['buy', x.shares, '照開盤的單（急跌買進）'] : null })).join(''); }
     if (O.mk.ok && O.nRest) buy += `<details class="ordmore"><summary>其他符合買進條件的 ${O.nRest} 檔（名額滿了或已持有，照規則不買）</summary>${O.rest.map(x => buyRow(x, false)).join('')}${O.nRest > O.rest.length ? `<p class="muted small">只列成交值最大的 ${O.rest.length} 檔。</p>` : ''}</details>`;
-    const anyLu = [...O.stars, ...O.rest, ...O.refOnly].some(x => x.lu);
+    // 買進名單下方：現價漲多少只供參考（研究結論，取代原本「收盤漲停的買點…」那句）；手機上太長，原因收進「為什麼？」
+    const anyBuyRow = O.stars.length || (O.dip && O.dip.items.length) || (O.mk.ok && O.nRest) || (!O.mk.ok && O.nRef);
+    if (anyBuyRow) buy += `<details class="ordwhy small muted"><summary>現價比收盤漲多少只供參考，不是不買的理由；漲停買不到就放棄。<span class="ordwhyq">為什麼？</span></summary><p>現價比收盤漲多少只供參考，不是不買的理由：回測 2016–2026，隔天開盤比收盤高 1%～8% 就放棄的做法，沒有一個門檻在前後兩段（2016–20、2021–26）都比較好；開得越高的單比較常賠，但約兩成賺 50% 以上的大贏家也是開高 2% 以上買到的。收盤漲停的買點，隔天開盤平均再跳空約 2.4%～2.9%，約 7% 開盤就漲停買不到。漲停買不到就放棄。</p></details>`;
     return `<div class="ord"><h3 class="ordt">🧾 ${esc(T.title)}</h3>
       ${T.sub || O.per ? `<p class="muted small ordsub">${[T.sub ? esc(T.sub) : '', O.per ? `每檔約 ${fmt(O.per, 0)} 元（${O.cash != null ? '現金＋持股' : '總資金'} ${fmt(O.equity, 0)} 的 1/10）` : ''].filter(Boolean).join('｜')}</p>` : ''}
       ${T.note ? `<p class="small ordnote">${esc(T.note)}</p>` : ''}
       <h4>開盤賣${O.sells.length ? ` <span class="count">${O.sells.length} 檔</span>` : ''}</h4>${sell}
       <h4>開盤買${nBuy ? ` <span class="count">${nBuy} 檔</span>` : ''}</h4>${buy}
-      ${anyLu ? `<p class="muted small">${esc(O.txt.lu)}</p>` : ''}${!O.exact && O.nNew ? `<p class="muted small">${esc(O.txt.inexact)}</p>` : ''}
+      ${!O.exact && O.nNew ? `<p class="muted small">${esc(O.txt.inexact)}</p>` : ''}
       <p class="muted small ordfoot">點任何一檔可以直接看 K 線圖。${esc(O.txt.foot)}</p></div>`;
   }
+
+  // ---------- 每一筆買賣的現價（今日頁、模擬頁共用一份報價快取；一鍵照做的確認視窗也從這裡拿，不重複打 /api/quotes） ----------
+  //   pxBind({ get: codes => Promise<{ quotes, at }>, auto }) 由頁面給取價方式（今日頁 api.quotes、模擬頁 authFetch('/api/quotes')）
+  //   auto：盤中（平日 09:00～13:35）每 60 秒自己更新、頁面在背景就停；今日頁自己的 60 秒更新會順便帶這些代號、用 pxPut 餵進來，所以 auto=false
+  //   漲跌停價：Yahoo 有給（limitUp／limitDown）就用；沒有就照台股規則昨收 ±10% 取到升降單位（和 shared/vtrade.js 的 limits 同一個算法，網頁讀不到 shared/）
+  const PX = { Q: {}, T: {}, get: null, auto: false, timer: null, run: null };
+  const tick = p => p < 10 ? 0.01 : p < 50 ? 0.05 : p < 100 ? 0.1 : p < 500 ? 0.5 : p < 1000 ? 1 : 5;
+  function limits(q) { const pv = q && q.prev, u = pv * 1.1, d = pv * 0.9;
+    return { up: (q && q.limitUp) || (pv ? +(Math.floor(u / tick(u) + 1e-9) * tick(u)).toFixed(2) : null), dn: (q && q.limitDown) || (pv ? +(Math.ceil(d / tick(d) - 1e-9) * tick(d)).toFixed(2) : null) }; }
+  const tpe = () => { const s = new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Taipei' }); return { date: s.slice(0, 10), hm: s.slice(11, 16) }; };
+  const inSession = (t = tpe()) => isWeekday(t.date) && t.hm >= '09:00' && t.hm < '13:35';
+  const qDate = q => q && q.date ? String(q.date).replace(/-/g, '') : '';
+  // 一格的內容：盤中「現價 X 比收盤 +x.xx%」；其他時間「M/D 收盤 X」或「今天收盤 X」；漲停買不到／跌停賣不掉（盤中才標，收盤後標「收盤漲停／跌停」）
+  function pxCell(code, fs, base) {
+    const q = PX.Q[code]; if (!q) return '';
+    const t = tpe(), today = qDate(q) === t.date.replace(/-/g, ''), live = today && inSession(t);
+    const px = q.price || null; if (!px && !q.prev) return '';
+    if (!px) return `<span class="muted">昨收 ${fmt(q.prev)}（還沒成交）</span>`;
+    const b = Number.isFinite(base) && base > 0 ? base : q.prev, ch = b ? px / b - 1 : NaN, L = limits(q);
+    const isUp = L.up && px >= L.up - 1e-9, isDn = L.dn && px <= L.dn + 1e-9;
+    const d = qDate(q), lab = live ? '現價' : today ? '今天收盤' : d ? `${+d.slice(4, 6)}/${+d.slice(6, 8)} 收盤` : '最新';
+    const vs = Number.isFinite(base) && base > 0 ? '比收盤' : '比昨收';
+    const lim = fs === 'buy' && isUp ? (live ? '<b class="olu">漲停買不到</b>' : today ? '<span class="olu">收盤漲停</span>' : '')
+      : fs === 'sell' && isDn ? (live ? '<b class="odn">跌停賣不掉</b>' : today ? '<span class="odn">收盤跌停</span>' : '') : '';
+    return `${lab} <b>${fmt(px)}</b> <span class="${cls(ch)}">${vs} ${pct(ch, 2)}</span>${lim ? ' ' + lim : ''}`;
+  }
+  function pxPaint(root = document) { root.querySelectorAll('[data-opx]').forEach(e => { const h = pxCell(e.dataset.opx, e.dataset.ofs, e.dataset.ob != null ? +e.dataset.ob : null); if (e.innerHTML !== h) e.innerHTML = h; }); }
+  function pxPut(quotes) { const now = Date.now(); for (const [c, q] of Object.entries(quotes || {})) { PX.Q[c] = q; PX.T[c] = now; } }
+  // 拿報價：快取裡每一檔都在 maxAge 以內就不打 API；否則只問缺的或太舊的（一次批次）。同時間只會有一個請求在跑
+  async function pxGet(codes, maxAge = 55e3) {
+    codes = [...new Set(codes.filter(Boolean))]; const now = Date.now(), need = codes.filter(c => !PX.Q[c] || now - (PX.T[c] || 0) > maxAge);
+    if (need.length && PX.get) { if (PX.run) await PX.run.catch(() => {}); const need2 = need.filter(c => !PX.Q[c] || Date.now() - (PX.T[c] || 0) > maxAge);
+      if (need2.length) { PX.run = PX.get(need2).then(r => pxPut(r && r.quotes)).finally(() => { PX.run = null; }); await PX.run.catch(() => {}); } }
+    return Object.fromEntries(codes.filter(c => PX.Q[c]).map(c => [c, PX.Q[c]]));
+  }
+  const pxCodes = () => [...new Set([...document.querySelectorAll('[data-opx]')].map(e => e.dataset.opx))];
+  async function pxRefresh(maxAge) { const L = pxCodes(); if (!L.length) return; await pxGet(L, maxAge); pxPaint(); }
+  function pxBind(o) { PX.get = o.get; PX.auto = !!o.auto;
+    if (PX.auto && !PX.timer) { PX.timer = setInterval(() => { if (!document.hidden && inSession()) pxRefresh(50e3); }, 60e3);
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) pxRefresh(inSession() ? 50e3 : 30 * 60e3); }); } }
+  // 畫完單子之後呼叫：先用快取填，缺的再去拿（盤中 55 秒、其他時間 30 分鐘內的都算新）
+  function pxAfter() { pxPaint(); if (PX.get) pxRefresh(inSession() ? 55e3 : 30 * 60e3); }
 
   // ---------- 導師建議 ----------
   function mentorHtml(P, opt = {}) {
@@ -193,5 +239,5 @@
       } catch (e) { msg.innerHTML = `<span class="err">加到自選股失敗：${esc(e.message || e)}</span>`; }
       finally { WBUSY = false; btn.disabled = false; } };
   }
-  window.OrdUI = { picks, watchHtml, bindWatch, wgName, ordTitle, liveNow, headline, topHtml, ordHtml, mentorHtml, todo, lotTxt, list: () => ORDLIST, set: () => ORDSET };
+  window.OrdUI = { pxBind, pxGet, pxPut, pxPaint, pxAfter, pxReset: () => { PX.Q = {}; PX.T = {}; }, limits, picks, watchHtml, bindWatch, wgName, ordTitle, liveNow, headline, topHtml, ordHtml, mentorHtml, todo, lotTxt, list: () => ORDLIST, set: () => ORDSET };
 })();

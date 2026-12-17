@@ -69,8 +69,8 @@ export async function onRequestGet({ request, env, waitUntil }) {
       activeAcct(D, u.id),
       wantPulse ? [] : D.get(`vt_accounts?select=id,season,start_cash,cash,started_at,ended_at,active&user_id=eq.${u.id}&order=season`),
       wantPulse ? [] : D.get(`vt_admins?select=user_id&user_id=eq.${u.id}`).catch(() => []),
-      // 模擬持股的導師建議（?pulse=1）和「今日」頁的 /api/pulse 讀同一份 daily_plan_public（要 strat：大盤濾網、急跌買進、突破新高名單）
-      wantPulse ? D.get(`daily_plan_public?select=${PLAN_SEL},watch:data->watch&order=d.desc&limit=1`).then(r => r[0] || null).catch(e => { planErr = '讀取最新計畫失敗：' + String(e && e.message || e).slice(0, 300); return null; })
+      // 模擬持股的導師建議（?pulse=1）和「今日」頁的 /api/pulse 讀同一份計畫（伺服器金鑰沒有 view 的權限，直接讀 daily_plan 本表；要 strat：大盤濾網、急跌買進、突破新高名單）
+      wantPulse ? D.get(`daily_plan?select=${PLAN_SEL},watch:data->watch&order=d.desc&limit=1`).then(r => r[0] || null).catch(e => { planErr = '讀取最新計畫失敗：' + String(e && e.message || e).slice(0, 300); return null; })
         : D.get(`daily_plan?select=${PLANSEL}&order=d.desc&limit=1`).then(r => r[0]).catch(() => null),
     ]);
     if (wantPulse) {

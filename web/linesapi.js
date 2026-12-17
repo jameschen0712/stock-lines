@@ -45,8 +45,19 @@
     if (!o.sim && cache.has(q) && Date.now() - cache.get(q).t < 20e3) return cache.get(q).j;
     const pre = !o.sim && preGet(q); let x = null; if (pre) { try { x = await pre.p; } catch (e) { x = null; } }
     let j, ok, st = x ? x.status : 0;
+    if (x && x.status >= 500) { PRE.delete(q); x = null; } // 預讀碰到伺服器暫時錯誤（502/503）：不用它，下面重新讀
     if (x) { ok = x.ok; try { j = JSON.parse(x.text); } catch (e) { PRE.delete(q); throw new Error(x.status); } }
-    else { const r = sb ? await authFetch(sb, '/api/lines?' + q + '&z=1') : await fetch('/api/lines?demo=1&' + q + '&z=1'); ok = r.ok; st = r.status; j = await r.json(); }
+    else {
+      // 伺服器偶爾暫時回 502/503 或連線中斷（部署切換、上游忙）：等一下自動重試，最多 3 次
+      for (let k = 0; ; k++) {
+        try {
+          const r = sb ? await authFetch(sb, '/api/lines?' + q + '&z=1') : await fetch('/api/lines?demo=1&' + q + '&z=1'); ok = r.ok; st = r.status;
+          if (st >= 500 && k < 2) { await new Promise(f => setTimeout(f, 800 * (k + 1))); continue; }
+          const t = await r.text(); try { j = JSON.parse(t); } catch (e) { j = { error: st >= 500 ? `伺服器暫時忙碌（${st}），請稍後再試` : String(st) }; }
+          break;
+        } catch (e) { if (k < 2) { await new Promise(f => setTimeout(f, 800 * (k + 1))); continue; } throw new Error('連線中斷，請稍後再試'); }
+      }
+    }
     if (!ok || j.error) { PRE.delete(q); throw new Error(j.error || st); }
     j = G.LinesUnpack(j);
     if (j.liveErr) PRE.delete(q);

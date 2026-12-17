@@ -422,3 +422,14 @@ details.block.fold{padding-top:12px;padding-bottom:12px}details.fold[open]>summa
 .ocl{margin:8px 0;border-top:1px solid #2a2342}.ocr{padding:7px 2px;border-bottom:1px solid #2a2342;font-size:14px;line-height:1.5}.ocr.dim{opacity:.7}
 .ocr1,.ocr2{display:flex;justify-content:space-between;gap:10px;align-items:baseline}.ocr1>b,.ocr2>span:last-child{white-space:nowrap;text-align:right}.ocr2{font-size:12.5px}.ocr2>span:first-child{min-width:0}.ocr3{font-size:12.5px}
 .occr td:last-child,.occr th:last-child{white-space:normal;text-align:left}
+/* 導師單一引擎（shared/advice.js）：類別、提醒副標、大盤說明、開盤買分區、一鍵照做的參考勾選 */
+.adv.a-info{border-left-color:#3b82f6}
+.mcls{margin:3px 0;display:flex;flex-wrap:wrap;gap:4px 6px;align-items:center;line-height:1.5}
+.mclsb{display:inline-block;padding:0 6px;border-radius:9px;font-size:12px;font-weight:700;color:#fff;background:#475569}
+.mcls-brk{background:#b91c1c}.mcls-dip{background:#7c3aed}.mcls-own{background:#475569}
+.mclsfix{padding:0 8px;font-size:12px}
+.mnotes{color:#fbbf24;display:flex;flex-direction:column;gap:2px;margin:2px 0}
+.ordsub2{margin:10px 0 4px;font-size:13.5px;color:var(--muted,#94a3b8)}
+.vtocref{margin-top:6px;display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center}
+.vtocref label{white-space:nowrap}
+.mclsopt{display:block;margin:8px 0;padding:6px 8px;border:1px solid var(--line,#334155);border-radius:8px;cursor:pointer}

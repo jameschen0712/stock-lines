@@ -58,7 +58,7 @@
     if (S.admin) api('GET', null, '?all=1').then(r => { ADMIN = r; const el = $('#adminBox'); if (el) el.outerHTML = adminHtml(); else if (!S.account) render(); }).catch(() => {});
   }
 
-  function loadPulse() { const id = S.account && S.account.id; return api('GET', null, '?pulse=1').then(r => { if (!S.account || S.account.id !== id) return; S.pulse = r.pulse || { error: '沒有拿到資料' }; PAT = Date.now(); rerenderToday(); }).catch(e => { if (S.account && !S.pulse) { S.pulse = { error: e.message || String(e) }; rerenderToday(); } }); }
+  function loadPulse() { const id = S.account && S.account.id; return api('GET', null, '?pulse=1').then(r => { if (!S.account || S.account.id !== id) return; S.pulse = r.pulse || { error: '沒有拿到資料' }; PAT = Date.now(); rerenderToday(); if (window.PaperHold && PaperHold.repaint) PaperHold.repaint(); }).catch(e => { if (S.account && !S.pulse) { S.pulse = { error: e.message || String(e) }; rerenderToday(); } }); }
 
   // ---- 開始／重新開始 ----
   function startHtml(again) {
@@ -169,12 +169,11 @@
     if (!P) body = '<p class="muted small">開盤的單和導師建議計算中…（第一次約 5 秒）</p>';
     else if (P.error) body = `<p class="err small">導師建議暫時算不出來：${esc(P.error)} <button id="vtPRefresh" class="ghost small">重新計算</button></p>`;
     else {
-      const now = nowT(), O = P.order || null, OT = O ? OrdUI.ordTitle(O.d, O.next, now, closedT(P, now)) : null;
-      const hl = OrdUI.headline(P, O, OT);
-      const hasM = P.advice && ((P.advice.items || []).length || (P.cards || []).some(c => !c.error && c.hold));
-      body = OrdUI.topHtml(P, hl, 'vtPRefresh', '重新計算') + oneClickHtml(P, O) + OrdUI.watchHtml(P, O) +
-        OrdUI.ordHtml(P, O, OT, { fill: true, noHold: '（還沒有模擬持股）', noPer: '模擬帳戶的現金和持股都是 0，所以沒寫股數。' }) +
-        (hasM ? OrdUI.mentorHtml(P, { fill: true, info: holdInfo }) : `<p class="muted small">以上是照規則算出來的提示，不是針對你個人的投資建議。</p>`) +
+      // 頂端一句話、開盤的單、導師建議：伺服器 shared/advice.js 算好的同一份（P.mentor，和今日頁、Telegram 相同）
+      const hl = OrdUI.headline(P);
+      body = OrdUI.topHtml(P, hl, 'vtPRefresh', '重新計算') + oneClickHtml(P) + OrdUI.watchHtml(P) +
+        OrdUI.ordHtml(P, { fill: true, noHold: '（還沒有模擬持股）', noPer: '模擬帳戶的現金和持股都是 0，所以沒寫股數。' }) +
+        OrdUI.mentorHtml(P, { info: holdInfo, cls: true, noHold: '還沒有模擬持股' }) +
         `<p class="muted small">「帶入下單」只會把股票、買賣和股數填進下面的下單區，不會自動成交；確認後按下單才算。模擬帳戶沒有預約單，下單一律用最新成交價馬上成交（規則是開盤成交，時間不同價格會有差）。</p>`;
     }
     return `<section class="block vttoday" id="vttoday"><h2>開盤的單＋導師建議 <span class="muted small">模擬帳戶</span></h2>
@@ -185,12 +184,16 @@
   // ---- 一鍵照導師建議做（模擬帳戶專用；不碰真實持股） ----
   let OCBUSY = false;
   const ocKey = O => `vtOC:${S.account.id}:${O ? O.d : 'none'}`;
+  const REFON = new Set(); // 「參考（不是照規則買的持股）」裡你勾了要一起賣的（預設不勾）
   const ocDone = O => { try { return JSON.parse(localStorage.getItem(ocKey(O))); } catch (e) { return null; } };
-  function oneClickHtml(P, O) {
-    const L = OrdUI.todo(P, O); if (!L.length) return '';
+  function oneClickHtml(P) {
+    const O = P.mentor && P.mentor.order; const refs = O ? O.ref : []; for (const c of [...REFON]) if (!refs.some(x => x.code === c)) REFON.delete(c);
+    const L = OrdUI.todo(P, REFON);
+    const refBox = refs.length ? `<div class="vtocref small"><span class="muted">參考（不是照規則買的持股，預設不做）：</span>${refs.map(x => `<label><input type="checkbox" data-ocref="${esc(x.code)}"${REFON.has(x.code) ? ' checked' : ''}> 也賣 ${esc(x.name)}</label>`).join(' ')}</div>` : '';
+    if (!L.length) return refBox ? `<div class="vtoc">${refBox}</div>` : '';
     const nS = L.filter(x => x.fs === 'sell').length, nB = L.length - nS, done = ocDone(O);
     return `<div class="vtoc"><button id="vtOneClick" class="${done ? 'ghost' : ''}" ${OCBUSY ? 'disabled' : ''}>${OCBUSY ? '送出中…' : `⚡ 一鍵照導師建議做（${[nS ? `賣 ${nS} 筆` : '', nB ? `買 ${nB} 筆` : ''].filter(Boolean).join('、')}）`}</button>
-      <span class="muted small">${done ? `<b class="ordwarn">這份建議（${esc(O ? O.d.slice(5).replace('-', '/') : '')} 收盤）在 ${esc(done.at)} 已經照做過一次</b>，再按會先提醒你。` : '先跳確認視窗、逐筆列出會怎麼改，按「確認送出」才下單。'}</span></div>`;
+      <span class="muted small">${done ? `<b class="ordwarn">這份建議（${esc(O ? O.d.slice(5).replace('-', '/') : '')} 收盤）在 ${esc(done.at)} 已經照做過一次</b>，再按會先提醒你。` : '先跳確認視窗、逐筆列出會怎麼改，按「確認送出」才下單。'}</span>${refBox}</div>`;
   }
   // 漲跌停價：Yahoo 有給就用；沒有就照台股規則自己算（昨收 ±10%，漲停往下、跌停往上取到升降單位）
   const tick = p => p < 10 ? 0.01 : p < 50 ? 0.05 : p < 100 ? 0.1 : p < 500 ? 0.5 : p < 1000 ? 1 : 5;
@@ -222,7 +225,7 @@
   const ocQuotes = async (L, fresh) => { try { if (!fresh) return await OrdUI.pxGet(L.map(x => x.code), 15e3);
     const Q = (await pxFetch([...L.map(x => x.code), 't00'])).quotes || {}; OrdUI.pxPut(Q); OrdUI.pxPaint(); return Q; } catch (e) { return {}; } };
   async function oneClick() {
-    if (OCBUSY) return; const P = S.pulse; if (!P || P.error) return; const O = P.order || null; const L = OrdUI.todo(P, O); if (!L.length) return;
+    if (OCBUSY) return; const P = S.pulse; if (!P || P.error) return; const O = (P.mentor && P.mentor.order) || null; const L = OrdUI.todo(P, REFON); if (!L.length) return;
     OCBUSY = true; const btn = $('#vtOneClick'); if (btn) { btn.disabled = true; btn.textContent = '計算中…'; }
     try {
       const A = ocPlan(L, await ocQuotes(L)); const done = ocDone(O), how = S.marketOpen ? '盤中即時價' : '最新成交價（收盤後是今天最後一筆）';
@@ -236,7 +239,7 @@
         <table class="tbl vtconf occsum"><tr><td>賣出收回</td><td><b>${fmt(A.inS, 0)}</b> 元（已扣手續費、證交稅）</td></tr><tr><td>買進花費</td><td><b>${fmt(A.outB, 0)}</b> 元（含手續費）</td></tr>
           <tr><td>現金</td><td>${fmt(A.cash0, 0)} → <b>${fmt(A.cash, 0)}</b> 元</td></tr><tr><td>持股檔數</td><td>${A.n0} → <b>${A.n1}</b> 檔</td></tr></table>
         ${A.rows.some(r => r.skip) ? `<p class="small">標「會跳過」的 ${A.rows.filter(r => r.skip).length} 筆不會送出。</p>` : ''}
-        <p class="muted small">「偏集中」「風險提醒」、盤中還沒收盤確認的賣點只是提醒，沒有列進來。這是模擬投資（虛擬資金），不會動到真的錢和真實持股。照規則算出來的提示，不是針對你個人的投資建議。</p>`;
+        <p class="muted small">轉成急跌持股的不賣也不重買；「參考（不是照規則買的持股）」只有你勾的才列進來；「偏集中」「風險提醒」、盤中還沒收盤確認的賣點只是提醒，沒有列進來。這是模擬投資（虛擬資金），不會動到真的錢和真實持股。照規則算出來的提示，不是針對你個人的投資建議。</p>`;
       if (!A.go.length) { await ask('一鍵照導師建議做', html + '<p><b>這次沒有可以送出的單。</b></p>', '知道了', false, { wide: true, single: true }); return; }
       if (!await ask(`確認送出 ${A.go.length} 筆模擬單？`, html, '確認送出', false, { wide: true })) return;
       if (btn) btn.textContent = '送出中…';
@@ -247,7 +250,7 @@
         else if (!a.skip && !r.skip && a.sh !== r.sh) diff.push(`${r.name}：送出時改成 ${lotTxt(r.sh)}（視窗是 ${lotTxt(a.sh)}）${r.note ? '，' + r.note : ''}`); }
       const okSet = new Set(A.go.map(r => r.fs + r.code)); const res = [];
       for (const r of B.go.filter(r => okSet.has(r.fs + r.code))) { // 一筆一筆送（先賣後買），每一筆照模擬帳戶原本的下單規則成交（伺服器也會再擋一次漲跌停、現金不夠）
-        try { const j = await api('POST', { action: 'order', code: r.code, side: r.fs, shares: r.sh, note: '一鍵照導師建議' + (r.why === '急跌買進' ? '（急跌買進）' : '') }); res.push({ r, ok: true, o: j.order }); }
+        try { const j = await api('POST', { action: 'order', code: r.code, side: r.fs, shares: r.sh, note: '一鍵照導師建議' + (r.why === '急跌買進' ? '（急跌買進）' : r.ref ? '（參考，自己勾的）' : '') }); res.push({ r, ok: true, o: j.order }); }
         catch (e) { res.push({ r, ok: false, err: e.message || String(e) }); } }
       try { localStorage.setItem(ocKey(O), JSON.stringify({ at: nowT().hm, n: res.filter(x => x.ok).length })); } catch (e) {}
       OCBUSY = false; await load(true);
@@ -312,7 +315,9 @@
     el.querySelectorAll('[data-fill]').forEach(b => b.onclick = e => { e.stopPropagation(); fillT(b.dataset.fill, b.dataset.fs, +b.dataset.sh, b.dataset.note); });
     const rf = $('#vtPRefresh'); if (rf) rf.onclick = () => { rf.disabled = true; rf.textContent = '計算中…'; loadPulse(); };
     const oc = $('#vtOneClick'); if (oc) oc.onclick = oneClick;
-    const P = S && S.pulse; if (P && !P.error) OrdUI.bindWatch(sb, P, P.order || null, nowT());
+    const P = S && S.pulse; if (P && !P.error) OrdUI.bindWatch(sb, P, nowT());
+    el.querySelectorAll('[data-ocref]').forEach(b => b.onchange = () => { if (b.checked) REFON.add(b.dataset.ocref); else REFON.delete(b.dataset.ocref); rerenderToday(); });
+    OrdUI.bindCls(el, (code, k) => api('POST', { action: 'setclass', code, cls: k }), () => { S.pulse = null; rerenderToday(); return loadPulse(); }); // 「改」持股類別：寫在這檔模擬買單的備註
     OrdUI.pxAfter(); // 每一筆買賣右邊的現價（盤中每 60 秒更新，頁面在背景就停）
   }
   // 「帶入下單」：只把代號、買賣、股數（整張用張、否則零股）、備註填進下單區並捲過去，不會成交
@@ -418,7 +423,7 @@
     try { const s = JSON.parse(sessionStorage.getItem('vtT')); if (s && !pre.get('buy') && !pre.get('sell')) T = { ...T, ...s }; } catch (e) {}
     STOCKS = await cachedStocks(() => all(() => sb.from('stocks').select('code,name,market').order('code'))).catch(() => []);
     OrdUI.pxBind({ get: pxFetch, auto: true });
-    PaperHold.init({ sb, positions: () => (S && S.positions) || [], quotes: () => (S && S.quotes) || {}, sell: sellc, sig: SIG });
+    PaperHold.init({ sb, positions: () => (S && S.positions) || [], quotes: () => (S && S.quotes) || {}, sell: sellc, sig: SIG, advice: code => { const P = S && S.pulse; if (!P) return undefined; const M = P.mentor; return M ? (M.rows.find(r => r.code === code) || null) : null; } }); // 持股卡片的規則標籤以導師的結論為準
     await load();
     setInterval(() => { const t = new Date(Date.now() + 8 * 3600e3); const hm = t.toISOString().slice(11, 16), w = t.getUTCDay(); if (!document.hidden && w > 0 && w < 6 && hm >= '09:00' && hm < '13:31') load(); }, 120000);
   }

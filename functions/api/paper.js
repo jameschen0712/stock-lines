@@ -10,7 +10,8 @@ import { getUser } from '../../shared/edgeauth.js';
 import { vdb, taipei, marketOpen, fill, processPending, signalOf, snapshot, fee, posValue, keepRatio, KEEP, limits } from '../../shared/vtrade.js';
 import { checkup } from '../../shared/gather.js';
 import stats from '../../web/data/stats.json';
-import { orderOf, PLAN_SEL } from '../../shared/order.js';
+import { PLAN_SEL } from '../../shared/order.js';
+import { loadPlanHist, tagOf, withTag } from '../../shared/advice.js';
 import '../../shared/livesig.js';
 
 const URL_ = 'https://diifvlgkysbikxqkvnxc.supabase.co';
@@ -77,15 +78,15 @@ export async function onRequestGet({ request, env, waitUntil }) {
       if (!acct) return json({ pulse: null });
       const [pos0, buys] = await Promise.all([D.get(`vt_positions?select=*&account_id=eq.${acct.id}`), D.get(`vt_orders?select=code,note,filled_d&account_id=eq.${acct.id}&side=eq.buy&status=eq.filled&order=created_at.desc&limit=500`).catch(() => [])]);
       const pos = pos0.filter(p => +p.shares > 0); // 放空部位不做病歷卡
-      // 和「今日」頁一樣用備註分辨：這檔從第一次買進以來每一筆都是照導師／開盤的單買的 → 照規則買的（沒有「只能當參考」）；照「急跌買進」買的 → 急跌部位（大盤站回季線才賣）
-      const noteOf = p => { const B = buys.filter(o => o.code === p.code && (!p.first_buy || !o.filled_d || o.filled_d >= p.first_buy));
-        return [B.length && B.every(o => /導師|開盤的單/.test(o.note || '')) ? '導師' : '', B.some(o => /急跌/.test(o.note || '')) ? '急跌' : ''].join(' '); };
+      // 和「今日」頁一樣用備註分辨：這檔從第一次買進以來每一筆都是照導師／開盤的單買的 → 照規則買的；照「急跌買進」買的 → 急跌部位；
+      //   手動分類〔分類:急跌／突破／自己判斷〕寫在這檔每一筆買單的備註（setclass），以最新一筆為準
+      const noteOf = p => { const B = buys.filter(o => o.code === p.code && (!p.first_buy || !o.filled_d || o.filled_d >= p.first_buy)); const man = B.map(o => tagOf(o.note)).find(Boolean);
+        return [B.length && B.every(o => /導師|開盤的單/.test(o.note || '')) ? '導師' : '', B.some(o => /急跌/.test((o.note || '').replace(/〔分類:[^〕]*〕/g, ''))) ? '急跌' : '', man ? withTag('', man) : ''].filter(Boolean).join(' '); };
       try {
-        // 沒有持股也照算：大盤濾網、急跌買進、要買哪幾檔（用模擬現金）
-        const r = await checkup(pos.map(p => ({ code: p.code, shares: +p.shares, buy_price: +p.cost / +p.shares, buy_date: p.first_buy, note: noteOf(p) })), [], { stats, plan: planRow, chips: false, peers: false });
-        // 「開盤的單」：shared/order.js 同一套，持股換成模擬持股、資金換成模擬現金（每檔＝（現金＋持股市值）÷ 10）
-        const { order, orderErr } = orderOf({ plan: planRow, r, funds: { cash: +acct.cash }, planErr });
-        return json({ pulse: { ...r, order, orderErr }, acct: acct.id });
+        const planHist = pos.length ? await loadPlanHist(D.get, pos.map(p => p.first_buy), now.date).catch(() => null) : null;
+        // 沒有持股也照算：大盤濾網、急跌買進、要買哪幾檔（用模擬現金；每檔＝（現金＋持股市值）÷ 10）。導師建議和「今日」頁同一份 shared/advice.js
+        const r = await checkup(pos.map(p => ({ code: p.code, shares: +p.shares, buy_price: +p.cost / +p.shares, buy_date: p.first_buy, note: noteOf(p) })), [], { stats, plan: planRow, planHist, planErr: planErr || (planRow ? null : '找不到最新的收盤計畫（daily_plan 沒有資料）'), funds: { cash: +acct.cash }, chips: false, peers: false });
+        return json({ pulse: r, acct: acct.id });
       } catch (e) { return json({ pulse: { error: e.message } }); }
     }
     // 各期結束時的資產：每一期最後一筆資產紀錄
@@ -170,6 +171,11 @@ export async function onRequestPost({ request, env }) {
       return json({ ok: true, deleted: a });
     }
     const acct = await activeAcct(D, u.id); if (!acct) return json({ error: '還沒有模擬帳戶，請先開始' }, 400);
+    if (b.action === 'setclass') { // 手動改持股類別（突破／急跌／自己判斷／自動）：改寫這檔每一筆已成交買單的備註標籤（不改資料表結構）
+      const code = String(b.code || '').trim().toUpperCase(), cls = ['brk', 'dip', 'own'].includes(b.cls) ? b.cls : null; if (!/^[0-9A-Z]{4,6}$/.test(code)) return json({ error: '代號不對' }, 400);
+      const O = await D.get(`vt_orders?select=id,note&account_id=eq.${acct.id}&code=eq.${code}&side=eq.buy&status=eq.filled`); if (!O.length) return json({ error: '這檔沒有模擬買單（例如開新一期時從真實持股帶入的），沒有地方記類別；要存需要改資料表，先維持自動判斷' }, 400);
+      for (const o of O) await D.patch(`vt_orders?id=eq.${o.id}`, { note: withTag(o.note, cls) }); return json({ ok: true, n: O.length });
+    }
     if (b.action === 'cancel') {
       const o = (await D.get(`vt_orders?select=*&id=eq.${+b.id}&account_id=eq.${acct.id}`))[0]; if (!o || o.status !== 'pending') return json({ error: '這筆不能取消' }, 400);
       await D.patch(`vt_orders?id=eq.${o.id}`, { status: 'cancelled', reason: '自己取消' }); return json({ ok: true });

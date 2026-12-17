@@ -61,16 +61,19 @@ const plan = m.plan, MK0 = JSON.parse(JSON.stringify(plan.strat.mkt));
 plan.strat.brk = CODES.slice(200, 215).map((c, i) => ({ code: c, name: '測試' + c, close: series(c).at(-1).c, val20: 1e9 - i, chg: i === 2 ? 0.099 : 0.03 }));
 const today = new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
 const resetAcct = (cash, pos) => { DB.vt_accounts = [{ id: 1, user_id: 'u1', email: 'u@test', season: 1, start_cash: 1000000, cash, started_at: '2026-11-01T00:00:00Z', active: true, start_ix: 9000 }];
-  DB.vt_positions = pos.map(p => ({ account_id: 1, user_id: 'u1', signal: 'none', first_buy: '2026-11-20', ...p })); DB.vt_orders = []; DB.vt_equity = []; };
+  DB.vt_positions = pos.map(p => ({ account_id: 1, user_id: 'u1', signal: 'none', first_buy: '2026-11-20', ...p })); DB.vt_equity = [];
+  // 模擬持股都是照導師買的（買單備註「一鍵照導師建議」）→ 導師分類成突破持股（shared/advice.js）；SEED 筆是這些舊買單，後面只看新下的
+  DB.vt_orders = pos.map(p => ({ id: ++ID, account_id: 1, user_id: 'u1', code: p.code, name: p.name, side: 'buy', shares: p.shares, status: 'filled', filled_d: '2026-11-20', note: NOSEED.has(p.code) ? '自己買的 〔分類:自己判斷〕' : '一鍵照導師建議', created_at: '2026-11-20T01:00:00Z' })); SEED = DB.vt_orders.length; };
+let SEED = 0, NOSEED = new Set(); const NEWO = () => DB.vt_orders.slice(SEED);
 // 找出假資料裡「月線跌破季線」的股票當賣點、沒有的當續抱（用伺服器真正的把脈算）
 const pick = CODES.slice(0, 60).map((c, i) => ({ code: c, name: '測試' + c, shares: 1000 + (i % 3) * 500, cost: 50000 }));
 resetAcct(300000, pick); const probe = await (await callPaper('GET', '?pulse=1')).json();
-const red = probe.pulse.advice.items.filter(x => x.kind === 'brksell' && !x.pending).map(x => x.code);
-const calm = probe.pulse.cards.filter(c => c.hold && !red.includes(c.code) && !probe.pulse.advice.items.some(x => x.code === c.code)).map(c => c.code);
+const red = probe.pulse.mentor.rows.filter(x => x.action === 'sell').map(x => x.code);
+const calm = probe.pulse.mentor.rows.filter(x => x.action === 'hold' && x.level === 'green').map(x => x.code);
 console.log(`假資料：賣點 ${red.length} 檔、沒事 ${calm.length} 檔`);
 const posOf = codes => codes.map((c, i) => { const card = probe.pulse.cards.find(x => x.code === c); const sh = i === 1 ? 1500 : 1000; return { code: c, name: card.name, shares: sh, cost: Math.round(card.price * sh * 0.95) }; });
 const BASE = posOf([...red.slice(0, 2), ...calm.slice(0, 3)]);
-DB.positions = BASE.map((p, i) => ({ id: i + 1, user_id: 'u1', code: p.code, name: p.name, shares: p.shares, buy_price: p.cost / p.shares, buy_date: '2026-11-20', sell_date: null, note: null }));
+DB.positions = BASE.map((p, i) => ({ id: i + 1, user_id: 'u1', code: p.code, name: p.name, shares: p.shares, buy_price: p.cost / p.shares, buy_date: '2026-11-20', sell_date: null, note: '導師（突破新高）' }));
 DB.settings = [{ user_id: 'u1', capital: 1000000, cash: 300000 }];
 
 const b = await chromium.launch({ args: ['--ignore-certificate-errors'] });
@@ -119,20 +122,64 @@ for (const [k, lab, setup] of SCN) { console.log(`模擬頁：${lab}`); SC.noPla
       ok(/不是針對你個人的投資建議/.test(t), '結尾保留「不是針對你個人的投資建議」');
       ok(!/賣一半/.test(t) && !/今天建議的操作/.test(t) && !/每一檔今天怎麼做/.test(t), '舊的「今天建議的操作」「賣一半」都不見了');
       if (k === 'normal') ok(/開盤賣/.test(t) && /開盤買/.test(t) && (await p.$$('#vttoday [data-fill][data-fs=sell]')).length >= 1 && (await p.$$('#vttoday [data-fill][data-fs=buy]')).length >= 1, `有賣、有買、都有「帶入下單」（賣 ${(await p.$$('#vttoday .ord [data-fs=sell]')).length}、買 ${(await p.$$('#vttoday .ord [data-fs=buy]')).length}）`);
-      if (k === 'stop120') { ok(/大盤跌破 120 日線 3%，照規則持股全部賣出/.test(t) && (await p.$$('#vttoday .ord [data-fs=sell]')).length === BASE.length, '大盤全賣：模擬持股全部列進開盤賣');
+      if (k === 'stop120') { ok(/大盤跌破 120 日線 3%，照規則突破持股全部賣出/.test(t) && (await p.$$('#vttoday .ord [data-fs=sell]')).length === BASE.length, '大盤全賣：模擬持股全部列進開盤賣');
         const mt = await p.$eval('#vttoday .mentor', e => e.innerText); fs.writeFileSync(`${OUT}/paper_stop120_mentor.txt`, mt);
-        ok(!/：今天不用動/.test(mt) && !/^🟢/m.test(mt) && BASE.every(b => new RegExp(`${b.name}：[^\n]*開盤賣（`).test(mt)), '大盤全賣：導師建議每一檔都是 🔴「開盤賣（原因）」，沒有「今天不用動」');
-        ok(/已經列在上面的單（[^）]*開盤賣：[^）]*(測試|…等)/.test(mt), `大盤全賣：摘要那一行寫出股票名稱（${(mt.match(/已經列在上面的單（[^）]*）/) || [''])[0]}）`); }
+        ok(!/：今天不用動/.test(mt) && !/^🟢/m.test(mt) && BASE.every(b => new RegExp(`🔴 ${b.name}：[^\n]*開盤賣`).test(mt)), '大盤全賣：導師建議每一檔都是 🔴「…開盤賣」，沒有「今天不用動」');
+        ok(/📌 大盤跌破 120 日線 3%：突破持股全部出場/.test(mt) && /開盤：賣 \d+ 檔（[^）]*測試/.test(t), `大盤全賣：導師建議有大盤那一行、頂端一句話寫出股票名稱`); }
       if (k === 'dip') ok(/急跌買進/.test(t) && (await p.$$('#vttoday .ord [data-fs=buy]')).length >= 5, '急跌買進：列出成交值前 10 大、用模擬現金算股數');
-      if (k === 'noplan') ok(/開盤的單暫時算不出來/.test(t) && /找不到最新的收盤計畫/.test(t), '算不出來：顯示原因');
+      if (k === 'noplan') ok(/最新收盤計畫讀不到/.test(t) && /找不到最新的收盤計畫/.test(t), '計畫讀不到：寫出原因，個股賣點照常列');
       if (k === 'empty') ok(/還沒有模擬持股/.test(t) && /開盤買/.test(t), '沒有持股：照樣列出要買的'); }
     await (await p.$('#vttoday')).screenshot({ path: `${OUT}/paper_${k}_${WD}.png` });
     if (k === 'stop120') { const { p: q, ctx: c2 } = await page(WD); await q.goto('https://localhost:8443/'); await q.waitForFunction(() => { const e = document.querySelector('#brief .mentor'); return !!e; }, null, { timeout: 60000 }); await q.waitForTimeout(500);
       const bt = await q.$eval('#brief', e => e.innerText); if (WD === 375) fs.writeFileSync(`${OUT}/today_stop120.txt`, bt); const mt = await q.$eval('#brief .mentor', e => e.innerText);
-      ok(/持股全部賣出/.test(bt) && !/：今天不用動/.test(mt) && !/^🟢/m.test(mt) && /已經列在上面的單（[^）]*開盤賣：/.test(mt), `[今日頁 ${WD}] 大盤全賣：導師建議沒有「今天不用動」、摘要寫出名稱（${(mt.match(/已經列在上面的單（[^）]*）/) || [''])[0]}）`);
+      ok(/持股全部賣出/.test(bt) && !/：今天不用動/.test(mt) && !/^🟢/m.test(mt) && /📌 大盤跌破 120 日線 3%/.test(mt), `[今日頁 ${WD}] 大盤全賣：導師建議沒有「今天不用動」、有大盤那一行（${(mt.match(/已經列在上面的單（[^）]*）/) || [''])[0]}）`);
       await (await q.$('#brief')).screenshot({ path: `${OUT}/today_stop120_${WD}.png` }); await c2.close(); }
     await ctx.close(); } }
 SC.noPlan = false;
+
+// ---------- 大盤全賣＋急跌買進同時：轉成急跌持股（toDip）、參考（自己判斷的持股，refSell）、持股卡片標籤、改類別 ----------
+console.log('大盤全賣＋急跌買進同時（轉成急跌持股、參考、持股卡片、改類別）');
+{ const DL = [BASE[0].code, ...CODES.slice(100, 109)].map(c => ({ code: c, name: '測試' + c, close: m.plan.scan.find(z => z[0] === c) ? m.plan.scan.find(z => z[0] === c)[4] : series(c).at(-1).c }));
+  const setup = () => { plan.strat.mkt = { ...MK0, stop120: true, above60: false, dipBuy: true, dipExit: false, dipLine: 8000, dipList: DL }; NOSEED = new Set([BASE[4].code]); resetAcct(300000, BASE); NOSEED = new Set(); };
+  for (const WD of (ONLY ? [] : [375, 1280])) { setup(); const { p, ctx } = await page(WD); await waitPaper(p); await p.waitForTimeout(800);
+    const t = await p.$eval('#vttoday', e => e.innerText); if (WD === 375) fs.writeFileSync(`${OUT}/paper_stop120dip.txt`, t);
+    const toDip = BASE[0], ref = BASE[4];
+    ok(/轉成急跌持股/.test(t) && (await p.$$(`#vttoday .ord [data-ord="${toDip.code}"][data-act=toDip]`)).length === 1 && !(await p.$(`#vttoday .ord [data-ord="${toDip.code}"][data-act=sell]`)) && !(await p.$(`#vttoday .ord [data-ord="${toDip.code}"][data-act=buy]`)), `[${WD}] ${toDip.name}：轉成急跌持股，不在賣、也不在買`);
+    ok((await p.$$(`#vttoday .ord [data-ord="${ref.code}"][data-act=ref]`)).length === 1 && /參考（不是照規則買的持股）/.test(t), `[${WD}] ${ref.name}（自己判斷的持股）：列在「參考」區`);
+    ok(/突破買點\s*\n?[^\n]*大盤濾網沒過（加權跌破 120 日線 3%）/.test(t) && /急跌買進 \d+ 檔/.test(t), `[${WD}] 開盤買分兩區：突破買點（濾網沒過）、急跌買進`);
+    const hb = await p.$$eval('#vttoday .ord h4', a => { const h = a.find(e => /開盤買/.test(e.textContent)); const c = h && h.querySelector('.count'); return c ? parseInt(c.textContent) : 0; }), nd = (await p.$$('#vttoday .ord [data-act=buy]')).length; ok(hb === nd && hb > 0, `[${WD}] 「開盤買 ${hb} 檔」＝實際要買的 ${nd} 檔`);
+    // 持股卡片：標籤以導師的結論為準（不會對持有中的股票出現買進標籤）
+    await p.waitForFunction(() => document.querySelectorAll('#phold .phc .bsp').length >= 4, null, { timeout: 30000 }).catch(() => {});
+    const tags = await p.$$eval('#phold .phc', a => a.map(e => [e.dataset.code, (e.querySelector('.bsp') || {}).textContent || '']));
+    const tg = Object.fromEntries(tags); if (WD === 375) fs.writeFileSync(`${OUT}/paper_stop120dip_cards.txt`, tags.map(x => x.join(' ')).join('\n'));
+    ok(!tags.some(([, x]) => /買/.test(x)) && /開盤賣/.test(tg[BASE[1].code] || '') && /轉成急跌持股/.test(tg[toDip.code] || '') && /參考/.test(tg[ref.code] || ''), `[${WD}] 持股卡片標籤：${tags.map(([c, x]) => c + ' ' + x).join('、')}`);
+    await (await p.$('#vttoday')).screenshot({ path: `${OUT}/paper_stop120dip_${WD}.png` }); await (await p.$('#phold')).screenshot({ path: `${OUT}/paper_stop120dip_cards_${WD}.png` });
+    // 一鍵照做：轉成急跌持股不在裡面、參考預設不勾；勾了才列進確認視窗
+    const btn0 = await p.$eval('#vtOneClick', e => e.textContent);
+    await p.click('#vtOneClick'); await p.waitForSelector('.vtmodal .ocl', { timeout: 30000 }); await p.waitForTimeout(300);
+    let mt = await p.$eval('.vtmodal', e => e.innerText); fs.writeFileSync(`${OUT}/oneclick_todip_${WD}.txt`, mt); await (await p.$('.vtbox')).screenshot({ path: `${OUT}/oneclick_todip_${WD}.png` });
+    ok(!mt.includes(toDip.name) && !mt.includes(ref.name) && /轉成急跌持股的不賣也不重買/.test(mt), `[${WD}] 一鍵照做確認視窗：沒有 ${toDip.name}（轉成急跌）、沒有 ${ref.name}（參考預設不勾）`);
+    await p.click('.vtmodal [data-x="0"]'); await p.waitForTimeout(200);
+    await p.click(`#vttoday [data-ocref="${ref.code}"]`); await p.waitForTimeout(400); const btn1 = await p.$eval('#vtOneClick', e => e.textContent);
+    await p.click('#vtOneClick'); await p.waitForSelector('.vtmodal .ocl', { timeout: 30000 }); await p.waitForTimeout(300);
+    mt = await p.$eval('.vtmodal', e => e.innerText); fs.writeFileSync(`${OUT}/oneclick_refsell_${WD}.txt`, mt); await (await p.$('.vtbox')).screenshot({ path: `${OUT}/oneclick_refsell_${WD}.png` });
+    const n0 = +((btn0.match(/賣 (\d+) 筆/) || [])[1] || 0), n1 = +((btn1.match(/賣 (\d+) 筆/) || [])[1] || 0);
+    ok(mt.includes(ref.name) && /參考（你勾的）/.test(mt) && n1 === n0 + 1 && !mt.includes(toDip.name), `[${WD}] 勾了 ${ref.name}：按鈕賣 ${n0} → ${n1} 筆，確認視窗列出「參考（你勾的）」`);
+    await p.click('.vtmodal [data-x="0"]'); await p.waitForTimeout(200); ok(NEWO().length === 0, `[${WD}] 按取消：沒有下單`);
+    // 改類別：把轉成急跌的那檔改成「自己判斷」→ 寫進買單備註、重新計算後變成參考
+    if (WD === 375) { await p.click(`#vttoday [data-cls="${toDip.code}"]`); await p.waitForSelector('.vtmodal input[name=mcls]'); await (await p.$('.vtbox')).screenshot({ path: `${OUT}/class_modal_${WD}.png` });
+      await p.click('.vtmodal input[value=own]'); await p.click('.vtmodal [data-x="1"]');
+      await p.waitForFunction(c => !!document.querySelector(`#vttoday .ord [data-ord="${c}"][data-act=ref]`), toDip.code, { timeout: 60000 }).catch(() => {});
+      const notes = DB.vt_orders.filter(o => o.code === toDip.code).map(o => o.note);
+      ok(notes.length && notes.every(n => /〔分類:自己判斷〕/.test(n)) && !!(await p.$(`#vttoday .ord [data-ord="${toDip.code}"][data-act=ref]`)), `[${WD}] 改成「自己判斷」：買單備註 ${notes[0]}，重新計算後列在參考`);
+      const mt2 = await p.$eval('#vttoday .mentor', e => e.innerText); ok(new RegExp(`${toDip.name}：[\\s\\S]*?你手動設定成「自己判斷」`).test(mt2), `[${WD}] 導師建議寫出「你手動設定成自己判斷」`); }
+    await ctx.close(); }
+  // 今日頁：同一個情境（真實持股，備註導師（突破新高）；第一檔在急跌名單）
+  for (const WD of (ONLY ? [] : [375, 1280])) { setup(); const { p: q, ctx: c2 } = await page(WD); await q.goto('https://localhost:8443/'); await q.waitForFunction(() => !!document.querySelector('#brief .mentor'), null, { timeout: 60000 }); await q.waitForTimeout(600);
+    const bt = await q.$eval('#brief', e => e.innerText); if (WD === 375) fs.writeFileSync(`${OUT}/today_stop120dip.txt`, bt);
+    ok(/轉成急跌持股/.test(bt) && /急跌買進 \d+ 檔/.test(bt) && !(await q.$(`#brief .ord [data-ord="${BASE[0].code}"][data-act=sell]`)), `[今日頁 ${WD}] 轉成急跌持股、急跌買進分區`);
+    await (await q.$('#brief')).screenshot({ path: `${OUT}/today_stop120dip_${WD}.png` }); await c2.close(); }
+  plan.strat.mkt = { ...MK0 }; }
 
 // ---------- 帶入下單 ----------
 console.log('帶入下單');
@@ -143,7 +190,7 @@ for (const WD of (ONLY === "watch" || ONLY === "price" ? [] : [375, 1280])) { co
   const T = await p.evaluate(() => ({ code: document.querySelector('#tcode').value, qty: +document.querySelector('#tqty').value, unit: document.querySelector('#tunit').value, note: document.querySelector('#tnote').value, side: (document.querySelector('.seg .on') || {}).dataset.side, sv: !document.querySelector('.sv') || document.querySelector('.sv').classList.contains('hidden') }));
   const expQty = want.sh % 1000 === 0 ? want.sh / 1000 : want.sh, expUnit = want.sh % 1000 === 0 ? 'lot' : 'share';
   ok(T.code === want.code && T.side === 'sell' && T.qty === expQty && T.unit === expUnit && /^照(開盤的單|導師建議)$/.test(T.note) && T.sv, `[${WD}] 帶入賣出 ${want.code} ${want.sh} 股 → 下單區 ${T.side} ${T.code} ${T.qty} ${T.unit}「${T.note}」，沒有打開 K 線圖`);
-  ok(DB.vt_orders.length === 0, `[${WD}] 只帶入、沒有成交（委託 ${DB.vt_orders.length} 筆）`);
+  ok(NEWO().length === 0, `[${WD}] 只帶入、沒有成交（委託 ${NEWO().length} 筆）`);
   if (WD === 375) await p.screenshot({ path: `${OUT}/fill_sell_${WD}.png` });
   const bb = await p.$('#vttoday .ord [data-fs=buy]'); const wb = await bb.evaluate(e => ({ code: e.dataset.fill, sh: +e.dataset.sh })); await bb.click(); await p.waitForTimeout(600);
   const T2 = await p.evaluate(() => ({ code: document.querySelector('#tcode').value, qty: +document.querySelector('#tqty').value, unit: document.querySelector('#tunit').value, note: document.querySelector('#tnote').value, side: (document.querySelector('.seg .on') || {}).dataset.side }));
@@ -167,14 +214,14 @@ for (const WD of (ONLY === "watch" || ONLY === "price" ? [] : [375, 1280])) { pl
   const exp = mt.match(/現金\s*([\d,]+)\s*→\s*([\d,]+)/), expN = mt.match(/持股檔數\s*(\d+)\s*→\s*(\d+)/);
   // 取消：什麼都不變
   await p.click('.vtmodal [data-x="0"]'); await p.waitForTimeout(300);
-  ok(DB.vt_orders.length === 0 && +DB.vt_accounts[0].cash === cash0, `[${WD}] 按取消：沒有下單、現金不變`);
+  ok(NEWO().length === 0 && +DB.vt_accounts[0].cash === cash0, `[${WD}] 按取消：沒有下單、現金不變`);
   await p.click('#vtOneClick'); await p.waitForSelector('.vtmodal .ocl'); await p.waitForTimeout(200);
   await p.click('.vtmodal [data-x="1"]');
   const locked = await p.$eval('#vtOneClick', e => e.disabled).catch(() => null);
   await p.waitForFunction(() => /結果/.test((document.querySelector('.vtmodal h3') || {}).textContent || ''), null, { timeout: 60000 }); await p.waitForTimeout(300);
   await (await p.$('.vtbox')).screenshot({ path: `${OUT}/oneclick_result_${WD}.png` });
   const rt = await p.$eval('.vtmodal', e => e.innerText);
-  const filled = DB.vt_orders.filter(o => o.status === 'filled'); const cash1 = +DB.vt_accounts[0].cash, n1 = DB.vt_positions.filter(x => +x.shares > 0).length;
+  const filled = NEWO().filter(o => o.status === 'filled'); const cash1 = +DB.vt_accounts[0].cash, n1 = DB.vt_positions.filter(x => +x.shares > 0).length;
   ok(locked === true, `[${WD}] 送出中按鈕鎖住`);
   ok(filled.length > 0 && filled.every(o => /^一鍵照導師建議/.test(o.note)), `[${WD}] 成交 ${filled.length} 筆，備註都是「一鍵照導師建議」`);
   ok(!filled.some(o => o.code === LUc && o.side === 'buy') && (!LDc || !filled.some(o => o.code === LDc && o.side === 'sell')), `[${WD}] 漲停、跌停那兩筆沒有送出`);
@@ -205,7 +252,7 @@ for (const WD of (ONLY === "watch" || ONLY === "price" ? [] : [375, 1280])) { pl
   SC.up = new Set([C.code, D.code]); await new Promise(r => setTimeout(r, 2500));
   await p.click('.vtmodal [data-x="1"]'); await p.waitForFunction(() => /結果/.test((document.querySelector('.vtmodal h3') || {}).textContent || ''), null, { timeout: 60000 }); await p.waitForTimeout(300);
   const rt = await p.$eval('.vtmodal', e => e.innerText); fs.writeFileSync(`${OUT}/oneclick_chain_result_${WD}.txt`, rt); await (await p.$('.vtbox')).screenshot({ path: `${OUT}/oneclick_chain_result_${WD}.png` });
-  const filled = DB.vt_orders.filter(o => o.status === 'filled'), cash1 = +DB.vt_accounts[0].cash;
+  const filled = NEWO().filter(o => o.status === 'filled'), cash1 = +DB.vt_accounts[0].cash;
   ok(!filled.some(o => o.code === A) && !filled.some(o => o.code === C.code) && !filled.some(o => o.code === D.code), `[${WD}] A、C、D 都沒有成交（成交 ${filled.map(o => o.side + o.code + '×' + o.shares).join('、')}）`);
   ok(/送出時和確認視窗不一樣/.test(rt) && new RegExp(`測試${D.code}：送出時漲停`).test(rt), `[${WD}] 結果裡說明 D ${D.code} 送出時漲停、沒有送出`);
   const cC = C.sh * +(series(C.code).at(-1).c * 1.1).toFixed(2); ok(cash1 >= 0 && cash1 >= cC * 0.98 - 1, `[${WD}] 現金 ${Math.round(cash1)} ≥ C 原本要花的 ${Math.round(cC)}（漲停那筆的錢留在現金，沒拿去買別檔）`);

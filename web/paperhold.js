@@ -56,7 +56,15 @@
   function ctxOf(code) { const t = now(), q = O.quotes()[code] || {}, h = H[code];
     let h20; if (h) { const qd = dnorm(q.date), R = h.rows, e = qd && R.length && R[R.length - 1].d >= qd ? R.length - 1 : R.length; if (e >= 20) h20 = Math.max(...R.slice(e - 20, e).map(r => r.rc)); }
     return { today: t.date, hm: t.hm, dow: t.dow, qDate: dnorm(q.date), price: q.price, st: undefined, h20, g: 0 }; }
-  const tagOf = code => { try { return H[code] && H[code].info ? G.WatchBS.tag(H[code].info, ctxOf(code)) : null; } catch (e) { return null; } };
+  // 持股卡片的規則標籤：以導師建議（shared/advice.js，和開盤的單、導師建議同一份）的結論為準——持有中的股票只會是「開盤賣／續抱／轉成急跌持股／參考」，不會出現買進標籤。
+  //   導師建議還沒算好時，先用自選股那一套（WatchBS.tag），但買進類的標籤不顯示（已經持有）。自選股頁不受影響。
+  const CLSN = { brk: '突破持股', dip: '急跌持股', own: '自己判斷' };
+  function advTag(code) { const r = O.advice ? O.advice(code) : undefined; if (!r) return r;
+    const t = r.action === 'sell' ? `${r.sellDay || ''}開盤賣` : r.action === 'toDip' ? '轉成急跌持股（不賣）' : r.action === 'refSell' ? '參考：規則屬於要出場' : r.pending ? '盤中暫時碰到賣點，看收盤' : '續抱';
+    const k = r.action === 'sell' ? 'sellOpen' : r.action === 'refSell' || r.pending ? 'sellLive' : 'hold';
+    return { k, t, sub: `${CLSN[r.cls] || ''}｜${r.reason || ''}`, tip: `${r.short}。類別：${CLSN[r.cls] || ''}（${r.classWhy}）。和上面開盤的單、導師建議同一份。`, adv: true }; }
+  const tagOf = code => { const a = advTag(code); if (a !== undefined) return a;
+    try { const x = H[code] && H[code].info ? G.WatchBS.tag(H[code].info, ctxOf(code)) : null; return x && /^buy/.test(x.k) ? null : x; } catch (e) { return null; } };
   // 持有幾個交易日、持有期間最高收盤（換算成買進那天的實際股價：還原價的漲跌幅 × 買進那天的實際收盤，除權息不會讓最高曾賺變少）
   function held(p) {
     const fb = String(p.first_buy || '').slice(0, 10), h = H[p.code]; if (!fb || !h) return null;
@@ -98,7 +106,7 @@
     const hd = h ? held(p) : null, th = thrOf(code);
     const peak = hd && hd.hi ? hd.hi / avg - 1 : NaN;
     const bs = x ? `<div class="lbs phbs" data-phx="${esc(code)}" title="${esc(x.tip)}" role="button" tabindex="0"><span class="bsp ${BSK[x.k]}">${esc(x.t)}</span>${x.sub ? `<span class="bss">${esc(x.sub)}</span>` : ''}<i class="bsi">${EXPL.has(code) ? '▴' : 'ⓘ'}</i>${EXPL.has(code) ? `<span class="bsx">${esc(x.tip)}</span>` : ''}</div>`
-      : `<div class="phbs muted small">${h ? '照規則：目前沒有買賣點標籤（不在規則的持有期間）' : '規則狀態讀取中…'}</div>`;
+      : `<div class="phbs muted small">${O.advice && O.advice(code) === undefined ? '導師建議計算中…' : h ? '照規則：目前沒有買賣點標籤（不在規則的持有期間）' : '規則狀態讀取中…'}</div>`;
     const days = !hd ? '<b>—</b><span class="muted">讀取中</span>' : hd.wait ? `<b>${hd.cal} 天</b><span class="muted">日曆天</span>` : hd.days === 0 ? `<b>${hd.fb === t.date ? '今天買進' : '0 個交易日'}</b><span class="muted">${md(hd.fb)} 買進</span>` : `<b>${hd.days} 個交易日</b><span class="muted">日曆 ${hd.cal} 天</span>`;
     const pk = !hd ? '<b>—</b><span class="muted">讀取中</span>' : !hd.hi ? `<b>—</b><span class="muted">${hd.wait ? '讀取中' : '還沒有收盤'}</span>`
       : `<b class="${cls(peak)}">${pct(peak)}</b><span class="muted">${md(hd.hd)} 收盤 ${fmt(hd.hi)}${peak >= 0.5 ? '｜<i class="phhit">賺過 50%</i>' : peak >= 0.3 ? '｜<i class="phhit">賺過 30%</i>' : ''}</span>`;
@@ -144,5 +152,5 @@
   }
   // 畫完整頁後呼叫：馬上用手上的資料畫，缺的／過期的再讀
   function after() { LAST = ''; paint(); tick(true); }
-  G.PaperHold = { init, html, after, _H: H };
+  G.PaperHold = { init, html, after, repaint: () => { LAST = ''; paint(); }, _H: H };
 })(window);

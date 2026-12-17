@@ -197,12 +197,12 @@
     const el = $('#brief'); if (!el) return;
     if (!PULSE && demo) { el.innerHTML = '<p class="muted">示範模式沒有持股把脈：登入後這裡會顯示一句話結論、整體持股、導師建議和每檔病歷卡。</p>'; return; }
     if (!PULSE) { el.innerHTML = PERR ? `<p class="err">${esc(PERR)}</p>` : '<p class="muted">把脈中…（第一次約 5 秒）</p>'; return; }
-    const P = PULSE, pf = P.portfolio, h = P.headline;
+    const P = PULSE, pf = P.portfolio;
     const cards = P.cards.filter(c => !c.error && c.hold);
     const bad = P.cards.filter(c => c.error);
     // 一句話總結、開盤的單、導師建議：和模擬投資頁共用 web/ordui.js（單子裡已經有的事，上面這一句和下面導師建議都不再重講一次）
-    const O = P.order || null, OT = O ? OrdUI.ordTitle(O.d, O.next, taipeiNow(), phase(taipeiNow()).k === 'closed' && isWeekday(taipeiNow().date)) : null;
-    const top = OrdUI.topHtml(P, OrdUI.headline(P, O, OT));
+    // 一句話總結、開盤的單、導師建議：伺服器 shared/advice.js 算好的同一份（P.mentor，和模擬頁、Telegram 相同），web/ordui.js 只負責畫
+    const top = OrdUI.topHtml(P, OrdUI.headline(P));
     const port = cards.length ? `<div class="port">
       <div><span class="muted small">持股市值</span><b>${fmt(pf.value, 0)}</b></div>
       <div><span class="muted small">總損益</span><b class="${cls(pf.pnl)}">${fmt(pf.pnl, 0)}（${pct(pf.pnlPct)}）</b></div>
@@ -210,10 +210,15 @@
       <div class="wbar">${pf.weights.map((w, i) => `<span style="flex:${w.w};background:hsl(${190 + i * 47},55%,42%)" title="${esc(w.name)} ${p0(w.w)}">${w.w > 0.08 ? esc(w.name) + ' ' + p0(w.w) : ''}</span>`).join('')}</div>
       ${pf.notes.length ? `<ul class="notes">${pf.notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul>` : ''}</div>` : '<p class="muted">還沒有登記持股，在下方「持股登記」新增後就會開始把脈。</p>';
     const card = c => PulseUI.card(c);
-    el.innerHTML = top + (sb ? OrdUI.watchHtml(P, O) : '') + OrdUI.ordHtml(P, O, OT) + OrdUI.mentorHtml(P) + `<h3>持股總覽</h3>` + port + (cards.length ? `<details class="fold"><summary><b>每檔持股病歷</b> <span class="muted small">關鍵價、籌碼、盤中狀況、歷史類似情況（${cards.length} 檔）</span></summary><div class="pcs">${cards.map(card).join('')}</div></details>` : '') + (bad.length ? `<p class="muted small">無法把脈：${bad.map(c => esc((c.name || c.code) + '（' + c.error + '）')).join('、')}</p>` : '') +
+    el.innerHTML = top + (sb ? OrdUI.watchHtml(P) : '') + OrdUI.ordHtml(P) + OrdUI.mentorHtml(P, { cls: !!sb }) + `<h3>持股總覽</h3>` + port + (cards.length ? `<details class="fold"><summary><b>每檔持股病歷</b> <span class="muted small">關鍵價、籌碼、盤中狀況、歷史類似情況（${cards.length} 檔）</span></summary><div class="pcs">${cards.map(card).join('')}</div></details>` : '') + (bad.length ? `<p class="muted small">無法把脈：${bad.map(c => esc((c.name || c.code) + '（' + c.error + '）')).join('、')}</p>` : '') +
       (P.errors && P.errors.length ? `<p class="muted small" style="overflow-wrap:anywhere">部分資料暫時抓不到：${esc(P.errors.slice(0, 3).join('；'))}</p>` : '');
     const b = $('#pRefresh'); if (b) b.onclick = () => loadPulse(true);
-    OrdUI.bindWatch(sb, P, O, taipeiNow()); // 「加到自選股」：建議裡要買、要賣的股票加到新分頁「導師 M/D」
+    OrdUI.bindWatch(sb, P, taipeiNow()); // 「加到自選股」：建議裡要買、要賣的股票加到新分頁「導師 M/D」
+    // 「改」持股類別：寫在這檔每一筆持股的備註（positions.note 的〔分類:…〕標籤），存好重新把脈
+    if (sb) OrdUI.bindCls(el, async (code, k) => { const c = P.cards.find(x => x.code === code); const ids = (c && c.hold && c.hold.ids) || []; if (!ids.length) throw new Error('找不到這檔的持股紀錄');
+      const { data, error } = await sb.from('positions').select('id,note').in('id', ids); if (error) throw error;
+      const tag = { brk: '突破', dip: '急跌', own: '自己判斷' }[k], put = n => { const b = String(n || '').replace(/\s*〔分類:[^〕]*〕/g, '').trim(); return tag ? `${b ? b + ' ' : ''}〔分類:${tag}〕` : (b || null); };
+      for (const r of data || []) await api.updPos(r.id, { note: put(r.note) }); }, () => loadPulse(true));
     el.querySelectorAll('[data-ord]').forEach(r => r.onclick = () => { if (window.StockViewer) StockViewer.open(r.dataset.ord, OrdUI.list()); else location.href = 'chart.html#' + encodeURIComponent(r.dataset.ord); });
     OrdUI.pxAfter(); // 每一筆買賣右邊的現價：先用快取填，缺的再一次批次去拿
   }

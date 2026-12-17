@@ -3,7 +3,8 @@
 // 需要登入（Authorization: Bearer <Supabase access token>），用使用者自己的權限讀持股（RLS）。
 import { checkup } from '../../shared/gather.js';
 import stats from '../../web/data/stats.json';
-import { orderOf, PLAN_SEL } from '../../shared/order.js';
+import { PLAN_SEL } from '../../shared/order.js';
+import { loadPlanHist } from '../../shared/advice.js';
 
 const DEFAULT_URL = 'https://diifvlgkysbikxqkvnxc.supabase.co';
 const DEFAULT_ANON = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRpaWZ2bGdreXNiaWt4cWt2bnhjIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY5MzM1MDgsImV4cCI6MjExMjUwOTUwOH0.KsaLJ_o-V3_yTHaq8giS9QEE_Mnp2UNjjhWqoeTN5U0';
@@ -27,9 +28,14 @@ export async function onRequestGet({ request, env }) {
       get('settings?select=capital,cash&limit=1').catch(() => []), // 「開盤的單」算參考股數用（只讀自己的那一列）
     ]);
     const plan = planRow[0] || null; // 欄位已經在 select 裡攤平成 { d, buys, rules, market, strong, strat }
-    const r = await checkup(pos, extra, { stats, plan });
-    const { order, orderErr } = orderOf({ plan, r, funds: setRow[0] || null, planErr }); // 「明天開盤的單」（shared/order.js，和 Telegram 同一份）；算不出來一定附原因
-    return json({ ...r, order, orderErr, plan: plan ? { d: plan.d, buys: plan.buys, rules: plan.rules, market: plan.market, strong: plan.strong || [] } : null });
+    if (!plan && !planErr) planErr = '找不到最新的收盤計畫（daily_plan_public 沒有資料）';
+    // 持股分類（急跌期間買的、在名單內 → 急跌持股）要讀買進日那幾天的計畫：daily_plan 本表只有伺服器金鑰讀得到；沒設定就只看備註和買點區間
+    let planHist = null;
+    if (env.SUPABASE_SERVICE_KEY && pos.length) { const SK = { apikey: env.SUPABASE_SERVICE_KEY, Authorization: `Bearer ${env.SUPABASE_SERVICE_KEY}` };
+      planHist = await loadPlanHist(async p => { const r = await fetch(`${url}/rest/v1/${p}`, { headers: SK }); if (!r.ok) throw new Error(`${r.status}`); return r.json(); }, pos.map(p => p.buy_date), new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10)).catch(() => null); }
+    // 導師建議（shared/advice.js，和模擬頁、Telegram 同一份）：每檔持股要賣／續抱／轉成急跌持股、開盤的單、頂端一句話
+    const r = await checkup(pos, extra, { stats, plan, planHist, planErr, funds: setRow[0] || null });
+    return json({ ...r, plan: plan ? { d: plan.d, buys: plan.buys, rules: plan.rules, market: plan.market, strong: plan.strong || [] } : null });
   } catch (e) {
     if (/401|JWT/.test(e.message)) return json({ error: '請先登入' }, 401);
     return json({ error: '把脈失敗：' + e.message }, 500);

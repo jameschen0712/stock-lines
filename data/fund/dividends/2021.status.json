@@ -1,0 +1,27 @@
+{
+ "part": "dividends",
+ "year": 2021,
+ "source": {
+  "L": "https://www.twse.com.tw/rwd/zh/exRight/TWT49U（權息另查 TWT49UDetail）",
+  "O": "https://www.tpex.org.tw/www/zh-tw/bulletin/exDailyQ"
+ },
+ "months": {
+  "O": 618,
+  "2021-01 L": 4,
+  "2021-02 L": 4,
+  "2021-03 L": 11,
+  "2021-04 L": 24,
+  "2021-05 L": 8,
+  "2021-06 L": 66,
+  "2021-07 L": 192,
+  "2021-08 L": 335,
+  "2021-09 L": 152,
+  "2021-10 L": 33,
+  "2021-11 L": 20,
+  "2021-12 L": 10
+ },
+ "failed": [],
+ "todo": [],
+ "rows": 1477,
+ "generated": "2026-12-17T04:57:00.824Z"
+}

@@ -1,0 +1,27 @@
+{
+ "part": "dividends",
+ "year": 2016,
+ "source": {
+  "L": "https://www.twse.com.tw/rwd/zh/exRight/TWT49U（權息另查 TWT49UDetail）",
+  "O": "https://www.tpex.org.tw/www/zh-tw/bulletin/exDailyQ"
+ },
+ "months": {
+  "O": 509,
+  "2016-01 L": 2,
+  "2016-02 L": 1,
+  "2016-03 L": 4,
+  "2016-04 L": 1,
+  "2016-05 L": 5,
+  "2016-06 L": 75,
+  "2016-07 L": 325,
+  "2016-08 L": 228,
+  "2016-09 L": 46,
+  "2016-10 L": 13,
+  "2016-11 L": 10,
+  "2016-12 L": 1
+ },
+ "failed": [],
+ "todo": [],
+ "rows": 1220,
+ "generated": "2026-12-17T05:09:11.890Z"
+}

@@ -1,0 +1,27 @@
+{
+ "part": "dividends",
+ "year": 2024,
+ "source": {
+  "L": "https://www.twse.com.tw/rwd/zh/exRight/TWT49U（權息另查 TWT49UDetail）",
+  "O": "https://www.tpex.org.tw/www/zh-tw/bulletin/exDailyQ"
+ },
+ "months": {
+  "O": 679,
+  "2024-01 L": 7,
+  "2024-02 L": 3,
+  "2024-03 L": 38,
+  "2024-04 L": 30,
+  "2024-05 L": 14,
+  "2024-06 L": 163,
+  "2024-07 L": 399,
+  "2024-08 L": 156,
+  "2024-09 L": 54,
+  "2024-10 L": 16,
+  "2024-11 L": 10,
+  "2024-12 L": 17
+ },
+ "failed": [],
+ "todo": [],
+ "rows": 1586,
+ "generated": "2026-12-17T04:49:25.293Z"
+}

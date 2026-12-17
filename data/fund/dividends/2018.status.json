@@ -1,0 +1,27 @@
+{
+ "part": "dividends",
+ "year": 2018,
+ "source": {
+  "L": "https://www.twse.com.tw/rwd/zh/exRight/TWT49U（權息另查 TWT49UDetail）",
+  "O": "https://www.tpex.org.tw/www/zh-tw/bulletin/exDailyQ"
+ },
+ "months": {
+  "O": 546,
+  "2018-01 L": 1,
+  "2018-02 L": 1,
+  "2018-03 L": 2,
+  "2018-04 L": 1,
+  "2018-05 L": 4,
+  "2018-06 L": 69,
+  "2018-07 L": 418,
+  "2018-08 L": 208,
+  "2018-09 L": 34,
+  "2018-10 L": 9,
+  "2018-11 L": 12,
+  "2018-12 L": 5
+ },
+ "failed": [],
+ "todo": [],
+ "rows": 1310,
+ "generated": "2026-12-17T05:25:40.794Z"
+}

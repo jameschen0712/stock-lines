@@ -1,0 +1,27 @@
+{
+ "part": "dividends",
+ "year": 2022,
+ "source": {
+  "L": "https://www.twse.com.tw/rwd/zh/exRight/TWT49U（權息另查 TWT49UDetail）",
+  "O": "https://www.tpex.org.tw/www/zh-tw/bulletin/exDailyQ"
+ },
+ "months": {
+  "O": 657,
+  "2022-01 L": 4,
+  "2022-02 L": 5,
+  "2022-03 L": 26,
+  "2022-04 L": 35,
+  "2022-05 L": 6,
+  "2022-06 L": 157,
+  "2022-07 L": 372,
+  "2022-08 L": 185,
+  "2022-09 L": 60,
+  "2022-10 L": 10,
+  "2022-11 L": 15,
+  "2022-12 L": 16
+ },
+ "failed": [],
+ "todo": [],
+ "rows": 1548,
+ "generated": "2026-12-17T05:02:50.468Z"
+}

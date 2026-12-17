@@ -1,0 +1,27 @@
+{
+ "part": "dividends",
+ "year": 2023,
+ "source": {
+  "L": "https://www.twse.com.tw/rwd/zh/exRight/TWT49U（權息另查 TWT49UDetail）",
+  "O": "https://www.tpex.org.tw/www/zh-tw/bulletin/exDailyQ"
+ },
+ "months": {
+  "O": 682,
+  "2023-01 L": 3,
+  "2023-02 L": 7,
+  "2023-03 L": 42,
+  "2023-04 L": 29,
+  "2023-05 L": 9,
+  "2023-06 L": 166,
+  "2023-07 L": 376,
+  "2023-08 L": 169,
+  "2023-09 L": 49,
+  "2023-10 L": 16,
+  "2023-11 L": 17,
+  "2023-12 L": 16
+ },
+ "failed": [],
+ "todo": [],
+ "rows": 1581,
+ "generated": "2026-12-17T04:43:30.843Z"
+}

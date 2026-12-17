@@ -1,0 +1,27 @@
+{
+ "part": "dividends",
+ "year": 2025,
+ "source": {
+  "L": "https://www.twse.com.tw/rwd/zh/exRight/TWT49U（權息另查 TWT49UDetail）",
+  "O": "https://www.tpex.org.tw/www/zh-tw/bulletin/exDailyQ"
+ },
+ "months": {
+  "O": 707,
+  "2025-01 L": 5,
+  "2025-02 L": 11,
+  "2025-03 L": 49,
+  "2025-04 L": 31,
+  "2025-05 L": 13,
+  "2025-06 L": 210,
+  "2025-07 L": 368,
+  "2025-08 L": 139,
+  "2025-09 L": 69,
+  "2025-10 L": 20,
+  "2025-11 L": 6,
+  "2025-12 L": 21
+ },
+ "failed": [],
+ "todo": [],
+ "rows": 1649,
+ "generated": "2026-12-17T04:55:48.524Z"
+}

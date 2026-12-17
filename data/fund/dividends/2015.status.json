@@ -1,0 +1,27 @@
+{
+ "part": "dividends",
+ "year": 2015,
+ "source": {
+  "L": "https://www.twse.com.tw/rwd/zh/exRight/TWT49U（權息另查 TWT49UDetail）",
+  "O": "https://www.tpex.org.tw/www/zh-tw/bulletin/exDailyQ"
+ },
+ "months": {
+  "O": 509,
+  "2015-01 L": 5,
+  "2015-02 L": 4,
+  "2015-03 L": 2,
+  "2015-04 L": 2,
+  "2015-05 L": 4,
+  "2015-06 L": 52,
+  "2015-07 L": 361,
+  "2015-08 L": 212,
+  "2015-09 L": 50,
+  "2015-10 L": 11,
+  "2015-11 L": 10,
+  "2015-12 L": 5
+ },
+ "failed": [],
+ "todo": [],
+ "rows": 1227,
+ "generated": "2026-12-17T04:59:33.734Z"
+}

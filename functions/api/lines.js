@@ -13,6 +13,8 @@ import '../../shared/sellsig.js';
 const SellSig = globalThis.SellSig;
 const URL_ = 'https://diifvlgkysbikxqkvnxc.supabase.co';
 const r2 = v => Number.isFinite(v) ? Math.round(v * 100) / 100 : null, r4 = v => Number.isFinite(v) ? Math.round(v * 1e4) / 1e4 : null;
+// 回應裡的還原因子 fa（原始價 × fa＝還原價，最後一根＝1）取 10 位有效數字；adj＝原始收盤 − 還原收盤（舊欄位，相容用；網頁改用 fa）
+const rfa = v => Number.isFinite(v) && v > 0 ? +v.toPrecision(10) : 1, adjOf = r => r2(r2(r.rc) - r2(r.c));
 
 async function dbRows(D, code, from, until) {
   const out = []; for (let f = 0; f < 5000; f += 1000) {
@@ -34,7 +36,18 @@ async function histJ(env, request, code) {
 }
 async function hist(env, request, code) {
   try { if (!env.ASSETS || !/^[0-9A-Za-z]{2,7}$/.test(code)) return null; const j = await histJ(env, request, code); if (!j) return null;
-    return j.d.map((d, i) => code === 't00' ? { d: ymd(d), c: j.c[i] } : { d: ymd(d), o: j.o[i], h: j.h[i], l: j.l[i], c: j.c[i], v: j.v[i], ref: j.r[i] }); } catch (e) { return null; }
+    const rows = j.d.map((d, i) => code === 't00' ? { d: ymd(d), c: j.c[i] } : { d: ymd(d), o: j.o[i], h: j.h[i], l: j.l[i], c: j.c[i], v: j.v[i], ref: j.r[i] }); rows.market = j.market || null; return rows; } catch (e) { return null; }
+}
+// 外部事件表 /hist/ev/<代號>.json（官方除權息、減資、變更面額表，tools/patch/build_events.js 產生）：{ m: 市場, e: [[yymmdd, 因子, 種類], ...] }；沒有這個檔＝這檔沒有官方事件
+//   和靜態檔一樣只在重新部署時才會變，同一個 isolate 內記住（檔案小，最多 500 檔）
+const EVF = new Map();
+async function evFile(env, request, code) {
+  if (!env.ASSETS || !/^[0-9A-Za-z]{2,7}$/.test(code) || code === 't00' || code === 'o00') return null;
+  if (EVF.has(code)) return EVF.get(code);
+  try { const r = await env.ASSETS.fetch(new URL(`/hist/ev/${code}.json`, request.url));
+    if (!r.ok) { if (r.status !== 404) return null; EVF.set(code, null); return null; }
+    const ct = r.headers.get('Content-Type') || ''; if (!/json/.test(ct) && ct) { EVF.set(code, null); return null; } // 找不到檔案時 Pages 可能回首頁（200 text/html）
+    const j = await r.json(); EVF.set(code, j); if (EVF.size > 500) EVF.delete(EVF.keys().next().value); return j; } catch (e) { return null; }
 }
 async function paged(D, q) { const out = []; for (let f = 0; f < 6000; f += 1000) { const r = await D.get(`${q}&offset=${f}&limit=1000`); out.push(...r); if (r.length < 1000) break; } return out; }
 // weekly（日 K 併成週 K）搬到 shared/calc.js：每日更新算「新買點的週三線」也用同一份
@@ -49,12 +62,12 @@ function ghost(rows, P, k, n) {
   const out = []; let t = Date.parse(String(last.d).slice(0, 10) + 'T00:00:00Z');
   for (let j = 0; j < Math.min(n, a.length / 5); j++) { do { t += 864e5; } while ([0, 6].includes(new Date(t).getUTCDay()));
     const [o, h, l, c, v] = a.slice(j * 5, j * 5 + 5).map((x, m) => m < 4 ? x / 1000 : x / 10);
-    out.push({ d: new Date(t).toISOString().slice(0, 10), o: c0 * (1 + o), h: c0 * (1 + h), l: c0 * (1 + l), c: c0 * (1 + c), ro: rc0 * (1 + o), rh: rc0 * (1 + h), rl: rc0 * (1 + l), rc: rc0 * (1 + c), v: v * v20, ref: null, adj: 0, ghost: true }); }
+    out.push({ d: new Date(t).toISOString().slice(0, 10), o: c0 * (1 + o), h: c0 * (1 + h), l: c0 * (1 + l), c: c0 * (1 + c), ro: rc0 * (1 + o), rh: rc0 * (1 + h), rl: rc0 * (1 + l), rc: rc0 * (1 + c), v: v * v20, ref: null, adj: 0, fa: last.fa ?? 1, ghost: true }); }
   return out;
 }
 
 // 精簡格式（網頁送 z=1 才用；web/linesapi.js 的 LinesUnpack 還原成原本的格式）：
-//   數值欄改成「整數的差分」，日期改成「隔幾天」，原始價用「還原價＋還原差」推回。
+//   數值欄改成「整數的差分」，日期改成「隔幾天」，還原價用「原始價 × 還原因子」推回（raw:2，見 packRows）。
 //   每一個值都先用網頁還原的同一個算式驗證，還原後和原本不完全相同的，就把原本的值原樣附上（x）。
 const zNum = (A, cand) => { let best = null;
   for (const [s, mul] of cand) { const dec = m => mul ? m * mul : m / s; const z = new Array(A.length), x = {}; let p = 0, nx = 0;
@@ -73,21 +86,29 @@ const zRef = (A, RC) => { const m = {}; let t = ''; A.forEach((v, i) => { if (v 
 const zState = A => A.every(v => v === null || v === 0 || v === 1 || v === 2 || v === 3) ? { st: A.map(v => v === null ? '-' : String(v)).join('') } : A;
 const P2 = [[100]], P4 = [[1e4]];
 const zr2 = v => Number.isFinite(v) ? Math.round(v * 100) / 100 : null; // 和 r2 相同（網頁還原用同一個算式）
+//   raw:2（比例還原，2026-12 起）：傳原始價 ro rh rl rc 和還原因子 fa（只記變的地方），還原價 o h l c＝r2(原始價 × fa)、adj＝r2(rc − c) 在網頁算回來；
+//   raw:1（舊版減法還原）：傳還原價和 adj，原始價＝r2(還原價 ＋ adj)。兩種都把算不回原值的那幾根原樣附在 x。
+const zRuns = A => { const r = []; A.forEach((v, i) => { if (!r.length || r[r.length - 1][1] !== v) r.push([i, v]); }); return { rl: r }; };
 function packRows(RO) {
   const k = Object.keys(RO[0]).filter(q => q !== 'ghost'); const sig = k.join(',');
   if (!RO.every(r => Object.keys(r).filter(q => q !== 'ghost').join(',') === sig)) return null;
   const col = q => RO.map(r => r[q]); const c = {}, x = {}, g = [];
-  const RAW = [['ro', 'o'], ['rh', 'h'], ['rl', 'l'], ['rc', 'c']], rawOK = RAW.every(([a, b]) => k.includes(a) && k.includes(b)) && k.includes('adj');
+  const RAW = [['ro', 'o'], ['rh', 'h'], ['rl', 'l'], ['rc', 'c']], has = q => k.includes(q);
+  const mode = RAW.every(([a, b]) => has(a) && has(b)) && has('adj') ? (has('fa') && RO.every(r => Number.isFinite(r.fa) && r.fa > 0) ? 2 : 1) : 0;
   for (const q of k) {
     if (q === 'd') c.d = zDate(col('d'));
-    else if (rawOK && RAW.some(([a]) => a === q)) continue;
+    else if (mode === 1 && RAW.some(([a]) => a === q)) continue;
+    else if (mode === 2 && (RAW.some(([, b]) => b === q) || q === 'adj')) continue;
+    else if (mode === 2 && q === 'fa') c.fa = zRuns(col('fa'));
     else if (q === 'v') c.v = zNum(col('v'), [[0, 1000], [0, 1]]);
-    else if (q === 'ref') c.ref = rawOK ? zRef(col('ref'), col('rc')) : zSparse(col('ref'));
+    else if (q === 'ref') c.ref = mode ? zRef(col('ref'), col('rc')) : zSparse(col('ref'));
     else c[q] = zNum(col(q), P2);
   }
-  RO.forEach((r, i) => { if (r.ghost) g.push(i); if (rawOK) { const e = RAW.map(([a, b]) => (r[b] === null || r.adj === null) ? null : zr2(r[b] + r.adj));
-    if (RAW.some(([a], j) => e[j] !== r[a])) x[i] = RAW.map(([a]) => r[a]); } });
-  return { n: RO.length, k, raw: rawOK ? 1 : 0, c, x, g, gv: RO.find(r => r.ghost)?.ghost ?? null };
+  RO.forEach((r, i) => { if (r.ghost) g.push(i);
+    if (mode === 1) { const e = RAW.map(([a, b]) => (r[b] === null || r.adj === null) ? null : zr2(r[b] + r.adj)); if (RAW.some(([a], j) => e[j] !== r[a])) x[i] = RAW.map(([a]) => r[a]); }
+    if (mode === 2) { const e = RAW.map(([a]) => r[a] === null ? null : zr2(r[a] * r.fa)); const ad = e[3] === null || r.rc === null ? null : zr2(r.rc - e[3]);
+      if (RAW.some(([, b], j) => e[j] !== r[b]) || ad !== r.adj) x[i] = [...RAW.map(([, b]) => r[b]), r.adj]; } });
+  return { n: RO.length, k, raw: mode, c, x, g, gv: RO.find(r => r.ghost)?.ghost ?? null };
 }
 function pack(o) {
   try { if (!Array.isArray(o.rows) || !o.rows.length) return o; const R = packRows(o.rows); if (!R) return o;
@@ -113,20 +134,20 @@ function brkCalc(rows, L, E, idx) { const brk = { b: {}, s: {}, sw: {}, bp: {}, 
       try { const W = weekly(rows.slice(0, E)), LW = compute(W); const w3 = q => q >= 0 && LW.trend[q] > 0 && LW.flow[q] > 0 && LW.mom[q] > 0;
         const wkOf = d => { const t = new Date(d.slice(0, 10) + 'T00:00:00Z'); return new Date(t - ((t.getUTCDay() + 6) % 7) * 864e5).toISOString().slice(0, 10); };
         const WK = W.map(w => wkOf(w.d)); const idxW = new Map(WK.map((k, q) => [k, q])); brk.wk = {};
-        brk.nw = {}; for (const d of [...Object.keys(brk.b), ...Object.keys(brk.w)]) { const q = idxW.get(wkOf(d)); if (q != null) { brk.wk[d] = w3(q - 1) ? 1 : 0; if (q < 150 && rows[0].d > '2015-02-01') brk.nw[d] = 1; } } // 資料從 2015 年初就有的，是更早上市的老股票 // 上市不到約 3 年（150 週）的突破標「新股」：歷史上大賠超過 20% 的機率是老股的 1.6～2 倍，飆股也有，平均不輸老股但起伏大很多
-        { const k = E - 1, off = (rows[k].rc ?? C[k]) - C[k]; let s19 = 0, s59 = 0; for (let q = k - 19; q < k; q++) s19 += C[q]; for (let q = k - 59; q < k; q++) s59 += C[q];
-          brk.t2060 = +((s59 - 3 * s19) / 2 + off).toFixed(2); brk.tday = rows[k].d; brk.stl = L.state[k] ?? null; } // 今天收盤要高過這個價，月線才會在季線上
+        brk.nw = {}; for (const d of [...Object.keys(brk.b), ...Object.keys(brk.w)]) { const q = idxW.get(wkOf(d)); if (q != null) { brk.wk[d] = w3(q - 1) ? 1 : 0; if (q < 150 && rows[0].d > '2015-02-01') brk.nw[d] = 1; } } // 資料從 2015 年初就有的，是更早上市的老股票 // 上市不到約 3 年（150 週）的突破標「新股」：歷史上大賠超過 20% 的機率約是老股的 1.7 倍（2016–2020 約 2 倍、2021 後約 1.6 倍），飆股也有，平均不輸老股但起伏大很多
+        { const k = E - 1, toRaw = (rows[k].rc ?? C[k]) / C[k]; let s19 = 0, s59 = 0; for (let q = k - 19; q < k; q++) s19 += C[q]; for (let q = k - 59; q < k; q++) s59 += C[q]; // 比例還原：還原價 × toRaw＝原始價（最後一根 toRaw＝1）
+          brk.t2060 = +((s59 - 3 * s19) / 2 * toRaw).toFixed(2); brk.tday = rows[k].d; brk.stl = L.state[k] ?? null; } // 今天收盤要高過這個價，月線才會在季線上
         const L2 = W.length - 1; brk.wnow = { na: !(Number.isFinite(LW.trend[L2 - 1]) && Number.isFinite(LW.mom[L2 - 1])) ? 1 : 0, nw: W.length, done: w3(L2 - 1) ? 1 : 0, cur: w3(L2) ? 1 : 0, t: +(LW.trend[L2 - 1] ?? NaN).toFixed(2), f: +(LW.flow[L2 - 1] ?? NaN).toFixed(3), m: +(LW.mom[L2 - 1] ?? NaN).toFixed(4) }; } catch (e) { }
       // 最後一根是盤中的 K 棒：買點要等收盤確認
       { const d = rows[E - 1].d; if (rows[E - 1].live && brk.b[d]) brk.pend = { d, live: true, why: '', buy: true }; }
       // 這檔照規則的歷史成績（和回測同一個基準：訊號隔天開盤買、賣點訊號的隔天開盤賣；最後一天還沒有隔天資料時用收盤；扣手續費和證交稅；實際只同時抱 10 檔，不一定每次都買得到）
-      // 報酬用「還原價差 ÷ 當時實際股價」算（含股息）；還原價是減法還原，早年可能很小甚至負，不能直接相除
-      const RT = (p0, p1) => (1 + (p1.a - p0.a) / p0.r) * (1 - 0.00585) - 1;
-      const T = []; let bi = null, bd = null, bp = null; for (let i = 0; i < E; i++) { const d = rows[i].d; if (brk.b[d]) { bi = i; bd = d; bp = 1; } else if (brk.s[d] && bp) { const p0 = px(bi), p1 = px(i); let pk = -Infinity; for (let q = p0.i; q <= i; q++) pk = Math.max(pk, C[q]); T.push({ d0: bd, d1: d, r: RT(p0, p1), pk: (pk - p0.a) / p0.r }); bp = null; } }
+      // 報酬用還原價相除（比例還原，含股息）：賣出還原價 ÷ 買進還原價
+      const RT = (p0, p1) => (p1.a / p0.a) * (1 - 0.00585) - 1;
+      const T = []; let bi = null, bd = null, bp = null; for (let i = 0; i < E; i++) { const d = rows[i].d; if (brk.b[d]) { bi = i; bd = d; bp = 1; } else if (brk.s[d] && bp) { const p0 = px(bi), p1 = px(i); let pk = -Infinity; for (let q = p0.i; q <= i; q++) pk = Math.max(pk, C[q]); T.push({ d0: bd, d1: d, r: RT(p0, p1), pk: pk / p0.a - 1 }); bp = null; } }
       if (T.length) { const W = T.filter(t => t.r > 0), Lo = T.filter(t => t.r <= 0); const tot = T.reduce((a, t) => a * (1 + t.r), 1) - 1;
         brk.st = { n: T.length, w: W.length, l: Lo.length, tot: r4(tot), aw: W.length ? r4(W.reduce((a, t) => a + t.r, 0) / W.length) : null, al: Lo.length ? r4(Lo.reduce((a, t) => a + t.r, 0) / Lo.length) : null,
-          pk: r4(T.reduce((a, t) => a + t.pk, 0) / T.length), avg: r4(T.reduce((a, t) => a + t.r, 0) / T.length), from: T[0].d0, hold: bp ? (p0 => ({ d: bd, r: r4((C[E - 1] - p0.a) / p0.r) }))(px(bi)) : null, // 持有中：從買進價（隔天開盤）到最後一根收盤，還沒賣所以不扣費用
-          bh: (() => { const p0 = px(rows.findIndex(r => r.d === T[0].d0)); return r4((C[E - 1] - p0.a) / p0.r); })() }; } return brk; }
+          pk: r4(T.reduce((a, t) => a + t.pk, 0) / T.length), avg: r4(T.reduce((a, t) => a + t.r, 0) / T.length), from: T[0].d0, hold: bp ? (p0 => ({ d: bd, r: r4(C[E - 1] / p0.a - 1) }))(px(bi)) : null, // 持有中：從買進價（隔天開盤）到最後一根收盤，還沒賣所以不扣費用
+          bh: (() => { const p0 = px(rows.findIndex(r => r.d === T[0].d0)); return r4(C[E - 1] / p0.a - 1); })() }; } return brk; }
 
 // 即時報價讀不到時的降級：日 K／週 K 照樣用資料庫的日線回傳（沒有今天盤中那一根），回應多一個 liveErr，而且只快取 15 秒
 const LIVE_ERR = '即時報價暫時讀不到', DEG_TTL = 15;
@@ -166,37 +187,40 @@ export async function onRequestGet(ctx) {
     let rows, idx, dayRows = null, dayIdx = null; // dayRows：週 K 時保留日 K（買賣點用日 K 算）
     if (tf === 'd' || tf === 'w') {
       const from = until ? new Date(Date.parse(until) - 900 * 864e5).toISOString().slice(0, 10) : '2015-01-01';
-      const [db0, ix0, H, HX] = await Promise.all([dbRows(D, code, from, until), paged(D, `index_daily?select=d,c&d=gte.${from}${until ? `&d=lte.${until}` : ''}&order=d`), hist(env, request, code), hist(env, request, 't00')]);
+      const [db0, ix0, H, HX, EV] = await Promise.all([dbRows(D, code, from, until), paged(D, `index_daily?select=d,c&d=gte.${from}${until ? `&d=lte.${until}` : ''}&order=d`), hist(env, request, code), hist(env, request, 't00'), evFile(env, request, code)]);
       const inR = d => d >= from && (!until || d <= until);
       const first = db0.length ? db0[0].d : '9999-99-99';
       const db = (H || []).filter(r => r.d < first && inR(r.d)).map(r => code === 't00' ? { d: r.d, o: r.c, h: r.c, l: r.c, c: r.c, v: 0 } : r).concat(db0);
       const ixF = ix0.length ? ix0[0].d : '9999-99-99'; const ix = (HX || []).filter(r => r.d < ixF && inR(r.d)).concat(ix0);
       let raw = db.map(r => ({ d: r.d, o: +r.o || +r.c, h: +r.h || +r.c, l: +r.l || +r.c, c: +r.c, v: +r.v || 0, ref: r.ref == null ? null : +r.ref }));
-      const IX = Object.fromEntries(ix.map(r => [r.d, +r.c]));
+      const IX = Object.fromEntries(ix.map(r => [r.d, +r.c])); let mkSym = null; // mkSym：Yahoo 代號（.TW 上市、.TWO 上櫃），事件表和靜態檔都沒有市場時用
       if (!until) { // 最新的日子（今天盤中、資料庫還沒有的）用 Yahoo 補；資料庫沒有的較早日子也補在前面
         let Q = null; try { Q = await Y.quotes([code]); } catch (e) { liveErr = LIVE_ERR; } // 報價被限流（Yahoo 999）或失敗：不要整個失敗，下面改用資料庫的日線
-        const q = Q && Q[code]; if (q) symPut(code, q.symbol, waitUntil);
+        const q = Q && Q[code]; if (q) { symPut(code, q.symbol, waitUntil); mkSym = q.symbol; }
         if (liveErr) { // 降級：資料庫沒有的日子仍用 Yahoo 日線補（知道代號、而且讀得到才補），但今天這根一律不放（沒有即時報價，盤中的 K 棒不能當成已收盤）
-          try { const sy = await symGet(code) || await symDb(D, code);
+          try { const sy = await symGet(code) || await symDb(D, code); mkSym = sy;
             if (sy) { const YD = await Y.charts([sy, '^TWII'], 'd'); const today = tw.toISOString().slice(0, 10);
-              const yb = (YD[code] || []).filter(b => b.d < today).map(b => ({ d: b.d, o: b.o, h: b.h, l: b.l, c: b.c, v: code === 't00' ? null : b.v * 1000, ref: null }));
+              const yb = (YD[code] || []).filter(b => b.d < today).map(b => ({ d: b.d, o: b.o, h: b.h, l: b.l, c: b.c, v: code === 't00' ? null : b.v * 1000, ref: null, yf: 1 })); // yf：Yahoo 補的（沒有參考價，不代表除權息）
               const last = raw.length ? raw.at(-1).d : '', first = raw.length ? raw[0].d : '9999';
               const v20 = raw.slice(-20).reduce((a, r) => a + r.v, 0) / Math.max(1, Math.min(20, raw.length));
               raw = yb.filter(b => b.d < first).concat(raw, yb.filter(b => b.d > last)).map(r => ({ ...r, v: r.v == null ? v20 : r.v }));
               for (const b of YD.t00 || []) if (b.d < today && !(b.d in IX)) IX[b.d] = b.c; } } catch (e) { /* 補不到就只用資料庫的 */ } }
-        if (q) { const YD = await Y.charts([q.symbol, '^TWII'], 'd'); const yb = (YD[code] || []).map(b => ({ d: b.d, o: b.o, h: b.h, l: b.l, c: b.c, v: code === 't00' ? null : b.v * 1000, ref: null }));
+        if (q) { const YD = await Y.charts([q.symbol, '^TWII'], 'd'); const yb = (YD[code] || []).map(b => ({ d: b.d, o: b.o, h: b.h, l: b.l, c: b.c, v: code === 't00' ? null : b.v * 1000, ref: null, yf: 1 }));
           const last = raw.length ? raw.at(-1).d : '', first = raw.length ? raw[0].d : '9999';
           const v20 = raw.slice(-20).reduce((a, r) => a + r.v, 0) / Math.max(1, Math.min(20, raw.length));
           raw = yb.filter(b => b.d < first).concat(raw, yb.filter(b => b.d > last)).map(r => ({ ...r, v: r.v == null ? v20 : r.v }));
           // 今天盤中的 K 棒：用即時報價（15 秒快取）蓋過日線（日線快取 30 分鐘，開盤後常常還沒有今天這根）
           if (q.traded && q.date && q.open && q.high && q.low && q.date > last && (!raw.length || q.date >= raw.at(-1).d)) {
-            const bar = { d: q.date, o: q.open, h: Math.max(q.high, q.price), l: Math.min(q.low, q.price), c: q.price, v: code === 't00' ? v20 : (q.vol || 0) * 1000, ref: null, live: 1 };
+            const bar = { d: q.date, o: q.open, h: Math.max(q.high, q.price), l: Math.min(q.low, q.price), c: q.price, v: code === 't00' ? v20 : (q.vol || 0) * 1000, ref: code === 't00' ? null : (q.prev || null), live: 1 }; // ref：Yahoo 平盤價（除權息日是除權息後的參考價，和 /api/livescan 相同）
             if (raw.length && raw.at(-1).d === q.date) raw[raw.length - 1] = bar; else raw.push(bar);
           }
           for (const b of YD.t00 || []) if (!(b.d in IX)) IX[b.d] = b.c; }
       }
       if (raw.length < 30) return json({ error: '資料不足', n: raw.length }, 200);
-      rows = adjust(raw); if (tf === 'w') { dayRows = rows; dayIdx = rows.map(r => IX[r.d] ?? null); rows = weekly(rows); } idx = rows.map(r => IX[r.d] ?? null);
+      // 比例還原：日曆＝加權指數有的日子；市場＝事件表／靜態檔／Yahoo 代號；外部事件表＝官方除權息、減資表
+      if (!(EV && EV.m) && !(H && H.market) && !mkSym && code !== 't00') mkSym = await symGet(code) || await symDb(D, code);
+      const market = (EV && EV.m) || (H && H.market) || (/\.TWO$/.test(mkSym || '') ? 'TPEx' : /\.TW$/.test(mkSym || '') ? 'TWSE' : null);
+      rows = adjust(raw, { cal: Object.keys(IX).sort(), market, code, ev: EV && EV.e }); if (tf === 'w') { dayRows = rows; dayIdx = rows.map(r => IX[r.d] ?? null); rows = weekly(rows); } idx = rows.map(r => IX[r.d] ?? null);
     } else {
       // 分 K 只需要 Yahoo 的真正代號：記得就直接抓 K 線（少打一次報價）；不記得、或用記得的代號抓不到，才查報價
       const sy = await symGet(code); let YD = sy ? await Y.charts([sy, '^TWII'], tf).catch(() => null) : null;
@@ -216,7 +240,7 @@ export async function onRequestGet(ctx) {
       if (tf === 'd' && code !== 't00') { const C = {}; for (let f = 0; f < 3000; f += 1000) { const r = await D.get(`chips?select=d,fi,it,dl,mb,sb&code=eq.${encodeURIComponent(code)}&d=gte.${rs[0].d}${until ? `&d=lte.${until}` : ''}&order=d&offset=${f}&limit=1000`).catch(() => []); r.forEach(x => C[x.d] = [x.fi, x.it, x.dl, x.mb, x.sb]); if (r.length < 1000) break; }
         try { const r = await env.ASSETS.fetch(new URL(`/hist/ch/${code}.json`, request.url)); if (r.ok) { const j = await r.json(); j.d.forEach((d, i) => { const dd = ymd(d); if (!C[dd] && j.v[i]) C[dd] = j.v[i]; }); } } catch (e) {}
         chips = rs.map(r => C[r.d] || null); }
-      return out({ code, tf, until, basic: 1, rows: rs.map(r => ({ d: r.d, o: r2(r.o), h: r2(r.h), l: r2(r.l), c: r2(r.c), v: Math.round(r.v || 0), ro: r2(r.ro), rh: r2(r.rh), rl: r2(r.rl), rc: r2(r.rc), adj: r2(r.adj || 0) })), idx: idx.slice(-nMax), chips }, until ? 'private, max-age=3600' : 'private, max-age=60');
+      return out({ code, tf, until, basic: 1, rows: rs.map(r => ({ d: r.d, o: r2(r.o), h: r2(r.h), l: r2(r.l), c: r2(r.c), v: Math.round(r.v || 0), ro: r2(r.ro), rh: r2(r.rh), rl: r2(r.rl), rc: r2(r.rc), fa: rfa(r.fa), adj: adjOf(r) })), idx: idx.slice(-nMax), chips }, until ? 'private, max-age=3600' : 'private, max-age=60');
     }
     let L = compute(rows); const k = rows.length - 1;
     // 大盤在 60 日線上嗎（歷史相似情況的分組用）
@@ -244,7 +268,7 @@ export async function onRequestGet(ctx) {
     const s0 = Math.max(0, rows.length - nMax - (ghostFrom != null ? rows.length - ghostFrom : 0));
     const cut = a => a.slice(s0);
     return out({ code, tf, until, ghostFrom: ghostFrom != null ? ghostFrom - s0 : null, ...(ghostPick != null ? { ghostPick } : {}),
-      rows: cut(rows).map(r => ({ d: r.d, o: r2(r.o), h: r2(r.h), l: r2(r.l), c: r2(r.c), v: Math.round(r.v || 0), ro: r2(r.ro), rh: r2(r.rh), rl: r2(r.rl), rc: r2(r.rc), ref: r.ref == null ? null : r2(r.ref), adj: r2(r.adj || 0), ...(r.ghost ? { ghost: 1 } : {}) })),
+      rows: cut(rows).map(r => ({ d: r.d, o: r2(r.o), h: r2(r.h), l: r2(r.l), c: r2(r.c), v: Math.round(r.v || 0), ro: r2(r.ro), rh: r2(r.rh), rl: r2(r.rl), rc: r2(r.rc), ref: r.ref == null ? null : r2(r.ref), fa: rfa(r.fa), adj: adjOf(r), ...(r.ghost ? { ghost: 1 } : {}) })),
       L: { trend: cut(L.trend).map(r4), flow: cut(L.flow).map(r4), mom: cut(L.mom).map(r4), state: cut(L.state), sig: cut(L.sig), m26: cut(L.m26).map(r2) },
       idx: cut(idx), sells, brk, fc, now: { state: L.state[k], mom: r4(L.mom[k]), above } }, until ? 'private, max-age=3600' : 'private, max-age=20');
   } catch (e) { return json({ error: e.message }, 502); }

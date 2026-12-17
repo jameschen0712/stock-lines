@@ -1,4 +1,4 @@
-// 導師模式（突破新高＋大盤濾網；2026-12 用 2016–2026 資料重測：含股息、扣成本，200 次小變動年化約 37～45%、中位數約 41%，同期大盤含息約 19%；最大回檔約 −33%～−39%；實際下單有滑價，成績會再低一些）：依學員的持股與現金，排出下一個交易日開盤要賣、要買的股票
+// 導師模式（突破新高＋大盤濾網；2026-12 用官方補齊的 2016–2026 資料、比例還原重測：含股息、扣成本，400 次小變動年化約 32～39%、中位數約 36%，同期大盤含息約 19%；最大回檔約 −33%～−39%；實際下單有滑價，成績會再低一些）：依學員的持股與現金，排出下一個交易日開盤要賣、要買的股票
 // 規則（全部看 K 線圖的客觀條件，跟買價無關）：
 //   賣：持股的 20 日線跌破 60 日線；買進後最高賺過 30% 的，K 棒連 2 天多頭整理；最高賺過 50% 的，連 2 天「收盤低於 20 日線、K 棒不是多頭強」；或大盤跌破 120 日線 3%（全部賣）。
 //   買：大盤在 60 日線上、而且沒跌破 120 日線 3% 時，突破新高名單（收盤創 20 日新高、站上季線、月線在季線上，成交值大的先）補滿 10 檔，每檔「總資產的 1/10」，可買零股。
@@ -41,7 +41,7 @@ export function advise({ pos, cash, plan }, hist) {
   const hold = [], sells = [];
   for (const p of pos) {
     const H = hist[p.code]; let last = null, thr = null, below = false, big = false, wk = false, peak = null, thrBig = null, belowP = false, bigP = false, wkP = false;
-    if (H && H.length >= 61) { const R = adjust(H); const C = R.map(r => r.c), k = C.length - 1; const off = R[k].rc - C[k]; last = R[k].rc;
+    if (H && H.length >= 61) { const R = adjust(H); const C = R.map(r => r.c), k = C.length - 1; const toRaw = R[k].rc / C[k]; last = R[k].rc; // 比例還原：還原價 × toRaw＝原始價（最後一根 toRaw＝1）；只有近 200 天、沒給日曆和外部事件表，用資料庫的參考價還原
       below = sma(C, 20, k) < sma(C, 60, k); // 月線跌破季線
       belowP = sma(C, 20, k - 1) < sma(C, 60, k - 1); // 前一天就已經是這樣（只用來分「這次收盤才出現」和「更早就出現、還沒賣」，不影響賣不賣）
       // 買進後最高曾賺（歷史資料範圍內的最高收盤 ÷ buy_price − 1），給下面 (乙)(丙) 兩種賣法用
@@ -49,7 +49,7 @@ export function advise({ pos, cash, plan }, hist) {
         if (peak >= 0.3 && R.length >= 150) { const S = compute(R).state; big = S[k] === 1 && S[k - 1] === 1; // (乙) 賺過 30% 後：K 棒連 2 天多頭整理（多頭轉弱）就賣
           wk = peak >= 0.5 && C[k] < sma(C, 20, k) && S[k] !== 0 && C[k - 1] < sma(C, 20, k - 1) && S[k - 1] !== 0;
           bigP = S[k - 1] === 1 && S[k - 2] === 1; wkP = C[k - 1] < sma(C, 20, k - 1) && S[k - 1] !== 0 && C[k - 2] < sma(C, 20, k - 2) && S[k - 2] !== 0; } } // (丙) 賺過 50% 後：連 2 天「收盤低於 20 日線、K 棒不是多頭強」就賣
-      const s59 = C.slice(k - 58, k + 1).reduce((a, b) => a + b, 0), s19 = C.slice(k - 18, k + 1).reduce((a, b) => a + b, 0); thr = (s59 - 3 * s19) / 2 + off; } // 明天收盤低於這個價，月線就會跌破季線
+      const s59 = C.slice(k - 58, k + 1).reduce((a, b) => a + b, 0), s19 = C.slice(k - 18, k + 1).reduce((a, b) => a + b, 0); thr = (s59 - 3 * s19) / 2 * toRaw; } // 明天收盤低於這個價，月線就會跌破季線
     const shortRule = ['A', 'B', 'P'].includes(p.rule) && p.tp;
     const isDip = p.code === '0050' || /急跌/.test(p.note || ''); // 急跌時買的（成交值前 10 大，舊版是 0050）：大盤站回季線才賣，不照個股規則
     const why = shortRule ? null : isDip ? (mk && mk.dipExit ? '大盤站回季線（急跌買進的出場）' : null) : below ? '月線跌破季線' : big ? `賺過 30%（最高 +${Math.round(peak * 100)}%）後 K 棒連 2 天多頭整理（多頭轉弱）` : wk ? `賺過 50%（最高 +${Math.round(peak * 100)}%）後連 2 天收盤低於 20 日線、K 棒不是多頭強` : mkSell ? '大盤跌破 120 日線 3%' : null;

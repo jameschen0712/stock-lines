@@ -11,23 +11,23 @@ const sma = (a, n, k) => { let t = 0; for (let j = k - n + 1; j <= k; j++) t += 
 // K 棒狀態（0 多頭強、1 多頭整理、2 空頭反彈、3 空頭），和網站同一套公式；每檔只算一次
 function stK(s) { if (!s) return null; if (s._st) return s._st; const R = s.R, C = s.C, n = C.length; if (n < 150) return (s._st = null);
   const m = (k, w) => { let t = 0; for (let j = k - w + 1; j <= k; j++) t += C[j]; return t / w; }; const X = C.map((c, k) => k >= 71 ? c - m(k, 72) : NaN);
-  const P = R.map(r => (r.h + r.l + r.c) / 3), V = R.map(r => (r.raw && r.raw.v) || r.v || 0); let U = 0, D = 0; const a = 2 / 9; const st = new Array(n).fill(null);
+  const P = R.map(r => (r.h + r.l + r.c) / 3), V = R.map(r => r.v || 0); // 量用還原量（和 K 線圖相同） let U = 0, D = 0; const a = 2 / 9; const st = new Array(n).fill(null);
   for (let k = 0; k < n; k++) { const up = k ? Math.max(P[k] - P[k - 1], 0) * V[k] : 0, dn = k ? Math.max(P[k - 1] - P[k], 0) * V[k] : 0; U = k ? U + a * (up - U) : up; D = k ? D + a * (dn - D) : dn;
     if (k < 143) continue; const tr = X[k] - X[k - 72], mo = C[k] / m(k, 26) - 1, q = U / (U + D) - 0.5, fl = Number.isFinite(q) ? q : 0; const u = mo > 0 || (tr > 0 && fl > 0); st[k] = tr > 0 ? (u ? 0 : 1) : (u ? 2 : 3); }
   return (s._st = st); }
 
-function step(prevPlan, plan, rowsByCode, index) {
+function step(prevPlan, plan, rowsByCode, index, adjOpt = () => ({})) { // adjOpt(代號) → 還原的 opts（日曆、市場、外部事件表，見 updater/adjctx.js）
   const d = plan.d, days = index.map(r => r.d), n = days.length, IX = index.map(r => +r.c);
   const ix = IX[n - 1], ixPrev = IX[n - 2], tx60 = sma(IX, 60, n - 1), s59ix = IX.slice(n - 59).reduce((a, b) => a + b, 0);
   const mkUp = ix > tx60;
   const tx120 = IX.length >= 120 ? sma(IX, 120, n - 1) : NaN, stop120 = ix < tx120 * 0.97; // 突破新高的大盤濾網：跌破 120 日線 3% 全部出場
-  // 個股資料（原始價、還原價、缺口）只在需要時算
+  // 個股資料（原始價、還原價、今天的事件因子）只在需要時算；比例還原：還原價 × tr＝原始價（最後一根 tr＝1）
   const cacheS = {};
   const S = code => { if (code in cacheS) return cacheS[code]; const raw = rowsByCode[code]; if (!raw || !raw.length) return (cacheS[code] = null);
-    const R = adjust(raw); const k = R.length - 1; const C = R.map(r => r.c); const off = R[k].raw.c - C[k];
+    const R = adjust(raw, adjOpt(code)); const k = R.length - 1; const C = R.map(r => r.c); const tr = R[k].raw.c / C[k];
     const today = R[k].d === d ? R[k] : null, prev = today ? R[k - 1] : R[k];
-    const gap = today && k > 0 ? (R[k - 1].raw.c - R[k - 1].c) - (today.raw.c - today.c) : 0;
-    const o = { R, k, C, off, today, prev, gap, name: null }; return (cacheS[code] = o); };
+    const x = today && k > 0 && R[k - 1].fa > 0 && today.fa > 0 ? R[k - 1].fa / today.fa : 1; // 今天的事件因子（參考價 ÷ 昨收；1＝沒有事件）
+    const o = { R, k, C, tr, today, prev, x, name: null }; return (cacheS[code] = o); };
   const names = {}; for (const L of [plan.buys || [], plan.swing || [], ...Object.values(plan.strat || {}).filter(Array.isArray)]) for (const x of L) if (x.code) names[x.code] = x.name;
   const prevPort = (prevPlan && prevPlan.port) || {};
   const out = { d, mkUp, tx120: r2(tx120), stop120, ix: r2(ix), tx60: r2(tx60), ixSellBelow: r2(0.97 * s59ix / (60 - 0.97)), ixBuyAbove: r2(s59ix / 59) };
@@ -37,10 +37,10 @@ function step(prevPlan, plan, rowsByCode, index) {
     const st = P; st.ev = []; // 今天發生的事
     const eqPrev = st.eq.length ? st.eq[st.eq.length - 1][1] : CAP;
     if (st.park && (key === 'gm' || key === 'safe')) st.park *= ix / ixPrev;
-    // 1. 除權息、分割
-    for (const h of st.hold) { const s = S(h.code); if (!s || !s.today || !(s.gap > 0.011)) continue; const pc = s.prev.raw.c;
-      if (s.gap / pc > 0.15 && s.gap < pc) { const f = pc / (pc - s.gap); h.sh = Math.round(h.sh * f); h.ep = r2(h.ep / f); st.ev.push(['split', h.code, h.sh]); }
-      else { const c = Math.round(s.gap * h.sh); st.cash += c; h.div = (h.div || 0) + c; st.ev.push(['div', h.code, c]); } }
+    // 1. 除權息、分割、減資（今天的事件因子 x：< 0.85 或 > 1.18 當股數變動，持股 ÷ x；0.85～1 當現金股利，每股 昨收 × (1 − x)）
+    for (const h of st.hold) { const s = S(h.code); if (!s || !s.today || Math.abs(s.x - 1) < 1e-6) continue; const pc = s.prev.raw.c;
+      if (s.x < 0.85 || s.x > 1.18) { const f = 1 / s.x; h.sh = Math.round(h.sh * f); h.ep = r2(h.ep / f); st.ev.push(['split', h.code, h.sh]); }
+      else if (s.x < 1) { const g = pc * (1 - s.x); if (!(g > 0.005)) continue; const c = Math.round(g * h.sh); st.cash += c; h.div = (h.div || 0) + c; st.ev.push(['div', h.code, c]); } }
     if (key !== 'safe') {
       // 2. 開盤賣（昨天收盤觸發的）
       for (const h of [...st.hold]) { if (!h.exit) continue; const s = S(h.code); if (!s || !s.today) continue; sell(st, h, s.today.raw.o, h.exit); }
@@ -89,16 +89,16 @@ function step(prevPlan, plan, rowsByCode, index) {
 
   // 收盤後：標出明天開盤要賣的、明天要買的、盤中要盯的價位
   function plan_(key, st) {
-    for (const h of st.hold) { const s = S(h.code); h.exit = null; h.px = s ? s.R[s.k].raw.c : h.ep; if (!s) continue; const { C, k, off } = s; h.name = h.name || names[h.code] || h.code;
+    for (const h of st.hold) { const s = S(h.code); h.exit = null; h.px = s ? s.R[s.k].raw.c : h.ep; if (!s) continue; const { C, k, tr } = s; h.name = h.name || names[h.code] || h.code;
       if (key === 'safe') { const i0 = days.indexOf(h.d); h.left = i0 >= 0 ? 40 - (n - 1 - i0) : null; continue; }
       if (key === 'brk') { const m20 = sma(C, 20, k), m60 = sma(C, 60, k); const i0 = s.R.findIndex(r => r.d >= h.d); let pk = -Infinity; if (i0 >= 0) for (let q = i0; q <= k; q++) pk = Math.max(pk, C[q]); const e0 = i0 >= 0 ? s.R[i0] : null, eo = e0 && e0.raw.o > 0 && Number.isFinite(e0.o); // 買進後最高曾賺（和回測、K 線圖同一個定義）：買進日起最高還原收盤 ÷ 買進價（買進日開盤價）− 1；沒有開盤價才用當天收盤
-        const g = e0 ? (pk - (eo ? e0.o : C[i0])) / (eo ? e0.raw.o : e0.raw.c) : 0; h.pk = +g.toFixed(4);
+        const g = e0 ? pk / (eo ? e0.o : C[i0]) - 1 : 0; h.pk = +g.toFixed(4); // 比例還原：還原價相除（含息）
         const S3 = stK(s); if (m20 < m60) h.exit = 'm2060'; else if (g >= 0.3 && S3 && S3[k] === 1 && S3[k - 1] === 1) h.exit = 'weak2'; // (乙) 賺過 30% 後 K 棒連 2 天多頭整理（舊紀錄裡的 weak3 是連 3 天的舊版）
         else if (g >= 0.5 && S3 && C[k] < m20 && S3[k] !== 0 && C[k - 1] < sma(C, 20, k - 1) && S3[k - 1] !== 0) h.exit = 'weakma'; // (丙) 賺過 50% 後連 2 天「收盤低於 20 日線、K 棒不是多頭強」
         else if (stop120) h.exit = 'mk120';
-        const s59 = C.slice(k - 58, k + 1).reduce((a, b) => a + b, 0), s19 = C.slice(k - 18, k + 1).reduce((a, b) => a + b, 0); h.thr = r2((s59 - 3 * s19) / 2 + off); h.thrWhy = '月線跌破季線'; }
+        const s59 = C.slice(k - 58, k + 1).reduce((a, b) => a + b, 0), s19 = C.slice(k - 18, k + 1).reduce((a, b) => a + b, 0); h.thr = r2((s59 - 3 * s19) / 2 * tr); h.thrWhy = '月線跌破季線'; }
       else { if (C[k] < sma(C, 60, k)) h.exit = 'ma60'; else if (ix < tx60 * 0.97) h.exit = 'mk';
-        const s59 = C.slice(k - 58, k + 1).reduce((a, b) => a + b, 0); h.thr = r2(s59 / 59 + off); h.thrWhy = '跌破季線'; } }
+        const s59 = C.slice(k - 58, k + 1).reduce((a, b) => a + b, 0); h.thr = r2(s59 / 59 * tr); h.thrWhy = '跌破季線'; } }
     const L = key === 'safe' ? [] : ((plan.strat || {})[key] || []);
     const keep = st.hold.filter(h => !h.exit).length;
     const buy = L.filter(x => !st.hold.some(h => h.code === x.code)).slice(0, Math.max(0, SLOTS - keep) + 5).map(x => ({ code: x.code, name: x.name, close: x.close,

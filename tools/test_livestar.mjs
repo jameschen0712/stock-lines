@@ -51,7 +51,7 @@ globalThis.fetch = async (u, init = {}) => { const url = decodeURIComponent(Stri
   if (url.startsWith('https://db.test/auth/v1/user')) return J({ id: 'u' });
   if (url.startsWith('https://db.test/rest/v1/')) { if ((init.method || 'GET') === 'POST') return new Response('', { status: 201 }); return dbq(url.split('/rest/v1/')[1]); }
   throw new Error('測試沒有準備這個網址：' + url.slice(0, 80)); };
-const ENV = { SUPABASE_SERVICE_KEY: 'test', SUPABASE_URL: 'https://db.test', ASSETS: { fetch: async u => { const m = /\/hist\/(\w+)\.json$/.exec(String(u)); const s = m && S.HISTJ.get(m[1]); return s ? new Response(s) : new Response('', { status: 404 }); } } };
+const ENV = { SUPABASE_SERVICE_KEY: 'test', SUPABASE_URL: 'https://db.test', ASSETS: { fetch: async u => { const ev = /\/hist\/ev\/(\w+)\.json$/.exec(String(u)); if (ev) { const f = path.join(ROOT, 'web', 'hist', 'ev', ev[1] + '.json'); return fs.existsSync(f) ? new Response(fs.readFileSync(f, 'utf8'), { headers: { 'Content-Type': 'application/json' } }) : new Response('', { status: 404 }); } /* 外部事件表：用真的 web/hist/ev（和每日更新讀的同一份） */ const m = /\/hist\/(\w+)\.json$/.exec(String(u)); const s = m && S.HISTJ.get(m[1]); return s ? new Response(s) : new Response('', { status: 404 }); } } };
 const AUTH = { Authorization: 'Bearer ' + 'x'.repeat(60) };
 process.env.SUPABASE_URL = 'https://db.test'; process.env.SUPABASE_SERVICE_KEY = 'test';
 const brkheld = require(path.join(ROOT, 'updater', 'brkheld.js')); const build0 = brkheld.build; let HISTDIR = null; brkheld.build = o => build0({ ...o, histDir: HISTDIR });
@@ -60,6 +60,9 @@ const lines = await import(pathToFileURL(path.join(ROOT, 'functions/api/lines.js
 const linesOf = async code => JSON.parse(await (await lines.onRequestGet({ request: new Request(`https://site.test/api/lines?code=${code}&tf=d&n=5`, { headers: AUTH }), env: ENV, waitUntil() { } })).text());
 const norm = r => ({ h: +r.h || +r.c, l: +r.l || +r.c, c: +r.c, v: +r.v || 0, ref: r.ref == null ? null : +r.ref }); // 和 lines.js 讀進來的格式相同
 
+// 盤中的參考價是 Yahoo 的平盤價；歷史資料裡上櫃除權息日的 ref 是空的（每日抓取 2026-12 才修好），這時用官方除權息表（web/hist/ev）的因子 × 昨收當平盤價
+const refFix = (code, T, b) => { if (b.ref != null) return b; let e = null; try { e = JSON.parse(fs.readFileSync(path.join(ROOT, 'web', 'hist', 'ev', code + '.json'), 'utf8')); } catch (x) { return b; }
+  const k = +T.replace(/-/g, '').slice(2), z = e.e.find(q => q[0] === k); if (!z) return b; const px = S.PX.get(code) || [], i = px.findIndex(r => r.d === T); return i > 0 ? { ...b, ref: +(px[i - 1].c * z[1]).toFixed(4) } : b; };
 let fails = 0; const ok = (c, msg) => { console.log((c ? '  ✓ ' : '  ✗ ') + msg); if (!c) fails++; };
 let lastPlan = null, lastT = null;
 for (const T of DATES) {
@@ -76,7 +79,7 @@ for (const T of DATES) {
   for (const r of plan.scan) { const code = r[0]; const Jn = await linesOf(code); const row = (S.PX.get(code) || []).find(x => x.d === T);
     if (!row || !Jn.rows || Jn.rows.at(-1).d !== T) { nSkip++; continue; } n++;
     const L3 = Jn.L, w = Jn.brk && Jn.brk.wnow; const want = (L3.trend.at(-1) > 0 ? 1 : 0) | (L3.flow.at(-1) > 0 ? 2 : 0) | (L3.mom.at(-1) > 0 ? 4 : 0) | (!w || w.na ? 64 : (w.t > 0 ? 8 : 0) | (w.f > 0 ? 16 : 0) | (w.m > 0 ? 32 : 0));
-    const got = LS.liveStar(SC.c[code], SC.d, T, norm(row)); if (got == null) { nNull++; bad.push([code, '算不出來', want]); continue; }
+    const got = LS.liveStar(SC.c[code], SC.d, T, refFix(code, T, norm(row))); if (got == null) { nNull++; bad.push([code, '算不出來', want]); continue; }
     if (got & 128) { nEx++; exd.push(code); }
     if ((got & 127) !== want) { (got & 128 ? exdBad : bad).push([code, got & 127, want, got & 128 ? '除權息日' : '']); }
     if (kind(got & 127)) kinds[kind(got & 127)]++; if (kind(r[27])) kinds0[kind(r[27])]++; if (kind(got & 127) !== kind(r[27])) nFlip++; }

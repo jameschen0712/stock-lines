@@ -4,7 +4,7 @@
 //   Yahoo 讀不到（999 限流等）：回上一份並標 stale；完全沒有上一份就回空的 q（網頁照上一個收盤的星星），不報錯
 // 回傳：{ date（台北日期）, md（報價的交易日）, plan（carry 的日期）, qAt, qHm, stale?, err?, done?, nocarry?, after?,
 //         q: { 代號: [現價, 高, 低, 量（張）, 時間 HH:MM, 星星, 參考價（平盤價）] } }
-//   星星：和 scan 第 27 欄同一套位元（1/2/4 日趨勢/資金/動能、8/16/32 週、64 新股）＋128 今天除權息（已照參考價還原）＋256 日三線算不出來（讀不到參考價，網頁顯示「—」）；
+//   星星：和 scan 第 27 欄同一套位元（1/2/4 日趨勢/資金/動能、8/16/32 週、64 新股）＋128 今天除權息、減資（已照參考價比例還原）＋256 日三線算不出來（讀不到參考價，網頁顯示「—」）；
 //         null＝沒有即時星星（每日更新已經跑完 done、還沒有 carry nocarry、今天沒成交）
 import { stockList } from '../../shared/yahoo.js';
 import { authorized } from '../../shared/edgeauth.js';
@@ -19,7 +19,7 @@ const tpe = ms => new Date(ms + 8 * 3600e3).toISOString();
 // 每個 isolate 自己記住：carry（10 分鐘）、最後一份成功的結果
 let CARRY = null, LAST = null;
 export function __reset() { CARRY = null; LAST = null; } // 測試用
-const LASTKEY = 'https://cache.local/livescan/v1/last';
+const LASTKEY = 'https://cache.local/livescan/v2/last';
 
 async function loadCarry(D) {
   if (CARRY && CARRY.exp > Date.now()) return CARRY;
@@ -54,7 +54,7 @@ function build(C, Q, today) {
   for (const c of C.codes) { const x = Q[c]; if (!x || x.d !== md) continue;
     let s = null; const e = C.c[c];
     if (!done && e && x.h && x.l) { const h = Math.max(x.h, x.p), l = Math.min(x.l, x.p); // 和 K 線圖今天那一根相同：高低包含現價
-      if (x.prev) s = liveStar(e, C.cd, md, { h, l, c: x.p, v: (x.v || 0) * 1000, ref: x.prev }); // 參考價：Yahoo 的昨收／平盤價（除權息日是除權息後的參考價，和 /api/wlive 相同）
+      if (x.prev) s = liveStar(e, C.cd, md, { h, l, c: x.p, v: (x.v || 0) * 1000, ref: x.prev, d: md }); // 參考價：Yahoo 的昨收／平盤價（除權息日是除權息後的參考價，和 /api/wlive 相同）
       else { const w = weekOfCarry(e, C.cd, md); if (Number.isInteger(w)) s = w | 256; } } // 讀不到參考價：不知道今天有沒有除權息，日三線不算
     if (s != null) nStar++;
     q[c] = [x.p, x.h, x.l, x.v, x.hm, s, x.prev]; }
@@ -69,7 +69,7 @@ export async function onRequestGet(ctx) {
   if (!env.SUPABASE_SERVICE_KEY) return json({ error: '伺服器還沒設定好' }, 503);
   const now = taipei(); const wd = now.dow >= 1 && now.dow <= 5; const session = wd && now.hm >= '08:55' && now.hm < '13:35';
   const cache = typeof caches !== 'undefined' ? caches.default : null;
-  const ck = 'https://cache.local/livescan/v1/b/' + now.date + '/' + now.hm; // 盤中：每分鐘一份，所有人共用
+  const ck = 'https://cache.local/livescan/v2/b/' + now.date + '/' + now.hm; // 盤中：每分鐘一份，所有人共用
   const getLast = async () => { if (LAST) return LAST; if (!cache) return null; try { const h = await cache.match(LASTKEY); if (h) { LAST = await h.json(); return LAST; } } catch (e) { } return null; };
   // 最近一次收盤（13:31，平日）的時間：最後一份比它新，就是收盤後的最終版，盤後不必再打 Yahoo
   const lastClose = (() => { let t = Date.parse(now.date + 'T13:31:00+08:00'); if (!(wd && now.hm >= '13:31')) t -= 864e5; for (let k = 0; k < 7; k++) { const dw = new Date(t + 8 * 3600e3).getUTCDay(); if (dw >= 1 && dw <= 5) break; t -= 864e5; } return t; })();

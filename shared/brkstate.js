@@ -1,7 +1,7 @@
 // 突破新高買賣點的「持有狀態機」（只看個股自己的 K 線、不含大盤濾網）。
 // K 線圖（functions/api/lines.js 的 brkCalc）和每日更新（updater/brkheld.js 的「買點已過、還沒賣」名單）共用這一份，
 // 兩邊才不會對不上。**這裡是買賣點規則本身，不要在這裡改規則。**
-//   rows：還原後的日 K（shared/calc.js adjust 的結果：o／c 還原價、ro／rc 當時實際股價）
+//   rows：還原後的日 K（shared/calc.js adjust 的結果，比例還原：o／c 還原價、ro／rc 當時實際股價）
 //   C：rows.map(r => r.c)；state：compute(rows).state（0 多頭強、1 多頭整理、2 空頭反彈、3 空頭）；E：只算到第幾根（不含）
 
 // 訊號日 i 的成交價：隔天開盤（a 還原尺度、r 當時實際股價、i 成交那根）；訊號日是最後一根（隔天還沒有資料）時，先用訊號日收盤暫代（nx = 0）
@@ -13,7 +13,7 @@ function brkMachine(rows, C, state, E) { const px = brkPx(rows, C, E), ma = brkM
   for (let i = 61; i < E; i++) { const m60 = ma(C, 60, i), m20 = ma(C, 20, i), p20 = ma(C, 20, i - 1); const ok = true, stop = false; // 圖上買賣點只看個股自己的 K 線（大盤濾網由使用者自己判斷，今日操作／雷達另外提醒）
     const hi = k => { let h = -Infinity; for (let q = k - 20; q < k; q++) h = Math.max(h, C[q]); return C[k] > h && C[k] > ma(C, 60, k) && ma(C, 20, k) > ma(C, 60, k) && state[k] !== 2; }; // K 棒還在空頭反彈的突破不算買點
     if (!holding && ok && hi(i)) { ev.push([i, 'b']); holding = true; b0 = i; pk = -Infinity; e0 = null; }
-    else if (holding) { if (!e0) e0 = px(b0); pk = Math.max(pk, C[i]); const g = (pk - e0.a) / e0.r; // 買進後最高曾賺（和回測同一個定義）：買進價是訊號隔天的開盤價，最高收盤從買進那天起算
+    else if (holding) { if (!e0) e0 = px(b0); pk = Math.max(pk, C[i]); const g = pk / e0.a - 1; // 買進後最高曾賺（和回測同一個定義）：買進價是訊號隔天的開盤價，最高收盤從買進那天起算；比例還原下用還原價相除（含息報酬）
       const big = g >= 0.3 && state[i] === 1 && state[i - 1] === 1; // (乙) 賺過 30% 後：K 棒連 2 天多頭整理（多頭轉弱）就賣
       const wk = g >= 0.5 && C[i] < m20 && state[i] !== 0 && C[i - 1] < p20 && state[i - 1] !== 0; // (丙) 賺過 50% 後：連 2 天「收盤低於 20 日線、K 棒不是多頭強」就賣
       if (m20 < m60 || stop || big || wk) { ev.push([i, 's', m20 < m60 ? 'm2060' : big ? 'weak2' : 'weakma']); holding = false; } } }

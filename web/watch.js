@@ -150,7 +150,7 @@
   //   「是不是買點」的狀態：loadStars 讀 /api/lines（盤中每 90 秒重讀目前這一組）；盤中即時判斷：每秒用現價重算
   const BS = {}, BSAT = {}, LV = {}; // 代號 → WatchBS.prep 的結果、讀到的時間、wlive 今天這根 { d, state, g }
   const bsCtx = code => { const t = now(), q = Q[code] || {}, lv = LV[code] || {}, r = REF[code] || {}, today = lv.d === t.date;
-    return { today: t.date, hm: t.hm, dow: t.dow, qDate: dnorm(q.date), price: q.price, st: today ? lv.state : undefined, h20: r.h20, g: today ? lv.g : 0 }; };
+    return { today: t.date, hm: t.hm, dow: t.dow, qDate: dnorm(q.date), price: q.price, st: today ? lv.state : undefined, h20: r.h20, f: today && lv.f > 0 ? lv.f : 1 }; };
   const bsOf = code => { try { return window.WatchBS ? WatchBS.tag(BS[code], bsCtx(code)) : null; } catch (e) { return null; } };
   const bsRank = code => { const x = bsOf(code); return x ? x.r : 9; };
   const BSK = { sellOpen: 'b1', sellClose: 'b1', buyOpen: 'b2', buyClose: 'b2', sellLive: 'b3', buyLive: 'b4', hold: 'b5' };
@@ -427,7 +427,7 @@
       async function live(force) { if (busy || document.hidden || !(mkt() || force === true) || !W.length) return; busy = true;
         try { const r = await authFetch(sb, '/api/wlive?codes=' + W.map(w => w.code).join(',')); const j = await r.json(); if (!r.ok || j.error) throw new Error(j.error);
           for (const [c, q] of Object.entries(j.q || {})) Q[c] = { ...(Q[c] || {}), ...q, traded: q.price != null };
-          for (const [c, x] of Object.entries(j.s || {})) { STARS[c] = [x.trend, x.flow, x.mom]; LV[c] = { d: x.d, state: x.state, g: x.g }; REF[c] = { ...(REF[c] || {}), state: x.state, ...(x.yh != null ? { yh: x.yh, yl: x.yl, h20: x.h20 } : {}) }; }
+          for (const [c, x] of Object.entries(j.s || {})) { STARS[c] = [x.trend, x.flow, x.mom]; LV[c] = { d: x.d, state: x.state, g: x.g, f: x.f }; REF[c] = { ...(REF[c] || {}), state: x.state, ...(x.yh != null ? { yh: x.yh, yl: x.yl, h20: x.h20 } : {}) }; }
           // liveErr：這一秒完全讀不到報價（畫面保留原本的數字）；stale：拿到的是稍早的報價，時間顯示那份報價抓到的時間
           if (j.liveErr) { if (!/讀不到/.test(QAT)) QAT = (QAT ? QAT + '　' : '') + '即時報價暫時讀不到'; }
           else QAT = (j.stale && j.qAt ? new Date(j.qAt).toLocaleTimeString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false }) + '（稍有延遲）' : j.at ? new Date(j.at).toLocaleTimeString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false }) : QAT);

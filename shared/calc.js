@@ -2,7 +2,10 @@
   const sma = (a, n) => { const o = new Array(a.length).fill(NaN); let s = 0; for (let i = 0; i < a.length; i++) { s += a[i]; if (i >= n) s -= a[i - n]; if (i >= n - 1) o[i] = s / n; } return o; };
 const ema = (a, n) => { const k = 2 / (n + 1); const o = []; let e = a[0]; for (let i = 0; i < a.length; i++) { e = i ? a[i] * k + e * (1 - k) : a[i]; o.push(e); } return o; };
 
-function adjust(rows) {
+import { adjust2, makeCal } from './adjust2.js';
+
+// 舊版減法還原（2026-12 以前網站用的；現在只給比較工具 tools/adj2_*.mjs 用）
+function adjustSub(rows) {
   const n = rows.length, gap = new Array(n).fill(0);
   for (let i = 1; i < n; i++) {
     const pc = rows[i - 1].c, r = rows[i];
@@ -14,6 +17,31 @@ function adjust(rows) {
   const out = new Array(n); let A = 0;
   for (let i = n - 1; i >= 0; i--) { const r = rows[i]; out[i] = { ...r, ro: r.o, rh: r.h, rl: r.l, rc: r.c, o: r.o - A, h: r.h - A, l: r.l - A, c: r.c - A, adj: A }; A += gap[i]; }
   return out;
+}
+
+// 外部事件表（web/hist/ev/<代號>.json 的 e：[[yymmdd 或 YYYY-MM-DD, 因子, 種類], ...]）→ adjust2 的 events（日期 → { f, kind }）
+//   事件日這檔沒成交 → 移到下一個有成交的日子；事件在第一根（含）之前、或最後一根之後 → 不用；同一根多個事件 → 因子連乘
+//   （和研究正式版 rs/agent13/build13.mjs 的接法相同）
+const evDate = x => typeof x === 'number' || /^\d{6}$/.test(String(x)) ? (s => `20${s.slice(0, 2)}-${s.slice(2, 4)}-${s.slice(4)}`)(String(x).padStart(6, '0')) : String(x).slice(0, 10);
+function extEvents(rows, list) {
+  const m = new Map(); if (!list || !list.length || !rows.length) return m;
+  const D = rows.map(r => String(r.d).slice(0, 10));
+  for (const e of list) { const d = evDate(e[0]), f = +e[1]; if (!(f > 0) || !Number.isFinite(f)) continue;
+    let lo = 0, hi = D.length; while (lo < hi) { const mid = (lo + hi) >> 1; if (D[mid] < d) lo = mid + 1; else hi = mid; } // 第一個 ≥ 事件日的
+    if (lo >= D.length || lo === 0) continue;
+    const z = m.get(D[lo]); if (z) { z.f *= f; z.kind += '+' + (e[2] || ''); } else m.set(D[lo], { f, kind: e[2] || '外部事件表' }); }
+  return m;
+}
+
+// K 線還原（比例還原，shared/adjust2.js）：還原價＝原始價 × fa（fa＝這一天之後所有事件因子的連乘，最後一根＝1）
+//   rows：照日期排序的原始日 K（{d,o,h,l,c,v,ref}；Yahoo 補的那幾天標 yf:1、盤中即時那一根標 live:1 並帶 Yahoo 平盤價當 ref）
+//   opts：{ cal: 市場交易日（加權指數有的日子）, market: 'TWSE'|'TPEx', code, ev: 外部事件表（見 extEvents） }
+//   輸出每根：o h l c 還原價、ro rh rl rc 原始價、v 還原量、rv 原始量、fa 因子、adj＝rc − c（相容用）、ev（事件日）
+//   報酬一律用還原價相除（c[j] / c[i] − 1 就是含息報酬）
+function adjust(rows, opts = {}) {
+  const o = { ...opts }; if (o.cal && !o.cal.ix) o.cal = makeCal(o.cal, o.market);
+  o.events = extEvents(rows, o.ev); delete o.ev;
+  return adjust2(rows, o);
 }
 
 // 三條線
@@ -38,10 +66,10 @@ function compute(rows) {
 }
 
 
-// 日 K（adjust 之後的）併成週 K：K 線圖的週線、週三線，以及每日更新的「新買點週三線」共用
+// 日 K（adjust 之後的）併成週 K（fa 取那一週最後一天的）：K 線圖的週線、週三線，以及每日更新的「新買點週三線」共用
 function weekly(rows) { const out = []; let w = null, key = '';
   for (const r of rows) { const t = new Date(r.d + 'T00:00:00Z'); const mon = new Date(t - ((t.getUTCDay() + 6) % 7) * 864e5).toISOString().slice(0, 10);
-    if (mon !== key) { if (w) out.push(w); key = mon; w = { ...r, ref: null }; } else { w.h = Math.max(w.h, r.h); w.l = Math.min(w.l, r.l); w.rh = Math.max(w.rh, r.rh); w.rl = Math.min(w.rl, r.rl); w.c = r.c; w.rc = r.rc; w.v += r.v; w.d = r.d; } }
+    if (mon !== key) { if (w) out.push(w); key = mon; w = { ...r, ref: null }; } else { w.h = Math.max(w.h, r.h); w.l = Math.min(w.l, r.l); w.rh = Math.max(w.rh, r.rh); w.rl = Math.min(w.rl, r.rl); w.c = r.c; w.rc = r.rc; w.v += r.v; w.d = r.d; if (r.fa != null) w.fa = r.fa; } }
   if (w) out.push(w); return out; }
 
-export { adjust, compute, sma, ema, weekly };
+export { adjust, adjustSub, extEvents, compute, sma, ema, weekly };

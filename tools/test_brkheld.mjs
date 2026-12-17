@@ -3,7 +3,7 @@
 // 真的跑一次每日更新的 makePlan（假的資料庫），再對範圍內每一檔呼叫真的 /api/lines，比「是不是持有中、買點日、買進價、新股、收盤」。全部用假的 fetch，不連外。
 // 多空星星（scan 第 27 欄，雷達「選股篩選」的五星六星）：範圍內每一檔都和 K 線圖回應的日三線最後值、brk.wnow 的 t/f/m 比。
 // 名單每列後面四欄（買點後第幾個交易日、收盤 ≥ 月線、K 棒狀態、買進後最高曾賺；雷達用來分兩類）另外獨立核對：不用 brkheld.js 的算法，
-//   改拿 K 線圖回應裡的 K 棒（還原收盤、實際收盤、還原差額）和狀態重算一次，名單裡每一檔都比。
+//   改拿 K 線圖回應裡的 K 棒（比例還原的還原價）和狀態重算一次，名單裡每一檔都比。
 //   node tools/test_brkheld.mjs [今天=2025-12-31] [舊版程式的資料夾（另外比對 lines.js 的回應和舊版逐字相同）]
 import { register, createRequire } from 'node:module';
 import { pathToFileURL, fileURLToPath } from 'node:url';
@@ -47,7 +47,7 @@ globalThis.fetch = async (u, init = {}) => { const url = decodeURIComponent(Stri
   if (url.startsWith('https://db.test/auth/v1/user')) return J({ id: 'u' });
   if (url.startsWith('https://db.test/rest/v1/')) { if ((init.method || 'GET') === 'POST') { PLAN = JSON.parse(init.body)[0].data; return new Response('', { status: 201 }); } return dbq(url.split('/rest/v1/')[1]); }
   throw new Error('測試沒有準備這個網址：' + url.slice(0, 80)); };
-const ENV = { SUPABASE_SERVICE_KEY: 'test', SUPABASE_URL: 'https://db.test', ASSETS: { fetch: async u => { const m = /\/hist\/(\w+)\.json$/.exec(String(u)); const s = m && HISTJ.get(m[1]); return s ? new Response(s) : new Response('', { status: 404 }); } } };
+const ENV = { SUPABASE_SERVICE_KEY: 'test', SUPABASE_URL: 'https://db.test', ASSETS: { fetch: async u => { const ev = /\/hist\/ev\/(\w+)\.json$/.exec(String(u)); if (ev) { const f = path.join(ROOT, 'web', 'hist', 'ev', ev[1] + '.json'); return fs.existsSync(f) ? new Response(fs.readFileSync(f, 'utf8'), { headers: { 'Content-Type': 'application/json' } }) : new Response('', { status: 404 }); } /* 外部事件表：用真的 web/hist/ev（和每日更新讀的同一份） */ const m = /\/hist\/(\w+)\.json$/.exec(String(u)); const s = m && HISTJ.get(m[1]); return s ? new Response(s) : new Response('', { status: 404 }); } } };
 const AUTH = { Authorization: 'Bearer ' + 'x'.repeat(60) };
 const lines = async (mod, code, qs = 'tf=d&n=5') => { const r = await mod.onRequestGet({ request: new Request(`https://site.test/api/lines?code=${code}&${qs}`, { headers: AUTH }), env: ENV, waitUntil() { } }); return r.text(); };
 
@@ -88,9 +88,9 @@ for (const r of plan.scan) { const code = r[0]; const text = await lines(mod, co
         const days = n - 1 - ib; if (z[8] !== days) bad.push([code, '買點後天數不同', z[8], days]);
         let s20 = 0; for (let q = n - 20; q < n; q++) s20 += R[q].c; const m20 = s20 / 20, gapM = R[n - 1].c - m20; if (Math.abs(gapM) < 0.006) nMaSkip++; else if (z[9] !== (gapM >= 0 ? 1 : 0)) bad.push([code, '收盤是否在月線上不同', z[9], R[n - 1].c, m20.toFixed(3)]);
         const st = B.stl == null ? -1 : B.stl; if (z[10] !== st) bad.push([code, 'K 棒狀態不同', z[10], st]); if (st !== (Jn.L.state.at(-1) ?? -1)) bad.push([code, 'K 線圖自己的狀態對不上', st, Jn.L.state.at(-1)]);
-        const ep = R[ib + 1].ro / R[ib].rc; let t = 1, m = ep; for (let q = ib + 1; q < n; q++) { t *= (R[q].rc + (R[q - 1].adj - R[q].adj)) / R[q - 1].rc; m = Math.max(m, t); } const mx = m / ep - 1; mxErr = Math.max(mxErr, Math.abs(mx - z[11]));
+        const ep = R[ib + 1].o / R[ib].c; let t = 1, m = ep; for (let q = ib + 1; q < n; q++) { t *= R[q].c / R[q - 1].c; m = Math.max(m, t); } /* 比例還原：還原價相除＝含息報酬 */ const mx = m / ep - 1; mxErr = Math.max(mxErr, Math.abs(mx - z[11]));
         if (!(Math.abs(mx - z[11]) <= 0.0015)) bad.push([code, '買進後最高曾賺不同', z[11], mx.toFixed(4)]);
-        let pkc = -Infinity; for (let q = ib + 1; q < n; q++) pkc = Math.max(pkc, R[q].c); const g2 = Math.max(0, (pkc - R[ib + 1].o) / R[ib + 1].ro); if (Math.abs(g2 - z[11]) > 0.01) nG2++; // （參考）和 K 線圖賣點規則用的「最高曾賺」（還原價差 ÷ 實際買進價）比，兩種算法只差在股息有沒有再投入
+        let pkc = -Infinity; for (let q = ib + 1; q < n; q++) pkc = Math.max(pkc, R[q].c); const g2 = Math.max(0, pkc / R[ib + 1].o - 1); if (Math.abs(g2 - z[11]) > 0.01) nG2++; // （參考）和 K 線圖賣點規則用的「最高曾賺」（還原價差 ÷ 實際買進價）比，兩種算法只差在股息有沒有再投入
         const w = (z[8] > 20) + (z[9] ? 0 : 1) + (z[10] !== 0) + (z[11] >= 0.1); if (w) nWarn++; else nGood++; if (z[8] > 20) cW[0]++; if (!z[9]) cW[1]++; if (z[10] !== 0) cW[2]++; if (z[10] === -1) cW[4]++; if (z[11] >= 0.1) cW[3]++; } }
     const a = allB.get(code); if (a) { nThr++; if (Math.abs(a[4] - z[7]) > 0.011) { nThrBad++; THRB.push(`${code} 名單 ${z[7]}／基準表 ${a[4]}`); } } } }
 ok(nCmp === plan.scan.length && nCmp > 100, `比對 ${nCmp} 檔（雷達全部股票）：K 線圖上持有中 ${nHeld} 檔，其中買進價已知且收盤離買進價 12% 內 ${nIn} 檔；名單 ${H.list.length} 檔`);

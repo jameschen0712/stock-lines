@@ -40,7 +40,7 @@
   //   用來分成「① 歷史成績和準時買差不多」「② 歷史成績比較差」兩類（條件和回測研究相同，都看上一個收盤那天）；舊資料沒有這四欄就不分類、照原樣列
   let HALL = false, HSIDE = LS.get('radarHeldSide', 'all'), HORDER = [], HOPEN2 = false; const HNEAR = 0.05, HTOP = 20, HDAYS = 20, HMAXUP = 0.1;
   const heldList = () => (NEAR && NEAR.brkHeld && Array.isArray(NEAR.brkHeld.list)) ? NEAR.brkHeld.list : null;
-  const NEWTAG = '新股（大賠機率約老股 2 倍）';
+  const NEWTAG = '新股（大賠機率約老股 1.7 倍）';
   const hasLate = z => z.length >= 12 && Number.isFinite(z[8]) && Number.isFinite(z[10]);
   // 不符合「和準時買差不多」的是哪幾條（空陣列＝四條都符合）
   function lateWhy(z) { const w = [], k = z[8], st = z[10], mx = z[11];

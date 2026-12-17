@@ -2,7 +2,7 @@
 // 用法：node --max-old-space-size=8000 tools/adj2_compare.mjs [web/hist 目錄] [recent.jsonl.gz（2026 起的資料庫匯出，可省略）] [輸出目錄]
 // 輸出：<輸出目錄>/compare.json（統計）、events.csv（adjust2 每個事件）、badref.csv、worst_old.csv
 import fs from 'fs'; import path from 'path'; import zlib from 'zlib'; import { fileURLToPath } from 'url';
-import { adjust } from '../shared/calc.js'; import { adjust2, makeCal } from '../shared/adjust2.js';
+import { adjustSub as adjust } from '../shared/calc.js'; /* 舊版減法還原（比較用） */ import { adjust2, makeCal } from '../shared/adjust2.js';
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const H = process.argv[2] || path.join(ROOT, 'web/hist'), RECENT = process.argv[3] || null, OUT = process.argv[4] || '/tmp/adj2';
 const ymd = n => { const s = String(n).padStart(6, '0'); return `20${s.slice(0, 2)}-${s.slice(2, 4)}-${s.slice(4, 6)}`; };

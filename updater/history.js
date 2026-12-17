@@ -115,7 +115,7 @@ function build(dir, files) {
   console.log('寫入', n, '檔，指數', ds.length, '天，', ds[0], '～', ds.at(-1));
 }
 
-module.exports = { chipsWrite };
+module.exports = { chipsWrite, monthFiles };
 if (require.main === module) (async () => {
   const [mode, a, b, c, ...rest] = process.argv.slice(2);
   if (mode === 'fetch') await fetchRange(a, b, c);

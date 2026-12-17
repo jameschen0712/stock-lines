@@ -7,7 +7,7 @@
 //   最高曾賺＝買進日起最高還原收盤 ÷ 買進價（買進日開盤）− 1；均線、K 棒狀態用 shared/calc.js（和 K 線圖、模擬帳號相同）
 //   沒有做：急跌買進（大盤比季線低 10% 時買成交值前 10 大）
 // 每筆 c = [code, r120, rk, close, val20(億), 上櫃, 格局分數, 量比, r20, 籌碼, 規則, e 買進日, 進場價, x 賣出日, 出場價, 報酬倍數, 原因]；e、x 是全域日期索引
-import fs from 'fs'; import path from 'path'; import { fileURLToPath } from 'url'; import { adjust, compute } from '../shared/calc.js';
+import fs from 'fs'; import path from 'path'; import { fileURLToPath } from 'url'; import { adjustSub as adjust, compute } from '../shared/calc.js'; /* 研究用：沿用舊版減法還原 */
 const B = process.argv[2], CHECK = process.argv.includes('--check'); if (!B) { console.error('要給研究資料夾'); process.exit(1); }
 const DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '../web/data/cand');
 const M = JSON.parse(fs.readFileSync(path.join(B, 'meta.json'))); const N = M.dates.length, S = M.codes.length;

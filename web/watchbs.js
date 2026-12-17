@@ -15,7 +15,7 @@
     const R = (J && J.rows) || [], B = (J && J.brk) || null; if (!R.length || !B) return null;
     const n = R.length, D = R.map(r => String(r.d).slice(0, 10));
     return { lastD: D[n - 1], prevD: n > 1 ? D[n - 2] : null, at: at || '00:00', liveErr: !!(J && J.liveErr),
-      C: R.slice(-61).map(r => r.c), OFF: R.slice(-61).map(r => (r.rc ?? r.c) - r.c),
+      C: R.slice(-61).map(r => r.c), TR: R.slice(-61).map(r => r.c > 0 && r.rc > 0 ? r.rc / r.c : 1), // TR：還原價 × TR＝當時實際股價（比例還原；最後一根＝1）
       b: B.b || {}, s: B.s || {}, sw: B.sw || {}, bp: B.bp || {}, t2060: B.t2060, tday: B.tday ? String(B.tday).slice(0, 10) : null, stl: B.stl ?? null };
   }
 
@@ -43,19 +43,19 @@
     const keys = M => Object.keys(M).filter(d => d <= LC).sort();
     const lb = keys(info.b).pop() || null, ls = keys(info.s).pop() || null;
     const holding = !!lb && (!ls || lb > ls);
-    // 今天這根要用的臨界價（還原價＋最後一根已確認 K 棒的還原差額＝當時的實際股價）
-    const C = liveRow ? info.C.slice(0, -1) : info.C.slice(), OF = liveRow ? info.OFF.slice(0, -1) : info.OFF.slice();
+    // 今天這根要用的臨界價（還原價 × 最後一根已確認 K 棒的換算比例＝當時的實際股價）
+    const C = liveRow ? info.C.slice(0, -1) : info.C.slice(), TR = liveRow ? info.TR.slice(0, -1) : info.TR.slice();
     let thr = null;
     if (C.length >= 59 && C.slice(-59).every(Number.isFinite)) {
-      const off = (OF.at(-1) || 0) - (!liveRow && info.lastD < ctx.today && ctx.g > 0 ? ctx.g : 0); // 今天除權息（wlive 的 g）：以前的價格往下調
+      const k = (TR.at(-1) || 1) * (!liveRow && info.lastD < ctx.today && ctx.f > 0 && ctx.f !== 1 ? ctx.f : 1); // 今天除權息、減資（wlive 的 f）：以前的價格都乘上 f
       const s59 = C.slice(-59).reduce((a, v) => a + v, 0), s19 = C.slice(-19).reduce((a, v) => a + v, 0);
-      thr = { h20: Math.max(...C.slice(-20)) + off, ma60: s59 / 59 + off, t2060: (s59 - 3 * s19) / 2 + off };
+      thr = { h20: Math.max(...C.slice(-20)) * k, ma60: s59 / 59 * k, t2060: (s59 - 3 * s19) / 2 * k };
     } else if (liveRow && info.tday === ctx.today && Number.isFinite(info.t2060)) thr = { t2060: info.t2060 };
     return { ph, liveRow, LC, lb, ls, holding, thr };
   }
 
   // 回傳 null（沒有標籤）或 { r 優先順序 1～5, k 種類, t 標籤, sub 小字, tip 點開的說明, d 訊號日, live 是不是盤中訊號 }
-  //   ctx：{ today, hm, dow, qDate, price 現價, st 今天 K 棒狀態（wlive；沒有就用伺服器的）, h20（wlive 的前 20 日最高收盤，備用）, g（今天除權息的調整）}
+  //   ctx：{ today, hm, dow, qDate, price 現價, st 今天 K 棒狀態（wlive；沒有就用伺服器的）, h20（wlive 的前 20 日最高收盤，備用）, f（今天除權息、減資的還原因子，1＝沒有）}
   function tag(info, ctx) {
     if (!info) return null;
     const X = base(info, ctx), { ph, liveRow, LC, lb, ls, holding, thr } = X;
@@ -96,7 +96,7 @@
     }
     // ---- 5：買點之後、還沒賣 ----
     if (holding) {
-      const bp = info.bp[lb]; const cur = p > 0 ? p : (info.C.at(-1) + (info.OFF.at(-1) || 0));
+      const bp = info.bp[lb]; const cur = p > 0 ? p : (info.C.at(-1) * (info.TR.at(-1) || 1));
       const sub = Number.isFinite(bp) && cur > 0 ? `現價比買進價 ${pf(cur / bp - 1)}（買進 ${px(bp)}）` : '';
       return { r: 5, k: 'hold', d: lb, t: `買點在 ${md(lb)}，還沒賣`, sub, tip: `${md(lb)} 收盤出現買點，隔天開盤買進${Number.isFinite(bp) ? '（' + px(bp) + '）' : ''}，到目前還沒出現賣點。賣點：月線跌破季線；或賺過 30% 後連 2 天多頭整理；或賺過 50% 後連 2 天收在月線下。` };
     }

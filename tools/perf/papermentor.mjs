@@ -16,7 +16,7 @@ let fails = 0; const ok = (c, msg) => { console.log((c ? '  ✓ ' : '  ✗ ') + 
 
 // ---------- 假資料庫（vt_*、positions、settings）：疊在 mock.mjs 的 fetch 上面 ----------
 const DB = { vt_accounts: [], vt_positions: [], vt_orders: [], vt_equity: [], vt_admins: [], positions: [], settings: [] }; let ID = 100;
-const SC = { noPlan: false, up: new Set(), dn: new Set() };
+const SC = { noPlan: false, up: new Set(), dn: new Set(), hist: null };
 const WL = { rows: [], groups: [], writes: 0 }; const resetWL = () => { WL.rows = [...WATCH.slice(0, 6).map((c, i) => ({ id: i + 1, code: c, name: '測試' + c, grp: '自選股1', note: null, created_at: '2026-12-01' })), ...['1105', '1109'].map((c, i) => ({ id: 50 + i, code: c, name: '測試' + c, grp: '導師建議', note: '手動', created_at: '2026-12-10' }))]; WL.groups = ['自選股1', '導師建議']; WL.writes = 0; }; resetWL();
 const filt = (rows, qs) => { const P = new URLSearchParams(qs); let R = rows;
   for (const [k, v] of P) { if (['select', 'order', 'limit', 'offset', 'on_conflict'].includes(k)) continue;
@@ -29,6 +29,7 @@ const INNER = globalThis.fetch;
 globalThis.fetch = async (u, init = {}) => {
   const href = String(u instanceof URL ? u.href : u.url || u);
   const mm = href.match(/^https:\/\/db\.test\/rest\/v1\/(\w+)\??(.*)$/);
+  if (mm && SC.hist && mm[1] === 'daily_plan' && /select=d,dipBuy/.test(mm[2])) return new Response(JSON.stringify(SC.hist), { headers: { 'Content-Type': 'application/json' } });
   if (mm && SC.noPlan && /^daily_plan/.test(mm[1])) return new Response('[]', { headers: { 'Content-Type': 'application/json' } });
   if (mm && DB[mm[1]]) { const [, t, qs] = mm; const method = (init.method || (u.method) || 'GET').toUpperCase(); const J = o => new Response(JSON.stringify(o), { headers: { 'Content-Type': 'application/json' } });
     if (method === 'GET') return J(filt(DB[t], qs));
@@ -180,6 +181,26 @@ console.log('大盤全賣＋急跌買進同時（轉成急跌持股、參考、�
     ok(/轉成急跌持股/.test(bt) && /急跌買進 \d+ 檔/.test(bt) && !(await q.$(`#brief .ord [data-ord="${BASE[0].code}"][data-act=sell]`)), `[今日頁 ${WD}] 轉成急跌持股、急跌買進分區`);
     await (await q.$('#brief')).screenshot({ path: `${OUT}/today_stop120dip_${WD}.png` }); await c2.close(); }
   plan.strat.mkt = { ...MK0 }; }
+
+// ---------- 急跌觸發後第一個交易日：已經先買了 1 檔 → 補滿名單；第二天 → 不補（截圖 dipfill_*） ----------
+console.log('急跌買進第一天補滿');
+{ const DL = CODES.slice(100, 110).map(c => ({ code: c, name: '測試' + c, close: series(c).at(-1).c })), d0 = plan.d, prev = new Date(Date.parse(d0 + 'T00:00:00Z') - 864e5).toISOString().slice(0, 10), prev2 = new Date(Date.parse(d0 + 'T00:00:00Z') - 2 * 864e5).toISOString().slice(0, 10), POS0 = DB.positions;
+  const own = DL[0], pos1 = [{ code: own.code, name: own.name, shares: 1000, cost: Math.round(own.close * 1000), first_buy: d0 }];
+  for (const [k, hist] of [['day1', [{ d: prev, dipBuy: false, dipExit: false, stop120: false, dipList: DL }, { d: d0, dipBuy: true, dipExit: false, stop120: false, dipList: DL }]],
+    ['day2', [{ d: prev2, dipBuy: false, dipExit: false, stop120: false, dipList: DL }, { d: prev, dipBuy: true, dipExit: false, stop120: false, dipList: DL }, { d: d0, dipBuy: true, dipExit: false, stop120: false, dipList: DL }]]]) {
+    plan.strat.mkt = { ...MK0, above60: false, dipBuy: true, dipExit: false, dipLine: 8000, dipList: DL }; SC.hist = hist; resetAcct(300000, pos1);
+    DB.vt_orders.forEach(o => { o.note = '一鍵照導師建議（急跌買進）'; o.filled_d = d0; });
+    DB.positions = [{ id: 1, user_id: 'u1', code: own.code, name: own.name, shares: 1000, buy_price: own.close, buy_date: d0, sell_date: null, note: '導師（急跌買進）' }];
+    for (const WD of (ONLY ? [] : [375, 1280])) { const { p, ctx } = await page(WD); await waitPaper(p); await p.waitForTimeout(600);
+      const t = await p.$eval('#vttoday', e => e.innerText); if (WD === 375) fs.writeFileSync(`${OUT}/dipfill_${k}.txt`, t);
+      const nb = (await p.$$('#vttoday .ord [data-act=buy]')).length;
+      if (k === 'day1') ok(/急跌買進第一天：補滿名單，已持有 1 檔/.test(t) && nb === 9 && !(await p.$(`#vttoday .ord [data-ord="${own.code}"][data-act=buy]`)), `[${WD}] 第一天：已持有 1 檔急跌持股，補 ${nb} 檔`);
+      else ok(nb === 0 && /急跌期間（\d+\/\d+ 觸發）：已經有急跌持股，不再加買/.test(t), `[${WD}] 第二天：不補，寫出觸發日`);
+      await (await p.$('#vttoday')).screenshot({ path: `${OUT}/dipfill_${k}_paper_${WD}.png` }); await ctx.close();
+      const { p: q, ctx: c2 } = await page(WD); await q.goto('https://localhost:8443/'); await q.waitForFunction(() => !!document.querySelector('#brief .mentor'), null, { timeout: 60000 }); await q.waitForTimeout(500);
+      const bt = await q.$eval('#brief', e => e.innerText); if (k === 'day1') ok(/急跌買進第一天：補滿名單，已持有 1 檔/.test(bt), `[今日頁 ${WD}] 第一天：補滿名單`);
+      await (await q.$('#brief')).screenshot({ path: `${OUT}/dipfill_${k}_today_${WD}.png` }); await c2.close(); } }
+  SC.hist = null; plan.strat.mkt = { ...MK0 }; DB.positions = POS0; }
 
 // ---------- 帶入下單 ----------
 console.log('帶入下單');

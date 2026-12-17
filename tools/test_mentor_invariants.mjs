@@ -91,7 +91,7 @@ console.log('四、stop120＋急跌買進同時（持股在急跌前 10 大 → 
   ok(r('2330').action === 'toDip' && r('2330').level === 'yellow' && /轉成急跌持股/.test(r('2330').short), '台積電（突破持股、在急跌名單）→ 轉成急跌持股，黃燈');
   ok(r('3661').action === 'sell' && r('2412').action === 'refSell', '世芯（突破、不在名單）賣；中華電（自己判斷、在名單）只當參考');
   const D0 = M.order.dip; const proceeds = 3100 * 50 * (1 - 0.001425 - 0.003), pool = 500000 + proceeds + 1500 * 100;
-  ok(D0 && D0.nSlots === 9 && D0.items.length === 8 && !D0.items.some(x => ['2330', '2412', '3661'].includes(x.code)) && Math.abs(D0.each - pool / 9) < 2, `急跌買進：名單 10 檔扣掉仍持有的中華電＝9 份（含轉成急跌的台積電），買 8 檔，每份 ${D0 && D0.each}（照回測：賣後現金＋轉成急跌持股市值 ÷ 9）`);
+  ok(D0 && D0.nSlots === 9 && D0.items.length === 8 && !D0.items.some(x => ['2330', '2412', '3661'].includes(x.code)) && Math.abs(D0.each - Math.min(pool / 9, (500000 + proceeds) / 8)) < 2, `急跌買進：名單 10 檔扣掉仍持有的中華電＝9 份（含轉成急跌的台積電），買 8 檔，每份 ${D0 && D0.each}（照回測：賣後現金＋轉成急跌持股市值 ÷ 9；現金不夠分時現金平均分）`);
   ok(/<h5 class="ordsub2">突破買點<\/h5><p class="ordwarn">大盤濾網沒過/.test(ord) && /<h5 class="ordsub2">急跌買進 <span class="count">8 檔<\/span>/.test(ord) && /<h4>開盤買 <span class="count">8 檔/.test(ord), '開盤買分兩區：突破買點（濾網沒過、不買）、急跌買進 8 檔；標題 8 檔');
   ok(/轉成急跌持股（不賣、不重買）/.test(tg) && /參考（不是照規則買的持股）/.test(tg) && /<u>急跌買進<\/u>（8 檔）/.test(tg), 'Telegram 也分「轉成急跌持股」「參考」「急跌買進」'); }
 
@@ -140,6 +140,19 @@ console.log('十一、急跌期間照名單買進後，隔天 stop120 仍成立�
 console.log('十二、急跌時個股賣點和名單重疊（不是 stop120）');
 { const { M } = common(run('dip_stock_sell', { plan: plan({ above60: false, dipBuy: true }), cards: [card('2317', '鴻海', 200, 1000, { byRule: true, sp: SP({ m2060: pack(D) }) })] }));
   ok(M.rows[0].action === 'toDip' && !M.order.dip.items.some(x => x.code === '2317'), '鴻海要賣但在急跌名單：轉成急跌持股，不賣也不重買'); }
+
+console.log('十三、急跌觸發後第一個交易日：已經先買了 1 檔 → 補滿名單；第二天 → 不補');
+{ const ph = [{ d: '2026-12-15', dipBuy: false, dipExit: false, stop120: false, dipList: DIPL }, { d: D, dipBuy: true, dipExit: false, stop120: false, dipList: DIPL }];
+  const cards = [card('3661', '世芯', 3100, 50, { bd: D }), card('2330', '台積電', 1500, 100, { bd: D })]; // 台積電 12/16 盤中自己買、在名單 → 急跌持股；世芯不在名單
+  const { M, ord, tg } = common(run('dipfill_day1', { plan: plan({ above60: false, dipBuy: true }), planHist: ph, cards })); const O = M.order;
+  ok(M.rows.find(r => r.code === '2330').cls === 'dip' && O.dip && O.dip.fill && O.dip.items.length === 9 && O.dip.nHeld === 1 && O.dip.start === D && !O.dip.items.some(x => x.code === '2330'), `12/16 觸發、今天照 12/16 計畫下單＝第一天：已持有 1 檔，補 ${O.dip && O.dip.items.length} 檔`);
+  const pool = 500000 + 1500 * 100; ok(Math.abs(O.dip.each - Math.min(pool / 10, 500000 / 9)) < 2 && O.dip.items.every(x => x.shares * x.close > O.dip.each * 0.9), `每份＝min（（可用現金＋已持有急跌持股市值）÷ 10，現金 ÷ 9）＝${O.dip.each}，每檔都買足、沒有零頭`);
+  ok(/急跌買進第一天：補滿名單，已持有 1 檔/.test(ord) && /急跌買進第一天：補滿名單，已持有 1 檔/.test(tg) && M.market.some(x => x.kind === 'dipfill'), '網頁、Telegram、導師建議都寫「急跌買進第一天：補滿名單，已持有 1 檔」'); }
+{ const ph = [{ d: '2026-12-15', dipBuy: false, dipExit: false, stop120: false, dipList: DIPL }, { d: D, dipBuy: true, dipExit: false, stop120: false, dipList: DIPL }];
+  const { M } = common(run('dipfill_day2', { plan: plan({ above60: false, dipBuy: true }, { d: '2026-12-17' }), now: { date: '2026-12-17', hm: '17:40', dow: 4 }, planHist: ph, cards: [card('2330', '台積電', 1500, 100, { bd: D })] }));
+  ok(!M.order.dip && M.market.some(x => x.kind === 'dipon' && /12\/16 觸發/.test(x.short)), '第二天（照 12/17 計畫）：不補，寫「急跌期間（12/16 觸發）：已經有急跌持股，不再加買」'); }
+{ const { M } = common(run('dipfill_nohist', { plan: plan({ above60: false, dipBuy: true }), cards: [card('2330', '台積電', 1500, 100, { bd: D, note: '急跌' })] }));
+  ok(!M.order.dip, '讀不到歷史計畫（不確定觸發日）：不補'); }
 
 if (process.env.DUMP) for (const { name, M } of S) fs.writeFileSync(`${process.env.DUMP}/${name}.json`, JSON.stringify(M));
 console.log(fails ? `\n有 ${fails} 項沒過` : '\n全部通過'); process.exit(fails ? 1 : 0);

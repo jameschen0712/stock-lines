@@ -101,7 +101,12 @@ export function mentor({ cards, plan, planHist, funds, now, closed, market, plan
   // 1 分類
   for (const c of C) { const k = classify(c, { plan: hasPlan ? plan : null, ep }); rows.push({ c, code: c.code, name: c.name, sh: c.hold.shares, price: c.price, value: c.hold.value || 0, cls: k.cls, classWhy: k.why, classSrc: k.src, notes: [] }); }
   const hasDip = rows.some(r => r.cls === 'dip');
-  const dipToday = !!(mk && mk.dipBuy && !hasDip && dipList.length); // 今天會照「急跌買進」買（手上沒有急跌部位）
+  // 急跌期間從哪一天觸發（歷史計畫裡 dipBuy 第一次為真、之後還沒站回季線）。只有讀到觸發日之前的計畫，才確定那天就是觸發日
+  const dipStart = ep.cur && ep.P.some(p => p.d < ep.cur.d) ? ep.cur.d : null;
+  const dipHeldIn = rows.filter(r => r.cls === 'dip' && inDip(r.code));
+  // 觸發後第一個交易日（回測的開盤買進日＝照觸發日那份計畫下單）：已經有急跌持股但還沒滿名單 → 把名單裡還沒持有的補上
+  const dipFill = !!(mk && mk.dipBuy && hasDip && hasPlan && dipStart && dipStart === plan.d && dipList.length && dipHeldIn.length < dipList.length);
+  const dipToday = !!(mk && mk.dipBuy && dipList.length && (!hasDip || dipFill)); // 今天會照「急跌買進」買（手上沒有急跌部位，或觸發後第一天補滿）
   const stop120 = !!(mk && mk.stop120), dipExit = !!(mk && mk.dipExit);
   const ma120 = mk && mk.ma120 ? fmt(Math.round(mk.ma120)) : '', ma60 = mk && mk.ma60 ? fmt(Math.round(mk.ma60)) : '';
   for (const r of rows) {
@@ -180,11 +185,11 @@ export function mentor({ cards, plan, planHist, funds, now, closed, market, plan
       order.stars = R.buys.map(b => ({ code: b.code, name: b.name, close: b.close, shares: b.shares, limit: b.limit, lu: b.lu, wk: b.wk, nw: b.nw, since: b.since }));
       const rest = notHeld.filter(x => !SS.has(x.code)); order.rest = rest.slice(0, 30).map(tag); order.nRest = rest.length; order.full = heldAfter.size + order.stars.length >= SLOTS; }
     // 急跌買進（回測：先賣，再買成交值前 10 大、只排除仍持有的；轉成急跌持股的那幾檔算在名單裡、不重買）
-    if (dipToday) { const TD = new Set(toDip.map(r => r.code)), slots = dipList.filter(z => !heldAfter.has(codeOf(z)) || TD.has(codeOf(z))), buyL = slots.filter(z => !TD.has(codeOf(z)));
-      const pool = avail != null ? avail + toDip.reduce((a, r) => a + (r.price || 0) * r.sh, 0) : null, each = pool != null && pool > 0 ? pool / Math.max(1, slots.length) : null; let left = avail;
+    if (dipToday) { const TD = new Set([...toDip.map(r => r.code), ...dipHeldIn.map(r => r.code)]), slots = dipList.filter(z => !heldAfter.has(codeOf(z)) || TD.has(codeOf(z))), buyL = slots.filter(z => !TD.has(codeOf(z)));
+      const pool = avail != null ? avail + [...toDip, ...dipHeldIn].reduce((a, r) => a + (r.price || 0) * r.sh, 0) : null, each = pool != null && pool > 0 ? Math.min(pool / Math.max(1, slots.length), avail / Math.max(1, buyL.length)) : null; let left = avail; // 每份照回測（現金＋已持有那幾份的市值）÷ 名單檔數；現金不夠分時改成現金平均分給要買的，不讓最後幾檔只剩零頭
       const items = []; for (const z of buyL) { let sh = null; if (each != null) { const amt = Math.min(each, Math.max(0, left)); sh = Math.floor(amt / (z.close * (1 + FEE))) || null; if (sh) left -= sh * z.close * (1 + FEE); }
         if (each != null && !sh) continue; items.push({ dip: true, code: z.code, name: z.name, close: z.close, shares: sh, limit: Math.round(z.close * 1.1 * 100) / 100 }); }
-      if (items.length) order.dip = { items, each: each && Math.round(each), nSlots: slots.length, nToDip: TD.size }; }
+      if (items.length) order.dip = { items, each: each && Math.round(each), nSlots: slots.length, nToDip: toDip.length, fill: dipFill || undefined, nHeld: dipHeldIn.length, start: dipStart }; }
   }
   const nB = order.stars.length + (order.dip ? order.dip.items.length : 0);
   // ---------- 頂端一句話（檔數＝單子檔數） ----------
@@ -204,8 +209,9 @@ export function mentor({ cards, plan, planHist, funds, now, closed, market, plan
   const mkt = [];
   if (stop120 && rows.some(r => r.cls !== 'dip')) mkt.push({ kind: 'mkstop', short: '大盤跌破 120 日線 3%：突破持股全部出場、先不買', title: `大盤跌破 120 日線${ma120 ? `（約 ${ma120}）` : ''} 3%`, how: '照「突破新高」的大盤濾網：突破持股全部出場、先不買，等大盤站回 120 日線再開始。急跌持股不受影響。', why: '大盤濾網是這套規則裡唯一能明顯降低回檔的部分。' });
   if (dipExit && rows.some(r => r.cls === 'dip')) mkt.push({ kind: 'dipsell', short: '大盤站回季線：急跌持股全部賣', title: '大盤已站回季線', how: `照「急跌買進」：急跌持股${day}開盤全部賣出，資金回到突破新高。`, why: '急跌買進只抓大跌後的反彈那段，站回季線就收手。' });
-  if (dipToday) mkt.push({ kind: 'dipbuy', short: `大盤急跌：空手的錢平均買成交值前 10 大${toDip.length ? `（其中 ${toDip.length} 檔已持有，轉成急跌持股）` : ''}`, title: `大盤比季線低 10% 以上（約 ${fmt(mk.dipLine)} 以下）`, how: `照「急跌買進」：空手的錢平均分給成交值前 10 大，${day}開盤買；等大盤站回季線再全部賣。`, why: '大跌後的反彈常常很快，成交值最大的股票反彈通常比大盤多。', history: DIP_HIST });
-  else if (mk && mk.dipBuy && hasDip) mkt.push({ kind: 'dipon', short: '急跌期間：已經有急跌持股，不再加買', title: '大盤還在季線下 10% 以上', how: '急跌持股抱到大盤站回季線；這段期間不再另外買急跌名單。', why: '回測裡一段急跌期間只買一次。' });
+  if (dipFill) mkt.push({ kind: 'dipfill', short: `急跌買進第一天：補滿名單，已持有 ${dipHeldIn.length} 檔${toDip.length ? `（另有 ${toDip.length} 檔轉成急跌持股）` : ''}`, title: `急跌買進在 ${md(dipStart)} 收盤觸發，${day}開盤是照規則買進的那一天`, how: `照「急跌買進」：名單成交值前 10 大裡還沒持有的，${day}開盤補上（每份照回測算：可用現金加上已持有的急跌持股市值，平均分給名單）。第一天之後就不再加買。`, why: '回測裡急跌觸發後只在第一個交易日買一次、買滿名單；你已經先買了幾檔，剩下的份額在這一天補上，之後不再加買。', history: DIP_HIST });
+  else if (dipToday) mkt.push({ kind: 'dipbuy', short: `大盤急跌：空手的錢平均買成交值前 10 大${toDip.length ? `（其中 ${toDip.length} 檔已持有，轉成急跌持股）` : ''}`, title: `大盤比季線低 10% 以上（約 ${fmt(mk.dipLine)} 以下）`, how: `照「急跌買進」：空手的錢平均分給成交值前 10 大，${day}開盤買；等大盤站回季線再全部賣。`, why: '大跌後的反彈常常很快，成交值最大的股票反彈通常比大盤多。', history: DIP_HIST });
+  else if (mk && mk.dipBuy && hasDip) mkt.push({ kind: 'dipon', short: `急跌期間${dipStart ? `（${md(dipStart)} 觸發）` : ''}：已經有急跌持股，不再加買`, title: '大盤還在季線下 10% 以上', how: '急跌持股抱到大盤站回季線；這段期間不再另外買急跌名單。', why: '回測裡一段急跌期間只買一次。' });
   return { v: 2, d: order.d, T, day, rows, order, headline, market: mkt, bull: market && market.t00 ? market.t00.above60 : null, note: NOTE };
 }
 

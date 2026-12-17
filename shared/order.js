@@ -65,7 +65,7 @@ export function tgText(M) {
     else if (V.stars.length) { L.push(`★ 照成交值大的先買，補到 ${SLOTS} 檔（這次買 ${V.stars.length} 檔）：`, V.stars.map(b => `★ ${a(b)}${b.shares ? `　${lot(b.shares)}` : ''}｜收盤 ${fmt(b.close)}${tagsOf(b).length ? '｜' + tagsOf(b).join('｜') : ''}`).join('\n'));
       if (V.nRest) L.push(`其他符合買進條件的 ${V.nRest} 檔（名額滿了，不買）：${names(V.rest, V.nRest)}`); }
     else L.push(V.nNew ? `這次收盤有符合買進條件的股票，但${V.full ? `你的 ${SLOTS} 檔名額已經滿了` : '現金不夠再買一檔'}，不買${V.nRest ? '：' + names(V.rest, V.nRest) : '。'}` : '這次收盤沒有符合買進條件的股票。');
-    if (V.dip) L.push('<u>急跌買進</u>' + `（${V.dip.items.length} 檔）`, `大盤比季線低 10% 以上：空手的錢平均買成交值前 10 大${V.dip.nToDip ? `（其中 ${V.dip.nToDip} 檔已持有、轉成急跌持股，不重買）` : ''}，大盤站回季線再全部賣（2015 年以來只觸發過 8 次，次數很少，跌不回頭會虧更多）：`, V.dip.items.map(b => `🔺 ${a(b)}${b.shares ? `　${lot(b.shares)}` : ''}｜收盤 ${fmt(b.close)}`).join('\n')); }
+    if (V.dip) L.push('<u>急跌買進</u>' + `（${V.dip.items.length} 檔）`, ...(V.dip.fill ? [`急跌買進第一天：補滿名單，已持有 ${V.dip.nHeld} 檔${V.dip.start ? `（${md(V.dip.start)} 收盤觸發）` : ''}，第一天之後不再加買。`] : []), `大盤比季線低 10% 以上：空手的錢平均買成交值前 10 大${V.dip.nToDip ? `（其中 ${V.dip.nToDip} 檔已持有、轉成急跌持股，不重買）` : ''}，大盤站回季線再全部賣（2015 年以來只觸發過 8 次，次數很少，跌不回頭會虧更多）：`, V.dip.items.map(b => `🔺 ${a(b)}${b.shares ? `　${lot(b.shares)}` : ''}｜收盤 ${fmt(b.close)}`).join('\n')); }
   if ([...V.stars, ...V.rest, ...V.refOnly].some(x => x.lu)) L.push(`<i>${LU_NOTE}</i>`);
   if (!V.exact && V.nNew) L.push(`<i>${INEXACT}</i>`);
   L.push('', `<i>${FOOT_TG}</i>`);

@@ -7,6 +7,15 @@
   const psb = (() => { try { const P = window.parent; return P !== window && document.documentElement.classList.contains('embed') && P.__sb && P.APP && P.APP.supabaseUrl === A.supabaseUrl ? P.__sb : null; } catch (e) { return null; } })();
   const sb = !demo && window.supabase ? (psb || window.supabase.createClient(A.supabaseUrl, A.supabaseAnonKey)) : null;
 
+  // 小下單視窗（quickorder.js）用同一份登入連線
+  if (window.QuickOrder && sb) QuickOrder.sb = sb;
+  // 在別頁的 K 線圖視窗（iframe）裡：會換到別頁的連結（操作回放、模擬投資…）一律開在最上層頁面，不讓視窗裡變成別的頁；同一頁換 #代號 的照舊
+  if (document.documentElement.classList.contains('embed')) document.addEventListener('click', e => {
+    const a = e.target.closest && e.target.closest('a[href]'); if (!a || a.target) return;
+    let u; try { u = new URL(a.href, location.href); } catch (err) { return; }
+    if (u.origin === location.origin && u.pathname === location.pathname) { if (u.hash && u.search !== location.search) { e.preventDefault(); location.hash = u.hash; } return; } // 同一頁的 #代號：留在視窗裡換股票
+    a.target = '_top';
+  });
   // ---------- 資料存取 ----------
   async function all(q) { const out = []; for (let f = 0; ; f += 1000) { const { data, error } = await q().range(f, f + 999); if (error) throw error; out.push(...data); if (data.length < 1000) break; } return out; }
   const api = demo ? {
@@ -146,7 +155,7 @@
         const G = await LinesAPI(sb, s.code, { tf: 'd', sim: 'rand', simn: n, ...(prev != null ? (keep ? { pick: prev } : { avoid: prev }) : {}), _: Date.now() }).catch(() => null); if (!G || G.ghostFrom == null) return null;
         chart.set({ rows: G.rows, L: G.L, idx: G.idx.map(v => v ?? undefined), rules, swing, sells, ghostFrom: G.ghostFrom }); chart.n = Math.min(G.rows.length, Math.max(chart.n, n * 3)); chart.end = G.rows.length; chart.draw(); return G.ghostPick ?? 0; }); }
       const last = rows.at(-1), prev = rows.at(-2), ch = last.rc - (last.ref ?? prev.rc), pct = ch / (last.ref ?? prev.rc) * 100;
-      $('#title').innerHTML = `<span class="nm">${s.name}</span><span class="cd">${s.code}　${s.market === 'IDX' ? '指數' : s.market === 'TWSE' ? '上市' : '上櫃'}</span><span class="px ${ch >= 0 ? 'upc' : 'dnc'}">${fmt(last.rc)}</span><span class="${ch >= 0 ? 'upc' : 'dnc'}">${ch >= 0 ? '▲' : '▼'} ${fmt(Math.abs(ch))} (${pct.toFixed(2)}%)</span><span class="muted small">${last.d}</span>${s.market === 'IDX' ? '' : `<a class="btnlink vtlink" href="paper.html?buy=${s.code}">模擬買進</a><a class="btnlink ghostlink" href="paper.html?short=${s.code}">模擬放空</a><a class="btnlink ghostlink" href="playback.html#${s.code}">操作回放</a>`}`;
+      $('#title').innerHTML = `<span class="nm">${s.name}</span><span class="cd">${s.code}　${s.market === 'IDX' ? '指數' : s.market === 'TWSE' ? '上市' : '上櫃'}</span><span class="px ${ch >= 0 ? 'upc' : 'dnc'}">${fmt(last.rc)}</span><span class="${ch >= 0 ? 'upc' : 'dnc'}">${ch >= 0 ? '▲' : '▼'} ${fmt(Math.abs(ch))} (${pct.toFixed(2)}%)</span><span class="muted small">${last.d}</span>${s.market === 'IDX' ? '' : `<a class="btnlink vtlink" href="paper.html?buy=${s.code}" data-name="${esc(s.name)}">模擬買進</a><a class="btnlink ghostlink" href="paper.html?short=${s.code}" data-name="${esc(s.name)}">模擬放空</a><a class="btnlink ghostlink" href="playback.html#${s.code}">操作回放</a>`}`;
       { const k = L.state.findIndex(v => v != null); const n = document.getElementById('warm') || Object.assign(document.createElement('p'), { id: 'warm', className: 'muted small warm' }); $('#info').after(n);
         n.textContent = k > 0 && k > rows.length - 130 ? `前面 ${k} 根 K 線是灰色、沒有趨勢線：三條線需要大約 143 個交易日（約 7 個月）的歷史才算得出來，這檔目前只有 ${rows.length} 天的資料（從 ${rows[0].d} 開始）。` : ''; }
       localStorage && (() => { try { localStorage.setItem('last', s.code); } catch (e) {} })();

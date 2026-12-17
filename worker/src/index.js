@@ -10,8 +10,9 @@ import { decide, RULES as PRULES, heldDays as pHeld } from '../../shared/paper.j
 import stats from '../../web/data/stats.json';
 import { vdb, processPending as vtPending, snapshot as vtSnap, taipei as vtNow } from '../../shared/vtrade.js';
 import * as VY from '../../shared/yahoo.js';
-import { advise, lot as mlot } from '../../shared/mentor.js';
-import { fromMentor, tgText } from '../../shared/order.js';
+import { lot as mlot } from '../../shared/mentor.js';
+import { tgText } from '../../shared/order.js';
+import { loadPlanHist } from '../../shared/advice.js';
 
 const UA = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36', Accept: 'application/json' };
 const SITE = 'https://stock-lines.pages.dev';
@@ -88,7 +89,14 @@ function evalWatch(plan, Q) {
 
 // ---------- 把脈資料 ----------
 const LIGHT = { green: '🟢', yellow: '🟡', red: '🔴' };
-async function pulseFor(u, plan, opts = {}) { return checkup(u.pos, [], { stats, plan, ...opts }); }
+// 把脈＋導師建議（shared/advice.js，和網站同一份）。D 有給才讀歷史計畫（急跌期間買的持股分類用）
+async function pulseFor(u, plan, opts = {}, D) {
+  const planHist = D && u.pos.length ? await loadPlanHist(D.get, u.pos.map(p => p.buy_date), tpe().date).catch(() => null) : null;
+  const funds = u.cash != null ? { cash: +u.cash } : +u.capital > 0 ? { capital: +u.capital } : null;
+  return checkup(u.pos, [], { stats, plan, planHist, funds, ...opts }); }
+// 導師對這一檔的結論（每檔只有一個；燈號也用這個，不用病歷卡的走勢燈）
+const rowOf = (P, c) => (P && P.mentor && P.mentor.rows.find(r => r.code === c.code)) || null;
+const lightOf = (P, c) => { const r = rowOf(P, c); return LIGHT[r ? r.level : c.light]; };
 const nm = c => `<b>${esc(c.name)}</b> ${c.code}`;
 const pxLine = c => `${fmt(c.price)}（${pct(c.chg, 2)}）`;
 const keyLv = c => c.levels.filter(l => ['lo20', 'm20', 'm60', 'cost', 'stop'].includes(l.key)).map(l => `${l.label} ${fmt(l.price)}`).join('｜');
@@ -133,7 +141,7 @@ async function preMarket(env) {
     const items = [];
     // 1) 快報＋持股功課（每天一次）
     let hold = '';
-    if (u.pos.length) { let P = null; try { P = await pulseFor(u, plan, { chips: false, peers: false }); } catch (e) { P = null; }
+    if (u.pos.length) { let P = null; try { P = await pulseFor(u, plan, { chips: false, peers: false }, D); } catch (e) { P = null; }
       hold = (P ? P.cards : []).filter(c => !c.error).map(c => { const q = Q[c.code]; const pre = q && q.ymd === now.ymd && q.hm < '09:00' && q.price ? `，試撮 ${fmt(q.price)}（${pct(ch(q), 2)}）` : '';
         return `• ${nm(c)} 昨收 ${fmt(c.price)}${pre}\n  ${keyLv(c) || '—'}`; }).join('\n'); }
     items.push(['pre-brief', `🌅 <b>盤前快報 ${now.date.slice(5).replace('-', '/')}</b>\n\n台指期夜盤 ${fmt(fut.price, 0)}（${pct(night, 2)}）→ ${dir}${estOpen ? `，加權約 ${fmt(estOpen, 0)}` : ''}。\n昨晚美股：${us}${fx ? `；美元兌台幣 ${fx.toFixed(3)}` : ''}。\n\n<i>過去兩年：夜盤漲跌超過 0.5% 時，開盤 98% 同方向，開盤點位誤差約 0.2%。但開盤之後會漲還是跌，跟夜盤無關（約一半一半）——開高不代表會收高，不要因為開高就追。</i>` +
@@ -187,10 +195,10 @@ async function intraday(env) {
     }
     // 把脈：關鍵價位、賣點
     if (u.pos.length) {
-      let P; try { P = await pulseFor(u, plan, { chips: false, peers: now.hm >= '09:20' }); } catch (e) { P = null; }
+      let P; try { P = await pulseFor(u, plan, { chips: false, peers: now.hm >= '09:20' }, D); } catch (e) { P = null; }
       for (const c of (P ? P.cards : [])) {
         if (c.error || !c.now) continue; const n = c.now;
-        for (const a of c.alerts) items.push(/^出現賣點/.test(a) ? [`sl-${c.code}-${a}`, `📉 ${nm(c)} ${esc(a)}。現價 ${pxLine(c)}\n回測：出現這種賣點後，20 天內大跌 15% 以上的機率明顯變高（不是一定會跌）。\n→ 建議先賣一半鎖住獲利，剩下的設防守價。`] : [`lv-${c.code}-${a}`, `🛑 ${nm(c)} ${a}。現價 ${pxLine(c)}\n${esc(n.text)}\n→ ${esc(c.plan[0] || c.head)}`]);
+        for (const a of c.alerts) items.push(/^出現賣點/.test(a) ? [`sl-${c.code}-${a}`, `📉 ${nm(c)} ${esc(a)}。現價 ${pxLine(c)}\n回測：出現這種賣點後，20 天內大跌 15% 以上的機率明顯變高（不是一定會跌）。\n→ 建議先賣一半鎖住獲利，剩下的設防守價。`] : [`lv-${c.code}-${a}`, `🛑 ${nm(c)} ${a}（提醒，不是賣點）。現價 ${pxLine(c)}\n${esc(n.text)}\n→ 導師：${esc((rowOf(P, c) || {}).short || c.head)}`]);
         // 「比大盤和同業弱」「爆量下跌」提醒已拿掉：回測之後 5／20 天的表現和平常差不多（平均反而略好），沒有參考價值
       }
     }
@@ -218,18 +226,23 @@ async function mentorPlan(env, onlyUser) {
   const users = await loadMentors(D, onlyUser); let n = 0;
   for (const u of users) {
     if (!onlyUser && (await D.get(`alerts_sent?select=key&user_id=eq.${u.user_id}&key=eq.mentor-${plan.d}`)).length) continue;
-    const hist = {}; for (const p of u.pos) hist[p.code] = hist[p.code] || await closes(D, p.code, 200).catch(() => []);
-    const A = advise({ pos: u.pos, cash: u.cash, plan }, hist);
-    for (const h of [...A.hold, ...A.sells]) if (h.thr) await D.patch(`positions?id=eq.${h.id}`, { m60_thr: h.thr }).catch(() => {});
-    await D.upsert('mentor_equity', [{ user_id: u.user_id, d: plan.d, equity: A.equity }]).catch(() => {});
+    // 導師建議：和網站同一份（checkup → shared/advice.js）；持股、現金換成這位學員的
+    const P = await pulseFor(u, plan, { chips: false, peers: false }, D); const M = P.mentor; if (!M || !M.order || M.order.noPlan) continue;
+    const errs = P.cards.filter(c => c.error && !/歷史資料不足/.test(c.error) && u.pos.some(p => p.code === c.code)); // 有持股抓不到日線：寧可這次不送，也不要送一張缺了賣點的單
+    if (errs.length) { await send(env, u.tg_chat_id, `🧭 導師：${errs.map(c => esc(c.name || c.code)).join('、')} 的行情暫時抓不到，明天開盤的單晚一點再送（或下 /mentor 重試）。`); continue; }
+    // 「月線跌破季線」的臨界價只給突破持股（急跌持股、自己判斷的盤中不提醒賣點價）
+    for (const p of u.pos) { const r = M.rows.find(x => x.code === p.code); await D.patch(`positions?id=eq.${p.id}`, { m60_thr: r && r.thr && r.action !== 'toDip' ? r.thr : null }).catch(() => {}); }
+    await D.upsert('mentor_equity', [{ user_id: u.user_id, d: plan.d, equity: M.order.equity }]).catch(() => {});
     // 舊的還沒處理的建議作廢，換成這份
     await D.patch(`mentor_actions?user_id=eq.${u.user_id}&status=eq.pending`, { status: 'expired' }).catch(() => {});
-    const rows = [...A.sells.map(p => ({ user_id: u.user_id, plan_d: plan.d, kind: 'sell', code: p.code, name: p.name, shares: p.shares, pos_id: p.id, why: p.why })),
-      ...A.buys.map(b => ({ user_id: u.user_id, plan_d: plan.d, kind: 'buy', code: b.code, name: b.name, shares: b.shares, why: b.why, price: b.close, limit_price: b.limit }))];
+    const SELL = new Map(M.order.sells.map(x => [x.code, x])); const DIPW = '急跌買進（大盤比季線低 10% 以上，空手的錢平均買成交值前 10 大，大盤站回季線再全部賣）';
+    const rows = [...u.pos.filter(p => SELL.has(p.code)).map(p => ({ user_id: u.user_id, plan_d: plan.d, kind: 'sell', code: p.code, name: p.name, shares: p.shares, pos_id: p.id, why: SELL.get(p.code).why })),
+      ...M.order.stars.filter(b => b.shares > 0).map(b => ({ user_id: u.user_id, plan_d: plan.d, kind: 'buy', code: b.code, name: b.name, shares: b.shares, why: '創 20 日新高、站上季線', price: b.close, limit_price: b.limit })),
+      ...(M.order.dip ? M.order.dip.items.filter(b => b.shares > 0) : []).map(b => ({ user_id: u.user_id, plan_d: plan.d, kind: 'buy', code: b.code, name: b.name, shares: b.shares, why: DIPW, price: b.close, limit_price: b.limit }))];
     const saved = rows.length ? await D.insert('mentor_actions', rows) : [];
     // 一則訊息講完整張單；下面每個動作各一則短訊息，只是為了附「買到了／沒買到」的按鈕
-    const V = fromMentor(A, plan); let text = tgText(V, now);
-    if (!saved.length && A.hold.length) { const T = A.hold.filter(h => h.thr); if (T.length) text += `\n\n持股 ${A.hold.length} 檔續抱；收盤低於下面的價就是賣點：\n` + T.map(h => `· ${esc(h.name)} ${h.code}：${fmt(h.thr)}（${esc(h.thrWhy || '月線跌破季線')}）`).join('\n'); }
+    let text = tgText(M);
+    const T = M.rows.filter(r => r.action === 'hold' && r.thr); if (T.length) text += `\n\n突破持股續抱；收盤低於下面的價就是賣點（月線跌破季線）：\n` + T.map(r => `· ${esc(r.name)} ${r.code}：${fmt(r.thr)}`).join('\n');
     if (saved.length) text += '\n\n成交後請在下面每一檔按「買到了／賣掉了」，持股和現金會自動登記。';
     await sendLong(env, u.tg_chat_id, text);
     for (const a of saved) await tg(env, 'sendMessage', { chat_id: u.tg_chat_id, parse_mode: 'HTML', text: a.kind === 'sell' ? `🔻 開盤<b>賣</b> ${esc(a.name)} ${a.code} ${mlot(a.shares)}` : `🔺 開盤<b>買</b> ${esc(a.name)} ${a.code} ${mlot(a.shares)}（約 ${fmt(a.shares * a.price)} 元）\n預約單可以掛<b>限價 ${fmt(a.limit_price)}</b>（約漲停價，等於開盤價成交）。`, reply_markup: { inline_keyboard: btn(a) } });
@@ -315,10 +328,10 @@ async function openBrief(env) {
   let n = 0;
   for (const u of users) {
     if (!u.pos.length) continue;
-    const P = await pulseFor(u, plan, { chips: false, peers: false }); if (!P.marketOpen) return 'market closed today';
+    const P = await pulseFor(u, plan, { chips: false, peers: false }, D); if (!P.marketOpen) return 'market closed today';
     const C = P.cards.filter(c => !c.error && c.now).sort((a, b) => a.now.rel - b.now.rel);
     const L = [`<b>股脈開盤摘要 ${now.hm}</b>`, mktLine(P)];
-    L.push(C.map(c => `${LIGHT[c.light]} ${nm(c)} ${pxLine(c)}，${c.now.rel <= -0.01 ? `比大盤弱 ${Math.abs(c.now.rel * 100).toFixed(1)}%` : c.now.rel >= 0.01 ? `比大盤強 ${(c.now.rel * 100).toFixed(1)}%` : '和大盤同步'}\n　防守 ${fmt((c.levels.find(l => l.key === 'lo20') || {}).price)}`).join('\n'));
+    L.push(C.map(c => `${lightOf(P, c)} ${nm(c)} ${pxLine(c)}，${c.now.rel <= -0.01 ? `比大盤弱 ${Math.abs(c.now.rel * 100).toFixed(1)}%` : c.now.rel >= 0.01 ? `比大盤強 ${(c.now.rel * 100).toFixed(1)}%` : '和大盤同步'}\n　防守 ${fmt((c.levels.find(l => l.key === 'lo20') || {}).price)}`).join('\n'));
     if (C[0] && C[0].now.rel <= -0.015) L.push(`今天最要盯的是 ${nm(C[0])}。`);
     L.push(`盤中碰到關鍵價才會再通知；13:00 會傳尾盤判斷。`);
     await sendLong(env, u.tg_chat_id, L.join('\n\n')); n++;
@@ -332,14 +345,14 @@ async function closeJudge(env, onlyUser) {
   let n = 0;
   for (const u of users) {
     if (!u.pos.length) continue;
-    const P = await pulseFor(u, plan, { chips: false }); if (!P.marketOpen && !onlyUser) return 'market closed today';
+    const P = await pulseFor(u, plan, { chips: false }, D); if (!P.marketOpen && !onlyUser) return 'market closed today';
     const C = P.cards.filter(c => !c.error);
     const L = [`<b>${onlyUser ? '股脈持股現況' : '股脈尾盤判斷'} ${now.hm}</b>`, mktLine(P)];
     for (const c of C) {
-      const act = c.alerts.length ? `⚠️ ${c.alerts.join('、')} → 收盤前沒站回的話：${c.plan[0]}` : '不用動作';
-      L.push(`${LIGHT[c.light]} ${nm(c)} ${pxLine(c)}\n${c.now ? esc(c.now.text) + '\n' : ''}→ <b>${esc(act)}</b>\n　${esc(keyLv(c))}`);
+      const r = rowOf(P, c), act = (c.alerts.length ? `⚠️ ${c.alerts.join('、')}（提醒，不是賣點）→ ` : '') + (r ? `導師：${r.short}` : c.alerts.length ? '照規則以收盤為準' : '不用動作');
+      L.push(`${lightOf(P, c)} ${nm(c)} ${pxLine(c)}\n${c.now ? esc(c.now.text) + '\n' : ''}→ <b>${esc(act)}</b>\n　${esc(keyLv(c))}`);
     }
-    L.push(`<i>${esc(P.headline.text)}</i>`);
+    L.push(`<i>${esc(P.mentor.headline.text)}</i>`);
     await sendLong(env, u.tg_chat_id, L.join('\n\n')); n++;
   }
   return `close judge ${n}`;
@@ -433,7 +446,7 @@ async function daily(env, onlyUser) {
   const plan = await latestPlan(D); const cal = await calendar(D);
   if (!onlyUser) { const Q = await quotes(['t00']); if (!Q.t00 || Q.t00.ymd !== now.ymd) return 'no trading today'; }
   for (const u of users) {
-    const P = await pulseFor(u, plan);
+    const P = await pulseFor(u, plan, {}, D);
     const title = onlyUser && P.marketOpen && now.hm < '13:30' ? `股脈即時報告 ${now.hm}` : `股脈盤後報告 ${now.date.slice(5).replace('-', '/')}`;
     const L = [`<b>${title}</b>`, mktLine(P)];
     const pf = P.portfolio;
@@ -442,14 +455,14 @@ async function daily(env, onlyUser) {
       for (const c of P.cards) {
         if (c.error) { L.push(`${esc(c.name || c.code)}：${esc(c.error)}`); continue; }
         const H = c.hold;
-        L.push([`${LIGHT[c.light]} ${nm(c)} ${pxLine(c)}　損益 ${pct(H.pnlPct)}${H.peakPct != null && H.peakPct > H.pnlPct + 0.005 ? `（買進後最高 ${pct(H.peakPct)}）` : ''}`,
+        L.push([`${lightOf(P, c)} ${nm(c)} ${pxLine(c)}　損益 ${pct(H.pnlPct)}${H.peakPct != null && H.peakPct > H.pnlPct + 0.005 ? `（買進後最高 ${pct(H.peakPct)}）` : ''}`,
           `→ <b>${esc(c.head)}</b>`,
           c.chips && c.chips.read.length ? '籌碼：' + esc(c.chips.read.join('；')) : '',
           `關鍵價：${esc(keyLv(c))}`,
           H.need > 0 && H.reach120 != null ? `回本要漲 ${pct(H.need)}，歷史上 120 天內做到的機率約 ${Math.round(H.reach120 * 100)}%` : ''].filter(Boolean).join('\n'));
       }
     }
-    if (P.advice && P.advice.items.length && P.advice.items[0].kind !== 'ok') L.push('<b>導師建議</b>\n' + P.advice.items.map(x => `${x.level === 'red' ? '🔴' : '🟡'} ${esc(x.title)}\n→ ${esc(x.action)}`).join('\n'));
+    { const M = P.mentor; if (M && (M.rows.some(r => r.level !== 'green') || M.market.length)) L.push('<b>導師建議</b>（和網站、明天開盤的單同一份）\n' + `📌 ${esc(M.headline.text)}\n` + [...M.market.map(x => `📌 ${esc(x.short)}`), ...M.rows.filter(r => r.level !== 'green').map(r => `${LIGHT[r.level]} ${esc(r.name)}：${esc(r.short)}`)].join('\n')); }
     // 回測規則持股的期限
     for (const p of u.pos) { const R = RULES[p.rule] || RULES.X; const tp = p.tp ?? R.tp; const maxD = p.max_days ?? R.maxDays; if (!tp || !maxD) continue;
       const k = heldDays(cal, p.buy_date, now.date, false); L.push(`⏱ ${esc(p.name)} ${p.code}（${R.name}）已持有 ${k} 天，停利單 ${fmt(roundUp(+p.buy_price * (1 + +tp)))}${k >= maxD - 1 ? '，明天收盤前要賣' : ''}`); }

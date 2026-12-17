@@ -86,11 +86,12 @@ export async function stockList(syms, { fresh = 2, keep = 60, retry = true, wait
 }
 
 // 即時報價：codes 可用 2330、6488、t00（加權）、o00（櫃買）
-export async function quotes(codes) {
+export async function quotes(codes, { keep = 0 } = {}) { // keep：Yahoo 限流時可以用幾秒前的上一份（預設 0＝不用，直接丟錯；模擬投資等頁面傳 300）
   const out = {};
   for (let i = 0; i < codes.length; i += 50) {
     const syms = codes.slice(i, i + 50).map(sym);
-    const j = await J(`StockServices.stockList;fields=avgPrice;symbols=${encodeURIComponent(syms.join(','))}`, TTL.quote);
+    // 走共用快取：同一組代號 15 秒內共用一次（和原本的快取時間一樣）；Yahoo 限流（999）時，呼叫端有給 keep 才回上一份
+    const r = await stockList(syms, { fresh: TTL.quote, keep }); const j = r.list; if (!j) throw new Error(r.err || 'Yahoo 報價讀不到');
     if (Array.isArray(j)) for (const m of j) { const q = parseQuote(m); out[q.code] = q; }
   }
   return out;

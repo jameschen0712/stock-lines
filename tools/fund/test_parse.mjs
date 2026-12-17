@@ -2,8 +2,9 @@
 // fixtures/ 裡：
 //   twse_*, tpex_* ＝ 2026-12-17 從工作環境直接向證交所／櫃買抓的「真實回應」，只刪掉大部分資料列（欄位、格式、數字都是原樣）。
 //     下面寫死的預期值（例：2330 台積電 2014-01-02 本益比 14.66）就是那份真實回應裡的數字。
-//   mops_*_synthetic.html ＝ 合成樣本（工作環境連不到公開資訊觀測站），只測「用欄名對應」的邏輯，數字是假的；
-//     真實格式由 Actions 跑完存的 data/fund/raw/*.html.gz 與 tools/fund/check.mjs 的台積電 EPS 檢查把關。
+//   mops_*_2014Q1.html ＝ 公開資訊觀測站 mopsov 真實回應（Actions probe run 49973450569 存的 data/fund/probe/），只留幾檔的資料列；
+//     預期值直接取自該 HTML（例：2330 2014Q1 累計 EPS 1.85、營收 148,215,172 千元）。
+//   mops_*_synthetic.html ＝ 手寫合成樣本，數字是假的，只測重複表頭、括號、負數等邊角情況。
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
 import * as L from './lib.mjs';
@@ -66,6 +67,36 @@ t('公開資訊觀測站 資產負債表（合成樣本）：資產總計／資�
   const a = p.rows.find(r => r.code === '9901');
   assert.deepEqual([a.fmt, a.assets, a.liab, a.equityParent, a.equity, a.capital, a.bvps, a.curAssets], ['gen', 2000000, 800000, 1150000, 1200000, 1000000, 11.5, 800000]);
   const c = p.rows.find(r => r.code === '9903'); assert.deepEqual([c.fmt, c.assets, c.liab, c.equity], ['fin', 900000, 820000, 80000]);
+});
+// 以下預期值都直接取自 fixtures/mops_*_2014Q1.html 本身（真實回應剪小，2014Q1 年初至該季累計，千元）
+t('公開資訊觀測站 綜合損益表 真實 2014Q1 上市：一般／銀行／證券／保險／異業 六張表', () => {
+  const p = L.parseMops(fx('mops_sb04_sii_2014Q1.html'), 't163sb04');
+  assert.deepEqual(p.tables.map(x => x.fmt), ['bank', 'sec', 'gen', 'bank', 'ins', 'mix']);
+  const a = p.rows.find(r => r.code === '2330');
+  assert.deepEqual([a.fmt, a.rev, a.cost, a.gross, a.opInc, a.pretax, a.net, a.netParent, a.eps], ['gen', 148215172, 77836093, 70400096, 52522360, 53301842, 47845778, 47870745, 1.85]);
+  const b = p.rows.find(r => r.code === '2317');
+  assert.deepEqual([b.rev, b.gross, b.net, b.netParent, b.eps], [883479325, 53375905, 19829790, 19542763, 1.49]);
+  const c = p.rows.find(r => r.code === '2801'); // 彰銀：表頭寫「淨利（損）歸屬於母公司業主」
+  assert.deepEqual([c.fmt, c.gross, c.pretax, c.net, c.netParent, c.eps], ['bank', null, 3650902, 3100347, 3100347, 0.4]);
+  assert.equal(p.rows.find(r => r.code === '2881').fmt, 'bank');
+});
+t('公開資訊觀測站 資產負債表 真實 2014Q1 上市', () => {
+  const p = L.parseMops(fx('mops_sb05_sii_2014Q1.html'), 't163sb05');
+  const a = p.rows.find(r => r.code === '2330');
+  assert.deepEqual([a.fmt, a.curAssets, a.assets, a.curLiab, a.liab, a.capital, a.equityParent, a.equity, a.bvps], ['gen', 355890417, 1298739281, 174397164, 400741180, 259291239, 897773643, 897998101, 34.62]);
+  const f = p.rows.find(r => r.code === '2881'); assert.deepEqual([f.fmt, f.assets, f.liab, f.equity], ['fin', 5014512842, 4659048007, 355464835]);
+});
+t('公開資訊觀測站 真實 2014Q1 上櫃（5347 世界）', () => {
+  const a = L.parseMops(fx('mops_sb04_otc_2014Q1.html'), 't163sb04').rows.find(r => r.code === '5347');
+  assert.deepEqual([a.fmt, a.rev, a.gross, a.net, a.netParent, a.eps], ['gen', 5507154, 2051731, 1342928, 1342928, 0.84]);
+  const b = L.parseMops(fx('mops_sb05_otc_2014Q1.html'), 't163sb05').rows.find(r => r.code === '5347');
+  assert.deepEqual([b.assets, b.liab, b.equityParent, b.equity, b.bvps], [30752748, 4623663, 26129085, 26129085, 16.13]);
+});
+t('沒有子公司的公司「歸屬母公司」欄是 --：ROE 改用本期淨利／權益總計', () => {
+  const fin = [];
+  for (let q = 1; q <= 4; q++) fin.push({ code: '9905', y: '2021', q: String(q), mkt: 'O', fmt: 'gen', rev: String(100 * q), gross: String(30 * q), net: String(5 * q), netParent: '', eps: String(0.5 * q), assets: '300', liab: '100', equityParent: '', equity: '200', avail: '' });
+  const r = L.deriveMetrics(fin).find(x => x.q === '4');
+  assert.equal(r.roe_ttm, 10); assert.equal(r.roa_ttm, 6.67); assert.equal(r.eps_ttm, 2);
 });
 t('被擋／查無資料偵測', () => {
   assert.ok(L.isBlocked('<html>FOR SECURITY REASONS, THIS PAGE CAN NOT BE ACCESSED!</html>'));

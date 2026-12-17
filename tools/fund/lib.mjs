@@ -135,7 +135,8 @@ export function parseTpexEx(j) {
 //   t163sb04 綜合損益表、t163sb05 資產負債表；POST 表單，TYPEK=sii 上市／otc 上櫃，year＝民國年，season＝01～04
 //   損益表是「年初到該季累計」（Q4＝全年）；資產負債表是季底時點數。金額單位：新台幣千元；每股盈餘、每股淨值單位：元。
 // ======================================================================
-export const MOPS_HOSTS = process.env.FUND_MOPS_HOSTS ? process.env.FUND_MOPS_HOSTS.split(',') : ['mopsov.twse.com.tw', 'mops.twse.com.tw'];
+// 只用 mopsov（舊版站）：probe 實測 mops.twse.com.tw 的 ajax 一律回 947 bytes 的阻擋頁，打了只會增加被封的風險
+export const MOPS_HOSTS = process.env.FUND_MOPS_HOSTS ? process.env.FUND_MOPS_HOSTS.split(',') : ['mopsov.twse.com.tw'];
 export function mopsReq(host, rpt, typek, y, q) {
   const base = /^https?:\/\//.test(host) ? host : `https://${host}`;
   return {
@@ -146,13 +147,13 @@ export function mopsReq(host, rpt, typek, y, q) {
 }
 // 欄位：每個鍵依序試幾個名稱（正規化後比對，去掉空白與括號）
 export const IS_COLS = {
-  rev: [/^營業收入$/, /^收入合計$/, /^收益合計$/, /^營業收入合計$/],
+  rev: [/^營業收入$/, /^營業收入合計$/, /^收入$/, /^收益$/, /^收入合計$/, /^收益合計$/],
   cost: [/^營業成本$/, /^營業成本合計$/],
   gross: [/^營業毛利毛損淨額$/, /^營業毛利毛損$/],
   opInc: [/^營業利益損失$/],
-  pretax: [/^稅前淨利淨損$/, /^繼續營業單位稅前淨利淨損$/, /^繼續營業單位稅前損益$/],
+  pretax: [/^稅前淨利淨損$/, /^繼續營業單位稅前淨利淨損$/, /^繼續營業單位稅前損益$/, /^繼續營業單位稅前純益純損$/],
   net: [/^本期淨利淨損$/, /^本期稅後淨利淨損$/],
-  netParent: [/^淨利淨損歸屬於母公司業主$/],
+  netParent: [/^淨利淨損歸屬於母公司業主$/, /^淨利損歸屬於母公司業主$/],
   eps: [/^基本每股盈餘元$/, /^基本每股盈餘$/, /^每股盈餘$/],
 };
 export const BS_COLS = {
@@ -161,7 +162,7 @@ export const BS_COLS = {
   curLiab: [/^流動負債$/],
   liab: [/^負債總計$/, /^負債總額$/, /^負債合計$/],
   capital: [/^股本$/],
-  equityParent: [/^歸屬於母公司業主之權益合計$/, /^歸屬於母公司業主之權益$/],
+  equityParent: [/^歸屬於母公司業主之權益合計$/, /^歸屬於母公司業主權益合計$/, /^歸屬於母公司業主之權益$/],
   equity: [/^權益總計$/, /^權益總額$/, /^權益合計$/],
   bvps: [/^每股參考淨值$/],
 };
@@ -184,8 +185,13 @@ export function htmlTables(html) {
   return out.map(({ head, rows }) => ({ head, rows }));
 }
 // 一份彙總報表 → { rows:[{code,name,fmt,...欄位}], tables:[{fmt,n,head}] }
-// fmt：損益表有「營業毛利」→ gen（一般產業）；有「利息淨收益」→ bank；有「保險」→ ins；其他 → other
-//      資產負債表有「流動資產」→ gen；否則 fin
+// fmt（依 2014Q1 真實回應的表頭）：損益表
+//   有「營業毛利」→ gen（一般產業，上市約 770 家）
+//   有「利息淨收益」→ bank（銀行、金控、票券）
+//   有「收益」＋「支出及費用」→ sec（證券期貨）
+//   有「營業收入」＋「營業成本」但沒有毛利 → ins（保險）
+//   有「收入」＋「支出」→ mix（異業：新纖、中纖、龍邦、三商等少數一般公司，沒有毛利欄）
+//   資產負債表有「流動資產」→ gen；否則 fin
 export function parseMops(html, rpt) {
   const COLS = rpt === 't163sb04' ? IS_COLS : BS_COLS;
   const rows = [], tables = [];
@@ -194,7 +200,7 @@ export function parseMops(html, rpt) {
     if (iC < 0) continue;
     const idx = {}; for (const [k, pats] of Object.entries(COLS)) { idx[k] = -1; for (const p of pats) { const i = N.findIndex(f => p.test(f)); if (i >= 0) { idx[k] = i; break; } } }
     let fmt;
-    if (rpt === 't163sb04') fmt = N.some(f => /^營業毛利/.test(f)) ? 'gen' : N.some(f => /利息淨收益/.test(f)) ? 'bank' : N.some(f => /保險/.test(f)) ? 'ins' : 'other';
+    if (rpt === 't163sb04') fmt = N.some(f => /^營業毛利/.test(f)) ? 'gen' : N.some(f => /利息淨收益/.test(f)) ? 'bank' : N.includes('收益') && N.includes('支出及費用') ? 'sec' : N.includes('營業收入') && N.includes('營業成本') ? 'ins' : N.includes('收入') && N.includes('支出') ? 'mix' : 'other';
     else fmt = N.includes('流動資產') ? 'gen' : 'fin';
     let n = 0;
     for (const r of t.rows) {
@@ -237,11 +243,11 @@ export const DIVY_COLS = ['code', 'mkt', 'exYear', 'cash', 'stock', 'n', 'lastEx
 //   roa_ttm＝近四季本期淨利 ÷ 平均(本季底, 四季前季底)資產總計 ×100
 //   gm_ttm ＝近四季營業毛利 ÷ 近四季營業收入 ×100；debt＝負債總計 ÷ 資產總計 ×100
 //   eps_y  ＝只在 Q4 有：全年基本每股盈餘（官方累計數）
-// 輸入 rows：fromCSV 讀進來的財報列（字串），只處理 fmt=gen（一般產業）
+// 輸入 rows：fromCSV 讀進來的財報列（字串），只處理一般產業 fmt=gen 與異業 fmt=mix（mix 沒有毛利，gm_ttm 空）
 // ======================================================================
 export function deriveMetrics(finRows) {
   const by = new Map();
-  for (const r of finRows) { if (r.fmt !== 'gen') continue; const k = r.code; if (!by.has(k)) by.set(k, []); by.get(k).push(r); }
+  for (const r of finRows) { if (r.fmt !== 'gen' && r.fmt !== 'mix') continue; const k = r.code; if (!by.has(k)) by.set(k, []); by.get(k).push(r); }
   const N = v => (v === '' || v == null ? null : +v);
   const out = [];
   for (const [code, arr] of by) {

@@ -1,6 +1,7 @@
 // 抓資料 + 把脈：網站 /api/pulse 和 Telegram Worker 共用
 import * as Y from './yahoo.js';
-import { diagnose, portfolio, readIndex, headline, advise } from './doctor.js';
+import { diagnose, portfolio, readIndex } from './doctor.js';
+import { mentor } from './advice.js';
 
 export const taipeiNow = () => { const t = new Date(Date.now() + 8 * 3600e3).toISOString(); return { date: t.slice(0, 10), hm: t.slice(11, 16), dow: new Date(Date.now() + 8 * 3600e3).getUTCDay() }; };
 
@@ -11,8 +12,10 @@ export async function checkup(positions, extra = [], opts = {}) {
   const now = taipeiNow();
   const held = {};
   for (const p of positions || []) {
-    const h = held[p.code] || (held[p.code] = { shares: 0, costV: 0, stop: null, target: null, alert: null, rules: [], ids: [], buy_date: p.buy_date, dip: p.code === '0050' || /急跌/.test(p.note || ''), byRule: true });
+    const h = held[p.code] || (held[p.code] = { shares: 0, costV: 0, stop: null, target: null, alert: null, rules: [], ids: [], buy_date: p.buy_date, notes: [], dip: p.code === '0050' || /急跌/.test(p.note || ''), byRule: true });
     if (!/導師/.test(p.note || '')) h.byRule = false; // 只有導師模式登記的（note 含「導師」）才確定是照買點買的；其他一律當成分不出來
+    if (p.note && !h.notes.includes(p.note)) h.notes.push(p.note);
+    if (/急跌/.test(p.note || '')) h.dip = true;
     h.shares += +p.shares; h.costV += p.shares * p.buy_price;
     h.stop = p.stop_price ?? h.stop; h.target = p.target_price ?? h.target; h.alert = p.alert_price ?? h.alert;
     if (p.rule) h.rules.push(p.rule); h.ids.push(p.id); if (p.buy_date < h.buy_date) h.buy_date = p.buy_date;
@@ -44,7 +47,7 @@ export async function checkup(positions, extra = [], opts = {}) {
   for (const c of codes) {
     const q = Q[c]; if (!q) { cards.push({ code: c, error: '查不到報價' }); continue; }
     const h = held[c];
-    const hold = h ? { shares: h.shares, cost: h.costV / h.shares, stop: h.stop, target: h.target, alert: h.alert, rules: h.rules, ids: h.ids, buy_date: h.buy_date, dip: !!h.dip, byRule: !!h.byRule } : null;
+    const hold = h ? { shares: h.shares, cost: h.costV / h.shares, stop: h.stop, target: h.target, alert: h.alert, rules: h.rules, ids: h.ids, buy_date: h.buy_date, note: h.notes.join(' '), dip: !!h.dip, byRule: !!h.byRule } : null;
     const isOtc = q.exchange === 'TWO';
     try {
       cards.push(diagnose({ q, bars: D[c], ix: isOtc ? otc : taiex, taiex, inst: chip[c] && chip[c].i, cred: chip[c] && chip[c].r,
@@ -54,5 +57,11 @@ export async function checkup(positions, extra = [], opts = {}) {
   }
   const okCards = cards.filter(c => !c.error);
   const marketOpen = !!(Q.t00 && Q.t00.date === now.date && Q.t00.traded);
-  return { at: new Date().toISOString(), now, marketOpen, market, quotes: { t00: Q.t00, o00: Q.o00 }, cards, portfolio: portfolio(okCards), headline: headline(okCards, market, opts.plan), advice: advise(okCards, market, opts.plan), errors };
+  // 導師建議：shared/advice.js 唯一一份（網站、模擬、Telegram 都讀這個）。opts：funds { capital, cash }、planHist（急跌期間分類用）、planErr
+  const wkday = now.dow > 0 && now.dow < 6, closed = wkday && !marketOpen && now.hm >= '09:05';
+  const M = mentor({ cards: okCards, plan: opts.plan && opts.plan.d ? opts.plan : null, planHist: opts.planHist, funds: opts.funds || null, now, closed, market, planErr: opts.planErr });
+  // 病歷卡上的一句話也照導師的結論（不能一邊說「續抱」一邊單子叫賣）；「加碼」那句只在續抱時保留
+  for (const r of M.rows) { const c = okCards.find(x => x.code === r.code); if (!c) continue; c.act = r.action; if (r.action !== 'hold') c.head = r.short;
+    if (r.action !== 'hold' && Array.isArray(c.plan)) c.plan = c.plan.filter(x => !/^加碼/.test(x)); }
+  return { at: new Date().toISOString(), now, marketOpen, market, quotes: { t00: Q.t00, o00: Q.o00 }, cards, portfolio: portfolio(okCards), mentor: M, errors };
 }

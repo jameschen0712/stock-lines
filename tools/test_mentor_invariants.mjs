@@ -1,0 +1,145 @@
+// 導師單一引擎（shared/advice.js）的不變式測試：各種情境用假資料跑一次，網頁（web/ordui.js、web/paperhold.js 在 Node 裡畫成字串）和 Telegram（shared/order.js tgText）都檢查。不連外。
+//   node tools/test_mentor_invariants.mjs        OUT=資料夾 可以把 Telegram 文字和假 pulse 存下來（預設 /tmp/mentor2）
+import fs from 'node:fs';
+import vm from 'node:vm';
+import { register } from 'node:module';
+register('data:text/javascript,' + encodeURIComponent(`
+  import { readFile } from 'node:fs/promises';
+  export async function load(url, ctx, next) { if (url.endsWith('.json')) return { format: 'module', shortCircuit: true, source: 'export default ' + await readFile(new URL(url), 'utf8') }; return next(url, ctx); }`));
+const { mentor, check, classify, tagOf, withTag } = await import('../shared/advice.js');
+const { tgText } = await import('../shared/order.js');
+const OUT = process.env.OUT || '/tmp/mentor2'; fs.mkdirSync(OUT, { recursive: true });
+let fails = 0; const ok = (c, m) => { console.log((c ? '  ✓ ' : '  ✗ ') + m); if (!c) fails++; };
+
+// ---- 網頁（瀏覽器的 IIFE 在 Node 裡跑，只拿產生 HTML 的函式） ----
+const WIN = { addEventListener() {}, setInterval() {} }; WIN.window = WIN; WIN.document = { addEventListener() {}, querySelectorAll: () => [], getElementById: () => null, hidden: false };
+const ctx = vm.createContext({ ...WIN, window: WIN, document: WIN.document, setInterval() {}, console, Date, Math, JSON, Intl, Promise, Set, Map, Number, String, Array, Object, RegExp, encodeURIComponent });
+ctx.window = ctx; vm.runInContext(fs.readFileSync(new URL('../web/ordui.js', import.meta.url), 'utf8'), ctx); vm.runInContext(fs.readFileSync(new URL('../web/paperhold.js', import.meta.url), 'utf8'), ctx);
+const OrdUI = ctx.OrdUI, PaperHold = ctx.PaperHold;
+
+// ---- 假資料 ----
+const D = '2026-12-16'; // 週三
+const EVE = { date: D, hm: '17:40', dow: 3 }, NOON = { date: D, hm: '10:30', dow: 3 };
+const pack = (d, o = {}) => ({ i: 0, d, known: true, fresh: true, nextD: null, nextOpen: null, since: null, beforeBuy: false, ...o });
+const SP = (on = {}, o = {}) => ({ unclosed: false, hasToday: true, lastD: D, today: D, dow: 3, hm: '17:40', on: { m2060: null, weak2: null, weakma: null, ...on }, live: null, ...o });
+const card = (code, name, price, shares, o = {}) => ({ code, name, price, chg: 0, sells: o.sells || [], levels: [{ key: 'lo20', price: +(price * 0.9).toFixed(2) }],
+  ind: { sp: o.sp || SP(), brkEp: o.ep || [], m20: price, m60: price * 1.01, stateName: '多頭整理' }, head: '走勢偏強，續抱', plan: ['加碼：…'],
+  hold: { shares, value: price * shares, cost: price * 0.9, buy_date: o.bd || '2026-11-20', note: o.note || '', byRule: !!o.byRule, peakPct: o.peak ?? 0.1, refTxt: '獲利參考：目前 +5.0%；月線已在季線下（照規則該賣）。', thr: price * 0.95, ids: [1] } });
+const DIPL = [['2330', '台積電', 1500], ['2317', '鴻海', 200], ['2454', '聯發科', 1300], ['2308', '台達電', 900], ['2382', '廣達', 280], ['3711', '日月光', 160], ['2891', '中信金', 40], ['2881', '富邦金', 90], ['2412', '中華電', 125], ['6505', '台塑化', 45]].map(([code, name, close]) => ({ code, name, close }));
+const BRK = [['3661', '世芯', 3100], ['3481', '群創', 17], ['3006', '晶豪科', 118], ['6116', '彩晶', 9], ['3455', '由田', 96]].map(([code, name, close], i) => ({ code, name, close, val20: 1e10 - i, chg: 0.03 }));
+const plan = (m = {}, o = {}) => ({ d: o.d || D, strat: { brk: m.stop120 || m.above60 === false ? [] : BRK, mkt: { above60: true, stop120: false, close: 26000, ma60: 27000, ma120: 25000, dipBuy: false, dipExit: false, dipLine: 24300, dipList: DIPL, ...m },
+  near: { brkNew: { d: o.d || D, list: BRK.map(x => [x.code, x.name, x.close, x.val20, 0, 0, 1]) }, brkHeld: { list: o.held || [] } } } });
+const funds = { cash: 500000 };
+const run = (name, a) => { const M = mentor({ funds, now: EVE, market: { t00: { mood: '偏弱', chg: -0.01, above60: false } }, ...a }); return { name, M }; };
+
+// 每個情境都要成立的不變式（引擎＋網頁＋Telegram）
+const S = [];
+function common({ name, M }) {
+  const bad = check(M); ok(!bad.length, `[${name}] 引擎不變式${bad.length ? '：' + bad.join('；') : ''}`);
+  const R = M.rows, O = M.order;
+  ok(R.every(r => ['sell', 'hold', 'toDip', 'refSell'].includes(r.action)) && new Set(R.map(r => r.code)).size === R.length, `[${name}] 每檔恰好一個 action`);
+  ok(!R.some(r => r.action === 'sell' && /不用動|續抱/.test(r.short + r.how)), `[${name}] 沒有同一檔又賣又「不用動」`);
+  ok(!R.some(r => r.action !== 'sell' && r.cls !== 'brk' && /照規則(該|要)賣/.test(r.refTxt + r.short)), `[${name}] 急跌持股／自己判斷的那一行不會出現「照規則該賣」`);
+  // 網頁
+  const P = { at: '2026-12-16T09:40:00Z', marketOpen: true, now: M === null ? null : { date: D, hm: '17:40' }, mentor: M, cards: [] };
+  const ord = OrdUI.ordHtml(P, { fill: true }), men = OrdUI.mentorHtml(P, { cls: true }), hl = OrdUI.headline(P).text;
+  const acts = {}; for (const m of ord.matchAll(/data-ord="([^"]+)" data-act="([^"]+)"/g)) (acts[m[1]] = acts[m[1]] || new Set()).add(m[2]);
+  for (const m of men.matchAll(/data-madv="([^"]+)" data-mact="([^"]+)"/g)) (acts[m[1]] = acts[m[1]] || new Set()).add(m[2] === 'sell' ? 'sell' : 'hold');
+  // 持股卡片（模擬頁）的標籤：以引擎的 action 為準
+  PaperHold.init({ positions: () => R.map(r => ({ code: r.code, name: r.name, shares: r.sh, cost: r.sh * r.price, first_buy: '2026-11-20' })), quotes: () => ({}), sig: { none: ['—', '#999'] }, advice: c => R.find(r => r.code === c) || null, sell() {} });
+  const ph = PaperHold.html(); for (const r of R) { const m = ph.match(new RegExp(`data-code="${r.code}"[\\s\\S]*?class="bsp [^"]*">([^<]*)<`)); const t = m ? m[1] : '';
+    if (/開盤買|買點/.test(t)) (acts[r.code] = acts[r.code] || new Set()).add('buy'); if (/開盤賣/.test(t)) (acts[r.code] = acts[r.code] || new Set()).add('sell');
+    if (r.action === 'sell') ok(/開盤賣/.test(t), `[${name}] 持股卡 ${r.name} 顯示「${t}」（引擎：賣）`); }
+  const both = Object.entries(acts).filter(([, s]) => s.has('sell') && (s.has('buy') || s.has('hold')));
+  ok(!both.length, `[${name}] 頁面上沒有同一檔同時「買」和「賣」（或賣和續抱）${both.length ? '：' + both.map(([c, s]) => c + ' ' + [...s]).join('、') : ''}`);
+  const red = [...men.matchAll(/class="adv a-red" data-madv="([^"]+)"/g)].map(m => m[1]).sort(), sellRows = [...ord.matchAll(/data-ord="([^"]+)" data-act="sell"/g)].map(m => m[1]).sort();
+  ok(red.join() === sellRows.join() && red.join() === O.sells.map(x => x.code).sort().join(), `[${name}] 網頁單子的賣（${sellRows.length}）＝導師紅燈（${red.length}）`);
+  // 頂端一句話的檔數＝單子檔數
+  const nB = O.stars.length + (O.dip ? O.dip.items.length : 0), mS = [...hl.matchAll(/賣 (\d+) 檔/g)].reduce((a, m) => a + +m[1], 0), mB = (hl.match(/買 (\d+) 檔/) || [0, 0])[1];
+  ok(mS === O.sells.length && +mB === nB, `[${name}] 頂端一句話：賣 ${mS}／買 ${mB}，單子：賣 ${O.sells.length}／買 ${nB}`);
+  const hb = ord.match(/<h4>開盤買(?: <span class="count">(\d+) 檔<\/span>)?<\/h4>/); ok(hb && +(hb[1] || 0) === nB, `[${name}] 「開盤買」標題檔數＝實際要買的 ${nB}`);
+  // 一鍵照做：參考預設不勾；轉成急跌持股不在裡面
+  const L0 = OrdUI.todo(P, new Set()), L1 = OrdUI.todo(P, new Set(O.ref.map(x => x.code)));
+  ok(!L0.some(x => O.ref.some(y => y.code === x.code)) && L1.length === L0.length + O.ref.filter(x => x.shares > 0).length && !L1.some(x => O.toDip.some(y => y.code === x.code)), `[${name}] 一鍵照做：參考預設不勾（勾了才加 ${O.ref.length} 筆）、轉成急跌持股不在裡面`);
+  // Telegram 和網頁同一段字
+  const tg = tgText(M); fs.writeFileSync(`${OUT}/telegram_${name}.txt`, tg.replace(/<a href="[^"]*">([^<]*)<\/a>/g, '[$1]').replace(/<\/?[biu]>/g, ''));
+  const e = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  ok(tg.includes(e(M.headline.text)) && ord.includes(e(M.T.title)) && tg.includes(e(M.T.title)), `[${name}] Telegram 和網頁：頂端一句話、標題同一段字`);
+  ok([...O.sells, ...O.toDip, ...O.ref].every(x => tg.includes(e(x.why)) && ord.includes(e(x.why).replace(/"/g, '&quot;'))), `[${name}] 每一筆賣／轉成急跌／參考的原因，網頁和 Telegram 同一段字`);
+  ok(R.every(r => men.includes(e(r.short).replace(/"/g, '&quot;').replace(/'/g, '&#39;'))), `[${name}] 導師建議每一行用引擎的同一句`);
+  S.push({ name, M }); return { M, ord, men, tg, hl, P };
+}
+
+console.log('一、平常（大盤在季線上、沒有賣點）');
+{ const { M } = common(run('平常', { plan: plan(), cards: [card('2303', '聯電', 50, 3000, { byRule: true }), card('3661', '世芯', 3100, 50, { byRule: true })] }));
+  ok(M.rows.every(r => r.action === 'hold' && r.level !== 'red') && M.order.stars.length > 0 && !M.order.stars.some(b => b.code === '3661') && !M.order.rest.some(b => b.code === '3661'), '持股續抱（偏集中只把燈改黃、動作不變）；已持有的世芯不在買、也不在「其他符合條件」名單'); }
+
+console.log('二、個股賣點（新、舊、自己判斷的）');
+{ const { M, men } = common(run('個股賣點', { plan: plan(), cards: [card('2303', '聯電', 50, 3000, { byRule: true, sp: SP({ m2060: pack(D) }) }), card('2337', '旺宏', 30, 800, { byRule: true, sp: SP({ m2060: pack('2026-12-09', { fresh: false }) }) }), card('1101', '台泥', 30, 2000, { sp: SP({ m2060: pack(D) }) })] }));
+  const r = c => M.rows.find(x => x.code === c);
+  ok(r('2303').action === 'sell' && /今天收盤出現賣點/.test(r('2303').short) && r('2337').action === 'sell' && r('2337').late && /12\/9/.test(r('2337').short), '聯電今天收盤出現賣點、旺宏 12/9 就該賣（都列進開盤賣）');
+  ok(r('1101').action === 'refSell' && r('1101').level === 'yellow' && r('1101').cls === 'own' && !M.order.sells.some(x => x.code === '1101') && M.order.ref.some(x => x.code === '1101') && /只當參考/.test(r('1101').short), '台泥（自己判斷）：黃燈、只當參考、不在賣單'); }
+
+console.log('三、大盤跌破 120 日線 3%（stop120）');
+{ const { M, ord } = common(run('stop120', { plan: plan({ stop120: true, above60: false }), cards: [card('2303', '聯電', 50, 3000, { byRule: true }), card('3661', '世芯', 3100, 50, { byRule: true }), card('0050', '元大台灣50', 150, 1000)] }));
+  ok(M.rows.filter(r => r.cls === 'brk').every(r => r.action === 'sell') && M.rows.find(r => r.code === '0050').action === 'hold', '突破持股全賣、急跌持股（0050）不受影響');
+  ok(/突破買點[\s\S]*大盤濾網沒過（加權跌破 120 日線 3%）/.test(ord) && M.order.stars.length === 0, '突破買點那一區寫「大盤濾網沒過」'); }
+
+console.log('四、stop120＋急跌買進同時（持股在急跌前 10 大 → 轉成急跌持股）');
+{ const cards = [card('2330', '台積電', 1500, 100, { byRule: true }), card('3661', '世芯', 3100, 50, { byRule: true }), card('2412', '中華電', 125, 2000)];
+  const { M, ord, tg } = common(run('stop120_dip', { plan: plan({ stop120: true, above60: false, dipBuy: true }), cards })); const r = c => M.rows.find(x => x.code === c);
+  ok(r('2330').action === 'toDip' && r('2330').level === 'yellow' && /轉成急跌持股/.test(r('2330').short), '台積電（突破持股、在急跌名單）→ 轉成急跌持股，黃燈');
+  ok(r('3661').action === 'sell' && r('2412').action === 'refSell', '世芯（突破、不在名單）賣；中華電（自己判斷、在名單）只當參考');
+  const D0 = M.order.dip; const proceeds = 3100 * 50 * (1 - 0.001425 - 0.003), pool = 500000 + proceeds + 1500 * 100;
+  ok(D0 && D0.nSlots === 9 && D0.items.length === 8 && !D0.items.some(x => ['2330', '2412', '3661'].includes(x.code)) && Math.abs(D0.each - pool / 9) < 2, `急跌買進：名單 10 檔扣掉仍持有的中華電＝9 份（含轉成急跌的台積電），買 8 檔，每份 ${D0 && D0.each}（照回測：賣後現金＋轉成急跌持股市值 ÷ 9）`);
+  ok(/<h5 class="ordsub2">突破買點<\/h5><p class="ordwarn">大盤濾網沒過/.test(ord) && /<h5 class="ordsub2">急跌買進 <span class="count">8 檔<\/span>/.test(ord) && /<h4>開盤買 <span class="count">8 檔/.test(ord), '開盤買分兩區：突破買點（濾網沒過、不買）、急跌買進 8 檔；標題 8 檔');
+  ok(/轉成急跌持股（不賣、不重買）/.test(tg) && /參考（不是照規則買的持股）/.test(tg) && /<u>急跌買進<\/u>（8 檔）/.test(tg), 'Telegram 也分「轉成急跌持股」「參考」「急跌買進」'); }
+
+console.log('五、急跌出場（大盤站回季線）');
+{ const { M } = common(run('dipexit', { plan: plan({ dipExit: true, above60: true }), cards: [card('2330', '台積電', 1500, 100, { note: '導師（急跌買進）' }), card('3661', '世芯', 3100, 50, { byRule: true })] }));
+  ok(M.rows.find(r => r.code === '2330').action === 'sell' && M.rows.find(r => r.code === '3661').action === 'hold', '急跌持股賣、突破持股照個股規則續抱'); }
+
+console.log('六、盤中暫時碰到賣點');
+{ const { M, hl } = common(run('intraday', { plan: plan({}, { d: '2026-12-15' }), now: NOON, cards: [card('2303', '聯電', 50, 3000, { byRule: true, sp: SP({}, { unclosed: true, hm: '10:30', live: { m2060: true, weak2: false, weakma: false } }) })] }));
+  const r = M.rows[0]; ok(r.action === 'hold' && r.level === 'yellow' && r.pending && !M.order.sells.length && /盤中暫時碰到賣點/.test(hl), '盤中暫時：黃燈、不進單子、頂端提醒「收盤還成立才算數」');
+  ok(M.day === '今天' && /今天開盤的單/.test(M.T.title), '盤中用詞「今天開盤」'); }
+
+console.log('七、今天收盤剛出現賣點、收盤更新還沒跑完（計畫是昨天的）');
+{ const { M, hl } = common(run('afterplan', { plan: plan({}, { d: '2026-12-15' }), now: { date: D, hm: '15:00', dow: 3 }, cards: [card('2303', '聯電', 50, 3000, { byRule: true, sp: SP({ m2060: pack(D) }) })] }));
+  ok(M.order.sells.length === 1 && M.order.sells[0].afterPlan && M.order.sells[0].day === '明天' && /今天收盤剛出現賣點，明天開盤賣 1 檔/.test(hl), '算進單子（紅燈），寫「明天開盤賣」'); }
+
+console.log('八、三類持股混合（分類與原因）');
+{ const ph = [{ d: '2026-12-10', dipBuy: true, dipExit: false, stop120: false, dipList: DIPL }];
+  const cards = [card('2330', '台積電', 1500, 100, { bd: '2026-12-11' }), card('3661', '世芯', 3100, 50, { bd: '2026-12-12' }), card('2303', '聯電', 50, 3000, { bd: '2026-12-01', ep: [{ b: '2026-11-25', s: null }] }),
+    card('1101', '台泥', 30, 2000, { bd: '2026-12-01', ep: [{ b: '2026-10-01', s: '2026-11-15' }] }), card('2454', '聯發科', 1300, 100, { bd: '2026-12-11', note: '〔分類:自己判斷〕' })];
+  const { M, men } = common(run('mixed', { plan: plan({ dipBuy: true, above60: false }, { held: [['3661', '世芯', '2026-12-05']] }), planHist: ph, cards })); const r = c => M.rows.find(x => x.code === c);
+  ok(r('2330').cls === 'dip' && /12\/11 急跌期間買進、在急跌名單內/.test(r('2330').classWhy), `台積電：${r('2330').classWhy}`);
+  ok(r('3661').cls === 'brk' && /12\/5 出現買點後買進/.test(r('3661').classWhy), `世芯（brkHeld）：${r('3661').classWhy}`);
+  ok(r('2303').cls === 'brk' && /11\/25 出現買點後買進/.test(r('2303').classWhy), `聯電（日線持有區間）：${r('2303').classWhy}`);
+  ok(r('1101').cls === 'own' && /不在買點持有期間，也不在急跌名單/.test(r('1101').classWhy), `台泥（賣點出現後才買）：${r('1101').classWhy}`);
+  ok(r('2454').cls === 'own' && r('2454').classSrc === 'manual', '聯發科：手動改成自己判斷（優先於急跌名單）');
+  ok(/data-cls="2330"/.test(men) && /急跌持股/.test(men), '網頁每檔有類別和「改」');
+  ok(!M.order.dip, '已經有急跌持股：不再加買急跌名單');
+  ok(tagOf(withTag('導師（突破新高）', 'dip')) === 'dip' && withTag('x 〔分類:急跌〕', null) === 'x' && withTag(withTag('a', 'own'), 'brk') === 'a 〔分類:突破〕', '分類標籤寫入／改寫／清除'); }
+
+console.log('九、沒有持股');
+{ const { M, hl } = common(run('empty', { plan: plan(), cards: [] })); ok(!M.rows.length && M.order.stars.length === 5 && /買 5 檔/.test(hl), '沒有持股：照樣列出要買的'); }
+{ const { M, hl } = common(run('empty_below60', { plan: plan({ above60: false }), cards: [] })); ok(/不用動/.test(hl) && M.headline.level === 'green', '沒有持股也沒有要買：頂端「不用動」'); }
+
+console.log('十、計畫讀不到');
+{ const { M, ord } = common(run('noplan', { plan: null, planErr: '讀取最新計畫失敗：401', cards: [card('2303', '聯電', 50, 3000, { byRule: true, sp: SP({ m2060: pack(D) }) }), card('3661', '世芯', 3100, 50, { byRule: true })] }));
+  ok(M.order.noPlan && M.order.sells.length === 1 && /讀取最新計畫失敗/.test(ord) && /最新收盤計畫讀不到/.test(M.headline.text), '個股賣點照常列，寫出原因、買的先不列'); }
+
+console.log('十一、急跌期間照名單買進後，隔天 stop120 仍成立（不得叫賣）');
+{ const ph = [{ d: '2026-12-15', dipBuy: true, dipExit: false, stop120: true, dipList: DIPL }];
+  const cards = [...DIPL.slice(0, 8).map(z => card(z.code, z.name, z.close, 100, { bd: D })), card('2412', '中華電', 125, 2000, { bd: '2026-11-01', byRule: true })];
+  const { M } = common(run('dip_next_day', { plan: plan({ stop120: true, above60: false, dipBuy: true }), planHist: ph, cards }));
+  ok(M.rows.every(r => r.cls === 'dip' && r.action === 'hold') && !M.order.sells.length && !M.order.dip, '照名單買的 8 檔＋前一天轉成急跌的中華電：都是急跌持股、續抱，不賣、不再加買');
+  ok(/12\/15 急跌買進開始時已持有/.test(M.rows.find(r => r.code === '2412').classWhy), '前一天「轉成急跌持股」的那檔，隔天還是急跌持股（不會翻回去叫賣）'); }
+
+console.log('十二、急跌時個股賣點和名單重疊（不是 stop120）');
+{ const { M } = common(run('dip_stock_sell', { plan: plan({ above60: false, dipBuy: true }), cards: [card('2317', '鴻海', 200, 1000, { byRule: true, sp: SP({ m2060: pack(D) }) })] }));
+  ok(M.rows[0].action === 'toDip' && !M.order.dip.items.some(x => x.code === '2317'), '鴻海要賣但在急跌名單：轉成急跌持股，不賣也不重買'); }
+
+if (process.env.DUMP) for (const { name, M } of S) fs.writeFileSync(`${process.env.DUMP}/${name}.json`, JSON.stringify(M));
+console.log(fails ? `\n有 ${fails} 項沒過` : '\n全部通過'); process.exit(fails ? 1 : 0);

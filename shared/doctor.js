@@ -5,6 +5,7 @@
 // 回測過的只有買進規則 A／B／P（見 research/winrate）。
 
 import './sellsig.js';
+import { brkMachine } from './brkstate.js';
 import { fcCell, vol20 as fcVol } from './forecast.js';
 const SellSig = globalThis.SellSig;
 
@@ -143,6 +144,9 @@ export function diagnose({ q, bars, ix, taiex, inst, cred, peers, hold, plan, st
       on: { m2060: since('m2060'), weak2: afterPeak(since('weak2'), 0.3), weakma: afterPeak(since('weakma'), 0.5) },
       live: unclosed ? { m2060: cond.m2060(n), weak2: cond.weak2(n), weakma: cond.weakma(n) } : null };
   } catch (e) { ind.sp = null; }
+  // ---- 突破新高的持有區間（K 線圖同一份狀態機 shared/brkstate.js；只用已收盤的 K 棒）：給 shared/advice.js 分類持股用 ----
+  try { const E = ind.sp && ind.sp.unclosed ? n : n + 1, M = brkMachine(B, C, L.state, E), ep = []; for (const e of M.ev) { if (e[1] === 'b') ep.push({ b: B[e[0]].d, s: null }); else if (ep.length) { ep[ep.length - 1].s = B[e[0]].d; ep[ep.length - 1].why = e[2]; } }
+    ind.brkEp = ep.slice(-6); } catch (e) { ind.brkEp = null; }
 
   // ---- 籌碼 ----
   let chips = null;
@@ -314,137 +318,4 @@ export function portfolio(cards) {
   return { value, cost, pnl: value - cost, pnlPct: cost ? value / cost - 1 : 0, today, todayPct: value - today ? today / (value - today) : 0, weights, sectors, notes, n: C.length };
 }
 
-// 首頁最上面那一行（3 秒看懂）
-export function headline(cards, market, plan) {
-  const act = cards.filter(c => c.alerts && c.alerts.length);
-  const buys = plan && plan.buys ? plan.buys.length : 0;
-  if (act.length) return { level: 'red', text: `要注意：${act.map(c => `${c.name}${c.alerts[0]}`).join('；')}` };
-  const m = market && market.t00;
-  const mk = m ? `加權${m.mood}（${pct(m.chg, 2)}）` : '';
-  return { level: 'green', text: `今天持股沒有碰到關鍵價，不用動作${mk ? '。' + mk : ''}${buys ? `。另有 ${buys} 檔符合買進規則` : ''}` };
-}
-
-// ---------- 導師建議：持股調節、弱勢換強勢 ----------
-// 回測依據（research/winrate/data/mentor.txt，2015–2026 上市普通股、扣成本、之後 60 個交易日）：
-//   大盤在季線上：弱勢股平均 +1.5%（全部 +3.1%），深套股 -2.3%（上漲機率 39%）→ 換股有道理
-//   大盤在季線下：深套股平均 +12.8%（上漲機率 69%，集中在大跌後的反彈），強勢股 +5.2% 但一半以上下跌 → 不宜殺低換股
-//   弱勢股等反彈到 20 日線再賣：比馬上賣平均多 0.6%，60% 的情況比較好；45% 等不到（20 個交易日後照賣）
-//   強勢股：平均報酬高、中位數為負，20 個交易日內跌逾 20% 的機率約 9%（一般股票 3%）
-export const MENTOR_CAP = 0.3; // 一檔占持股超過這個比例（再加 2 個百分點）就提醒「偏集中」；只提醒，不叫人賣
-// 回測數字（和 web/strategies.js 同一份重算結果；改數字時兩邊一起改）
-export const BT_TXT = '2016–2026 回測（官方補齊資料、比例還原，含股息、扣成本，400 次小變動）年化約 32～39%、中位數約 36%，同期大盤含息約 19%；最大回檔約 −33%～−39%；實際下單有滑價，成績會再低一些';
-const DIP_HIST = '2015 年以來急跌買進只觸發過 8 次：前 7 次都賺（+0.4%～+25.1%），第 8 次（2026-11-05 起）還在進行中、目前帳面虧損。次數很少，不能保證下次也賺；遇到跌不回頭的空頭會虧更多。';
-const CAVEAT = '這套賣法只驗證過照買點買進的情況；這檔如果不是照買點買的，只能當參考。';
-const CAVEAT_ALL = '這套賣法只驗證過照買點買進的情況；不是照買點買的持股，只能當參考。';
-const FOOT = '以上是照規則算出來的提示，不是針對你個人的投資建議。';
-const lotsTxt = sh => sh >= 1000 ? `約 ${Math.floor(sh / 1000)} 張${sh % 1000 >= 100 ? ` ${Math.round((sh % 1000) / 100) * 100} 股` : ''}` : `約 ${sh} 股（零股）`;
-const mdTxt = d => `${+d.slice(5, 7)}/${+d.slice(8, 10)}`;
-const prevDay = d => new Date(Date.parse(d + 'T00:00:00Z') - 864e5).toISOString().slice(0, 10);
-const nextOpenTxt = sp => sp && (sp.dow === 5 || sp.dow === 6) ? '下一個交易日開盤' : '明天開盤';
-// 已收盤確認的賣點：是最近一次收盤才出現（new）、更早就出現（old）、還是資料不夠長說不出日期（unknown）
-function sellWhen(sp, o) {
-  if (!sp || !o) return { t: 'plain', when: '明天開盤' };
-  if (!o.known) return { t: 'unknown' };
-  if (!o.fresh) return { t: 'old' };
-  if (sp.hasToday && !sp.unclosed) return { t: 'new', day: '今天', when: nextOpenTxt(sp) };
-  const wk = sp.dow >= 1 && sp.dow <= 5;
-  return { t: 'new', day: sp.today && o.d === prevDay(sp.today) ? '昨天' : mdTxt(o.d) + ' ', when: sp.hasToday || (wk && sp.hm < '13:30') ? '今天開盤' : '下一個交易日開盤' };
-}
-const sinceTxt = o => { if (!o || o.since == null || !o.nextD) return ''; const a = Math.abs(o.since * 100).toFixed(1);
-  return `如果照規則在 ${mdTxt(o.nextD)} 開盤（${fmt(o.nextOpen)}）賣掉：到現在股價${Math.abs(o.since) < 0.005 ? '和那時差不多' : o.since < 0 ? `又跌了 ${a}%，沒賣多賠了這一段` : `反而漲了 ${a}%，這次沒賣比較好，但不代表下次也是`}。`; };
-const SELL_LAB = { m2060: '月線跌破季線', weak2: '賺過 30% 後 K 棒連 2 天多頭整理', weakma: '賺過 50% 後連 2 天收在 20 日線下' };
-const SELL_WHY = {
-  m2060: `月線跌破季線代表這一段漲勢結束。這套規則不設買價停損，只看這個條件出場。${BT_TXT}。`,
-  weak2: '賺過 30% 後，多頭轉弱（K 棒從多頭強變多頭整理、連 2 天）就收手，不等月線跌破季線。回測的報酬不輸原本的賣法，最大回檔略小，大賺的交易吐回比較少；但差距不大，還不算驗證有效。',
-  weakma: '賺過 50% 後，連 2 天收盤都在 20 日線（月線）下面、K 棒也不是多頭強（紅色），就收手，不等月線跌破季線。回測的報酬不輸原本的賣法，大賺的交易吐回少約 3～4 個百分點；但差距不大，還不算驗證有效。',
-};
-export function advise(cards, market, plan, cap = MENTOR_CAP) {
-  const C = cards.filter(c => !c.error && c.hold);
-  const total = C.reduce((a, c) => a + c.hold.value, 0); if (!total) return { items: [], strong: [] };
-  const bull = market && market.t00 ? market.t00.above60 : null;
-  const held = new Set(C.map(c => c.code));
-  const strong = ((plan && plan.strong) || []).filter(s => !held.has(s.code)).slice(0, 5);
-  const items = [];
-  for (const c of C) {
-    if (c.hold && (c.hold.dip || c.code === '0050')) continue; // 急跌買進的部位：大盤站回季線才賣，不照個股規則
-    const H = c.hold, I = c.ind, w = H.value / total, sp = I.sp || null;
-    const caveat = H.byRule ? '' : CAVEAT; // 分不出是不是照買點買的，一律加這句
-    const concTxt = w > cap + 0.02 ? `這檔占你持股 ${Math.round(w * 100)}%，偏集中` : '';
-    // 突破新高的三種賣法（什麼條件算賣點沒有改；這裡只分清楚「哪一天出現的」）：
-    //   (甲) 月線（20 日線）跌破季線（60 日線）；(乙) 最高賺過 30%：K 棒連 2 天多頭整理；(丙) 最高賺過 50%：連 2 天「收盤低於 20 日線、K 棒不是多頭強」
-    //   (乙)(丙) 前後段互考沒有通過「兩段都贏 1 個百分點」，屬於報酬不輸、回檔略小、大賺的交易吐回比較少。
-    // 賣點以收盤為準：先看已收盤的 K 棒（sp.on）；都沒有，才看盤中那根是不是暫時碰到（sp.live，黃燈、不叫人賣）。
-    let key = null, o = null, pend = null;
-    if (sp) {
-      if (sp.on.m2060) { key = 'm2060'; o = sp.on.m2060; } else if (H.peakPct >= 0.3 && sp.on.weak2) { key = 'weak2'; o = sp.on.weak2; } else if (H.peakPct >= 0.5 && sp.on.weakma) { key = 'weakma'; o = sp.on.weakma; }
-      else if (sp.live) pend = sp.live.m2060 ? 'm2060' : H.peakPct >= 0.3 && sp.live.weak2 ? 'weak2' : H.peakPct >= 0.5 && sp.live.weakma ? 'weakma' : null;
-    } else { // 舊資料（沒有 sp）：照原本的判斷，說不出日期
-      const s3 = I.st3;
-      if (Number.isFinite(I.m20) && Number.isFinite(I.m60) && I.m20 < I.m60) key = 'm2060';
-      else if (H.peakPct >= 0.3 && s3 && s3[1] === 1 && s3[2] === 1) key = 'weak2';
-      else if (H.peakPct >= 0.5 && s3 && s3[1] !== 0 && s3[2] !== 0 && I.c0 < I.m20 && I.c1 < I.m20p) key = 'weakma';
-    }
-    const lab = SELL_LAB[key || pend], lots = lotsTxt(H.shares), pk = Math.round((H.peakPct || 0) * 100);
-    const maTxt = `月線 ${fmt(rnd(I.m20))}`, qTxt = `季線 ${fmt(rnd(I.m60))}`;
-    if (key) {
-      const W = sellWhen(sp, o), back = key === 'm2060' ? '如果賣了又漲，等它重新創 20 日新高、站上季線再買回來。' : '如果賣了又漲，等它重新創 20 日新高、站上季線、K 棒是多頭強時再買回來。';
-      const what = key === 'm2060' ? '月線跌破季線' : key === 'weak2' ? `買進後最高賺過 ${pk}%，K 棒連 2 天多頭整理（多頭轉弱）` : `買進後最高賺過 ${pk}%，連 2 天收盤低於 20 日線、K 棒不是多頭強`;
-      let short, title, action, extra = '', noNow = false;
-      if (W.t === 'new') { short = `${W.day}收盤出現賣點（${lab}），照規則${W.when}賣`;
-        title = `${c.name} ${W.day}收盤出現賣點：${what}`; action = `照「突破新高」的賣法：${W.when}賣出${lots}。`; }
-      else if (W.t === 'old') { const d = mdTxt(o.d);
-        if (o.beforeBuy) { short = `月線在 ${d} 就跌破季線（在你買進之前），照這套規則現在不該持有`; title = `${c.name} 月線在 ${d} 就跌破季線，比你買進的日子還早`; action = `照「突破新高」的賣法，這種時候不會持有這檔。要照規則做的話，就是下一次開盤賣出${lots}。`; }
-        else { short = key === 'm2060' ? `月線在 ${d} 就跌破季線，照規則隔天開盤就該賣，到現在還沒賣` : `${d} 收盤就出現賣點（${lab}），照規則隔天開盤就該賣，到現在還沒賣`;
-          title = `${c.name} 在 ${d} 收盤就出現賣點：${what}`; action = `照「突破新高」的賣法，這檔在${o.nextD ? ` ${mdTxt(o.nextD)} ` : '隔天'}開盤就該賣了。要照規則補做的話，就是下一次開盤賣出${lots}。`; extra = sinceTxt(o); } }
-      else if (W.t === 'unknown') { short = key === 'm2060' ? '月線已經在季線下面很久，照規則早就該賣，到現在還沒賣' : `賣點已經出現一段時間（${lab}），照規則早就該賣`;
-        title = `${c.name}：${what}，已經持續一段時間（手上的歷史資料不夠長，查不到是哪一天開始的）`; noNow = true; action = `照「突破新高」的賣法，這檔早就該賣了。要照規則補做的話，就是下一次開盤賣出${lots}。`; }
-      else { short = `${lab}，照規則明天開盤賣`; title = `${c.name}：${what}`; action = `照「突破新高」的賣法：明天開盤賣出${lots}。`; }
-      if (key === 'm2060') title += noNow ? `；目前${maTxt}、${qTxt}` : `（目前${maTxt}、${qTxt}）`;
-      items.push({ kind: 'brksell', sub: key === 'm2060' ? undefined : key, when: W.t, since: o ? o.d : null, level: 'red', code: c.code, name: c.name, sh: H.shares, price: c.price, caveat, short, title, action,
-        why: SELL_WHY[key] + extra,
-        history: key === 'm2060' ? '單看一次出場不一定賣在好位置（月線跌破季線比較慢，常已從高點回落一段），但整套規則長期比抱大盤好。' : '', ifWrong: back });
-      continue;
-    }
-    if (pend) { // 盤中那根 K 棒還沒收：只是預告，黃燈，不帶賣出動作
-      const nx = nextOpenTxt(sp);
-      const short = pend === 'm2060' ? `盤中月線暫時跌破季線，收盤如果還在下面，${nx}賣` : pend === 'weak2' ? `盤中 K 棒暫時是連 2 天多頭整理（賺過 30% 後的賣點），收盤如果還成立，${nx}賣` : `盤中暫時連 2 天低於 20 日線（賺過 50% 後的賣點），收盤如果還成立，${nx}賣`;
-      items.push({ kind: 'brksell', sub: pend === 'm2060' ? undefined : pend, when: 'pending', pending: true, level: 'yellow', code: c.code, name: c.name, price: c.price, caveat, short,
-        title: pend === 'm2060' ? `${c.name} 盤中月線暫時低於季線（${maTxt}、${qTxt}），還沒收盤` : `${c.name} 盤中暫時碰到賣點（${lab}），還沒收盤`,
-        action: `今天先不用賣。收盤後再看一次：條件還成立才算賣點，${nx}賣出${lots}；收盤時不成立就不算。`,
-        why: '賣點以收盤為準。現在是用盤中的價格先算的，收盤前還會變；回測顯示盤中一碰到就賣，成績會差很多，所以這裡只是先提醒你。' + (concTxt ? `另外，${concTxt}（只是提醒）。` : ''),
-        history: '', ifWrong: '' });
-      continue;
-    }
-    // 高檔爆量長黑（shared/sellsig.js 的 top）：回測有效的「風險提醒」，不是賣點——不叫人賣、沒有股數，也不會擋掉上面照規則的賣點
-    const gs = SellSig.good(c.sells || []);
-    if (gs.length) {
-      const T = SellSig.TYPES; const nm = gs.map(t => T[t].name).join('、');
-      items.push({ kind: 'risk', level: 'yellow', code: c.code, name: c.name, price: c.price,
-        short: `風險提醒：${nm}（不是賣點，照規則續抱）`,
-        title: `${c.name} 出現風險提醒：${nm}`,
-        action: '不用因為這個賣。照「突破新高」的賣法處理（月線跌破季線、賺過 30%／50% 後轉弱、大盤濾網），這幾種出現才賣。',
-        why: gs.map(t => `${T[t].name}：${T[t].stat}`).join('。') + '。' + (concTxt ? `另外，${concTxt}。` : ''),
-        history: '回測（2015–2026）：常見的賣點（三線翻空、跌破 20 日線）之後的報酬和繼續抱差不多；「過熱」「過熱後轉弱」之後波動很大，但 60 天平均並沒有比較差，所以不當賣點。「高檔爆量長黑」之後大跌的機率比較高，但大多數時候沒有大跌，所以只當風險提醒。',
-        ifWrong: '' });
-      continue;
-    }
-    // 集中度：只提醒，不叫人賣（使用者的決定；所以沒有股數、沒有「帶入賣出」）
-    if (concTxt) items.push({ kind: 'conc', level: 'yellow', code: c.code, name: c.name, w, short: concTxt, title: `${c.name} 占你持股 ${Math.round(w * 100)}%，偏集中`,
-      action: '不用因為這個賣。這只是提醒，不是賣出訊號。',
-      why: '策略本身是每檔約 1/10；集中度高時，這檔大跌對整體影響大。這只是提醒，不是賣出訊號。', history: '', ifWrong: '' });
-  }
-  const MK = plan && plan.strat && plan.strat.mkt; const SP0 = (C.find(c => c.ind && c.ind.sp) || { ind: {} }).ind.sp;
-  const DIPC = C.filter(c => c.hold && (c.hold.dip || c.code === '0050'));
-  if (MK && MK.dipExit && DIPC.length) items.unshift({ kind: 'dipsell', level: 'red', short: `大盤站回季線：急跌買的股票${nextOpenTxt(SP0)}全部賣`, code: DIPC[0].code, name: DIPC.map(c => c.name).join('、'), title: '大盤已站回季線', action: `照「急跌買進」：${DIPC.map(c => c.name).join('、')} ${nextOpenTxt(SP0)}全部賣出，資金回到突破新高。`, why: '急跌買進只抓大跌後的反彈那段，站回季線就收手。', history: DIP_HIST, ifWrong: '' });
-  if (MK && MK.dipBuy && !DIPC.length) { const L = (MK.dipList || []).map(x => x.name).join('、'); items.unshift({ kind: 'dipbuy', level: 'yellow', short: '大盤急跌：空手的錢平均買成交值前 10 大', title: `大盤比季線低 10% 以上（約 ${fmt(MK.dipLine)} 以下）`, action: `照「急跌買進」：空手的錢平均分成 10 份，明天開盤買成交值前 10 大${L ? `（${L}）` : ''}；等大盤站回季線再全部賣。`, why: '大跌後的反彈常常很快，成交值最大的股票反彈通常比大盤多。突破新高這時已經空手，這筆錢先放這裡。', history: DIP_HIST, ifWrong: '如果跌不回頭（像 2008 年），會比買 0050 虧更多；照規則抱到大盤站回季線，不另外停損。' }); }
-  if (MK && MK.stop120 && C.some(c => !(c.hold.dip || c.code === '0050'))) items.unshift({ kind: 'mkstop', level: 'red', short: '大盤跌破 120 日線 3%，持股全部出場', caveat: C.some(c => !(c.hold.dip || c.code === '0050') && !c.hold.byRule) ? CAVEAT_ALL : '', title: `大盤跌破 120 日線（約 ${fmt(Math.round(MK.ma120))}）3%`, action: '照「突破新高」的大盤濾網：持股全部出場、先不買，等大盤站回 120 日線再開始。',
-    why: '大盤濾網是這套規則裡唯一能明顯降低回檔的部分（回測裡加了它，最大回檔明顯變小，報酬還變高；加了之後最大回檔仍約 −33%～−39%）。', history: '', ifWrong: '如果出場後大盤馬上反彈，等站回再進場，少賺一段是為了避開大跌。' });
-  // 同一檔只留一條：有賣出類的建議（賣點、月線跌破季線、大盤濾網全部出場…）就不再另外提醒「偏集中」，免得一句說賣、一句說不用動
-  const SELLK = new Set(['brksell', 'dipsell', 'switch']);
-  const allOut = items.some(x => x.kind === 'mkstop'), sellCodes = new Set(items.filter(x => SELLK.has(x.kind) && x.code).map(x => x.code)), used = new Set(), out = [];
-  for (const x of items) { if (x.kind === 'conc' && (allOut || sellCodes.has(x.code))) continue;
-    if (x.code && x.kind !== 'dipsell') { if (used.has(x.code)) continue; used.add(x.code); } out.push(x); }
-  items.length = 0; items.push(...out);
-  if (!items.length) items.push({ kind: 'ok', level: 'green', short: '今天不用動', title: '持股目前沒有要處理的事', action: '照每檔卡片上的防守價和轉強線操作即可。', why: '沒有出現照規則的賣點，也沒有哪一檔占比特別高。', history: '', ifWrong: '' });
-  return { items, strong, bull, cap, note: FOOT };
-}
+// 導師建議（每檔持股要賣／續抱／轉成急跌持股）在 shared/advice.js：網站和 Telegram 只用那一份，這裡只產生病歷卡。

@@ -2,7 +2,8 @@
 //   規則狀態標籤：和自選股同一套，判斷全部在 watchbs.js（WatchBS.prep／tag／base），這裡只拿資料、畫出來
 //   資料：/api/brkbatch?full=1&n=61 一批 12 檔（每檔就是 /api/lines?tf=d&n=61 的回應）；平日 08:55～14:35 每 90 秒重讀、其他時間 30 分鐘；頁面在背景就停
 //   三顆星、週三線、K 棒狀態：和自選股一樣取最後一根（J.L、J.brk.wnow）
-//   持有期間最高曾賺：持有期間（第一次模擬買進那天起、已收盤的日 K）最高收盤 ÷ 你的平均成本 − 1；持有超過 61 根的，另外讀一次較長的日 K
+//   持有期間最高曾賺：max(持有期間已收盤的日 K 最高收盤, 今天現價（還沒收盤時）) ÷ 你的平均成本 − 1；持有超過 61 根的，另外讀一次較長的日 K
+//   持股總覽（標題列下方）：持股市值、總成本、未實現損益、今天持股損益；和卡片同一個成本口徑（含買進手續費），跟著即時價一起更新
 (function (G) {
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const fmt = (v, d) => Number.isFinite(+v) ? (+v).toLocaleString('zh-TW', { minimumFractionDigits: d ?? (Math.abs(v) >= 1000 ? 0 : 2), maximumFractionDigits: d ?? (Math.abs(v) >= 1000 ? 0 : 2) }) : '—';
@@ -74,8 +75,11 @@
     const ph = G.WatchBS.phase(h.info, ctxOf(p.code));
     const days = R.filter(r => r.d > fb && r.d <= t.date).length;
     const b = R.find(r => r.d >= fb); const k = b && b.c > 0 ? b.rc / b.c : 1;
-    let hi = -Infinity, hd = null; for (const r of R) { if (r.d < fb || (r.d === t.date && ph !== 'post') || !(r.c > 0)) continue; const v = r.c * k; if (v > hi) { hi = v; hd = r.d; } }
-    return { fb, days, cal: dayDiff(fb, t.date), hi: hd ? hi : null, hd };
+    let hi = -Infinity, hd = null, last = ''; for (const r of R) { if (r.d < fb || (r.d === t.date && ph !== 'post') || !(r.c > 0)) continue; last = r.d; const v = r.c * k; if (v > hi) { hi = v; hd = r.d; } }
+    // 最新成交價（還沒有收進日 K 的那一天，通常是今天盤中）也算進來，避免「最高曾賺」比目前損益還低
+    const q = O.quotes()[p.code] || {}, qd = dnorm(q.date); let live = false;
+    if (q.price > 0 && qd && qd >= fb && qd > last && q.price * k > hi) { hi = q.price * k; hd = qd; live = true; }
+    return { fb, days, cal: dayDiff(fb, t.date), hi: hd ? hi : null, hd, live, liveToday: live && qd === t.date && ph !== 'post' };
   }
   // 賣點臨界價：月線（20 日）會不會跌破季線（60 日）的那個收盤價，算法在 WatchBS.base
   function thrOf(code) { const h = H[code]; if (!h || !h.info) return null;
@@ -109,7 +113,7 @@
       : `<div class="phbs muted small">${O.advice && O.advice(code) === undefined ? '導師建議計算中…' : h ? '照規則：目前沒有買賣點標籤（不在規則的持有期間）' : '規則狀態讀取中…'}</div>`;
     const days = !hd ? '<b>—</b><span class="muted">讀取中</span>' : hd.wait ? `<b>${hd.cal} 天</b><span class="muted">日曆天</span>` : hd.days === 0 ? `<b>${hd.fb === t.date ? '今天買進' : '0 個交易日'}</b><span class="muted">${md(hd.fb)} 買進</span>` : `<b>${hd.days} 個交易日</b><span class="muted">日曆 ${hd.cal} 天</span>`;
     const pk = !hd ? '<b>—</b><span class="muted">讀取中</span>' : !hd.hi ? `<b>—</b><span class="muted">${hd.wait ? '讀取中' : '還沒有收盤'}</span>`
-      : `<b class="${cls(peak)}">${pct(peak)}</b><span class="muted">${md(hd.hd)} 收盤 ${fmt(hd.hi)}${peak >= 0.5 ? '｜<i class="phhit">賺過 50%</i>' : peak >= 0.3 ? '｜<i class="phhit">賺過 30%</i>' : ''}</span>`;
+      : `<b class="${cls(peak)}">${pct(peak)}</b><span class="muted">${hd.live ? (hd.liveToday ? `今天盤中（還沒收盤）${fmt(hd.hi)}` : `${md(hd.hd)} 最新成交 ${fmt(hd.hi)}`) : `${md(hd.hd)} 收盤 ${fmt(hd.hi)}`}${peak >= 0.5 ? '｜<i class="phhit">賺過 50%</i>' : peak >= 0.3 ? '｜<i class="phhit">賺過 30%</i>' : ''}</span>`;
     let thr = '';
     if (th) { const ref = qd === t.date && th.when === '今天' ? q.prev : px, lo = ref > 0 ? ref * 0.9 : NaN, hi = ref > 0 ? ref * 1.1 : NaN; // 漲跌停約 ±10%
       const T = `<b>${fmt(th.t)}</b>`;
@@ -121,23 +125,47 @@
       thr = `<div class="phthr small"><b>賣點臨界價</b>：${say}</div>`; }
     return `<div class="phc" data-code="${esc(code)}">
       <div class="ph1">${kSvg(q)}<a class="phn" href="chart.html#${esc(code)}" data-phv="${esc(code)}" title="在這頁打開 K 線圖"><b>${esc(p.name)}</b> <span class="cd">${esc(code)}</span></a>
-        <span class="tag phsig" style="background:${s[1]};color:#fff" title="買進時系統有沒有出現買點（下單當下自動記錄）">${s[0]}</span><span class="grow"></span><button class="ghost small" data-phsell="${esc(code)}" data-sh="${sh}">賣出</button></div>
+        <span class="tag phsig" style="background:${s[1]};color:#fff" title="這是下單當下記錄的（買進時系統有沒有出現買點），和下面導師的持股分類不同">買進時：${s[0]}</span><span class="grow"></span><button class="ghost small" data-phsell="${esc(code)}" data-sh="${sh}">賣出</button></div>
       <div class="ph2">
         <div><small>現價｜${old ? md(qd) : '今天'}</small><b class="${cls(chg)}">${fmt(px)}</b><span class="${cls(chg)}">${pct(chg, 2)}</span></div>
-        <div><small>損益</small><b class="${cls(pl)}">${pct(pl)}</b><span class="${cls(pl)}">${px ? fmt(px * sh - +p.cost, 0) : '—'}</span></div>
+        <div class="phpl" title="（現價 × 股數 − 總成本）÷ 總成本；總成本含買進手續費，還沒扣賣出的手續費和證交稅"><small>目前損益</small><b class="${cls(pl)}">${pct(pl)}</b><span class="${cls(pl)}">${px ? (px * sh >= +p.cost ? '+' : '') + fmt(px * sh - +p.cost, 0) + ' 元' : '—'}</span></div>
         <div><small>股數｜平均成本</small><b>${fmt(sh, 0)}</b><span class="muted">${fmt(avg)}</span></div>
         <div title="從第一次模擬買進（${esc(md(String(p.first_buy || '').slice(0, 10)))}）的下一個交易日算到今天；今天有開盤就算一天"><small>持有</small>${days}</div>
-        <div title="持有期間（已收盤的日 K）最高收盤 ÷ 你的平均成本 − 1，已含除權息還原"><small>持有期間最高曾賺</small>${pk}</div>
+        <div title="持有期間最高價 ÷ 你的平均成本 − 1：已收盤的日 K 取最高收盤，今天還沒收盤就和現價比、取高的；已含除權息還原"><small>持有期間最高曾賺</small>${pk}</div>
       </div>
       <div class="ph3">${starHtml(code)}<span class="lst"><i class="sdot" style="background:${st == null ? '#475569' : SCOL[st]}"></i>${st == null ? '—' : SNAME[st]}</span></div>
       ${bs}${thr}
     </div>`;
   }
   function inner() { const P = O.positions().filter(p => +p.shares > 0); return P.map(card).join(''); }
-  function html() { return `<div id="phold" class="phl">${inner()}</div>
-    <p class="muted small phnote">規則狀態標籤、日／週三線星星（紅＝翻多、綠＝翻空）、K 棒狀態和自選股同一套；點股票名稱在這頁開 K 線圖，點標籤看說明。<br>「持有」從第一次模擬買進的下一個交易日算起（今天有開盤就算一天），另外寫日曆天。「持有期間最高曾賺」＝持有期間最高收盤 ÷ <b>你的模擬平均成本（含手續費）</b>，照規則「賺過 30%／50% 後」的賣法看這個；但規則本身是用<b>照規則的買進價</b>（買點隔天開盤價，標籤「買點在 M/D，還沒賣」寫的那個價）算，兩者不一定一樣。</p>`; }
-  let LAST = '';
-  function paint() { const el = document.getElementById('phold'); if (!el) return; const h = inner(); if (h === LAST && el.childElementCount) return; LAST = h; el.innerHTML = h; }
+  // 持股總覽：和卡片同一個成本口徑（p.cost 含買進手續費）
+  const sgn = v => (v > 0 ? '+' : '') + fmt(v, 0);
+  function sumHtml() {
+    const P = O.positions().filter(p => +p.shares > 0); if (!P.length) return ''; const Q = O.quotes(), t = now();
+    let mv = 0, cost = 0, miss = 0, td = 0, tdBase = 0, tdN = 0, qdMax = '';
+    for (const p of P) { const q = Q[p.code] || {}, sh = +p.shares, c = +p.cost, px = q.price > 0 ? q.price : c / sh; if (!(q.price > 0)) miss++;
+      mv += px * sh; cost += c; const qd = dnorm(q.date); if (qd > qdMax) qdMax = qd; }
+    // 今天持股損益：最新交易日的漲跌 × 股數；那天才買進的，用（現價 × 股數 − 成本）
+    for (const p of P) { const q = Q[p.code] || {}, sh = +p.shares, c = +p.cost, qd = dnorm(q.date); if (!(q.price > 0) || !qdMax || qd !== qdMax) continue;
+      const fb = String(p.first_buy || '').slice(0, 10);
+      if (fb && fb >= qd) { td += q.price * sh - c; tdBase += c; tdN++; } else if (q.prev > 0) { td += (q.price - q.prev) * sh; tdBase += q.prev * sh; tdN++; } }
+    const un = mv - cost, unp = cost > 0 ? un / cost : NaN, tdp = tdBase > 0 ? td / tdBase : NaN;
+    const tdLab = !qdMax ? '今天持股損益' : qdMax === t.date ? '今天持股損益' : `${md(qdMax)} 持股損益`;
+    const A = O.account ? O.account() : null; let rel = '';
+    if (A && Number.isFinite(A.total) && Number.isFinite(A.start)) { const d = A.total - A.start, r = A.realized, gap = d - r - un;
+      rel = `<br>總資產 ${fmt(A.total, 0)} ＝ 現金 ${fmt(A.cash, 0)} ＋ 持股市值 ${fmt(mv, 0)}${A.short ? ` ＋ 放空部位 ${fmt(A.short, 0)}` : ''}；總資產 − 起始資金 ＝ <b class="${cls(d)}">${sgn(d)}</b> ＝ 已實現 ${sgn(r)} ＋ 未實現 ${sgn(un)}${Math.abs(gap) >= 1 ? ` ＋ 其他 ${sgn(gap)}（放空部位、帶入的真實持股等）` : ''}。`; }
+    return `<div class="phsum">
+      <div><small>持股市值</small><b>${fmt(mv, 0)}</b></div>
+      <div><small>總成本</small><b>${fmt(cost, 0)}</b></div>
+      <div class="phsu"><small>未實現損益</small><b class="${cls(un)}">${sgn(un)}</b><span class="${cls(un)}">${pct(unp, 2)}</span></div>
+      <div><small>${tdLab}</small><b class="${cls(td)}">${tdN ? sgn(td) : '—'}</b><span class="${cls(td)}">${tdN ? pct(tdp, 2) : ''}</span></div>
+    </div><p class="muted small phsumn">總成本＝買進金額＋買進手續費（和每張卡片的「目前損益」同一個口徑）；未實現損益＝持股市值 − 總成本，還沒扣賣出時的手續費和證交稅。${tdLab}＝每檔（最新價 − 前一天收盤）× 股數，當天才買的用（最新價 × 股數 − 成本）。${miss ? `有 ${miss} 檔查不到現價，先用成本價算。` : ''}${rel}</p>`;
+  }
+  function html() { return `<div id="phsumw">${sumHtml()}</div><div id="phold" class="phl">${inner()}</div>
+    <p class="muted small phnote">規則狀態標籤、日／週三線星星（紅＝翻多、綠＝翻空）、K 棒狀態和自選股同一套；點股票名稱在這頁開 K 線圖，點標籤看說明。<br>「持有」從第一次模擬買進的下一個交易日算起（今天有開盤就算一天），另外寫日曆天。「持有期間最高曾賺」＝持有期間最高價（已收盤的日 K 取收盤價；今天還沒收盤就和現價比，取高的，寫「今天盤中（還沒收盤）」）÷ <b>你的模擬平均成本（含手續費）</b>，照規則「賺過 30%／50% 後」的賣法看這個；但規則本身是用<b>照規則的買進價</b>（買點隔天開盤價，標籤「買點在 M/D，還沒賣」寫的那個價）算，兩者不一定一樣。<br>名稱旁的「買進時：…」是下單當下系統記錄的（那時有沒有買點），和卡片下面導師的持股分類（突破持股／急跌持股／自己判斷）不同。</p>`; }
+  let LAST = '', LASTS = '';
+  function paint() { const sw = document.getElementById('phsumw'); if (sw) { const s = sumHtml(); if (s !== LASTS || !sw.childElementCount) { LASTS = s; sw.innerHTML = s; } }
+    const el = document.getElementById('phold'); if (!el) return; const h = inner(); if (h === LAST && el.childElementCount) return; LAST = h; el.innerHTML = h; }
 
   function viewList() { return O.positions().filter(p => +p.shares > 0).map(p => ({ code: p.code, name: p.name })); }
   function init(opts) {
@@ -151,6 +179,6 @@
     setInterval(tick, 15000); document.addEventListener('visibilitychange', () => tick());
   }
   // 畫完整頁後呼叫：馬上用手上的資料畫，缺的／過期的再讀
-  function after() { LAST = ''; paint(); tick(true); }
-  G.PaperHold = { init, html, after, repaint: () => { LAST = ''; paint(); }, _H: H };
+  function after() { LAST = ''; LASTS = ''; paint(); tick(true); }
+  G.PaperHold = { init, html, after, repaint: () => { LAST = ''; LASTS = ''; paint(); }, _H: H };
 })(window);

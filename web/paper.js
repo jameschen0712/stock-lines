@@ -419,11 +419,16 @@
       <text x="${m.l}" y="${H - 4}" fill="#8391a3" font-size="10">${esc(pts[0].d)}</text><text x="${W - m.r}" y="${H - 4}" fill="#8391a3" font-size="10" text-anchor="end">${esc(pts.at(-1).d)}</text></svg>`;
   }
 
+  // 給持股總覽（paperhold.js）對帳用：和頁首「總資產／已實現」同一套算法
+  function acctSum() { const A0 = S && S.account; if (!A0) return null; const Q = S.quotes || {}, PA = S.positions || [];
+    const short = PA.filter(p => +p.shares < 0).reduce((a, p) => a + pv(p, Q[p.code] && Q[p.code].price), 0), val = PA.reduce((a, p) => a + pv(p, Q[p.code] && Q[p.code].price), 0);
+    const realized = (S.orders || []).filter(o => o.status === 'filled' && (o.side === 'sell' || o.side === 'cover')).reduce((a, o) => a + +o.pnl, 0);
+    return { cash: +A0.cash, start: +A0.start_cash, total: +A0.cash + val, short, realized }; }
   async function start() {
     try { const s = JSON.parse(sessionStorage.getItem('vtT')); if (s && !pre.get('buy') && !pre.get('sell')) T = { ...T, ...s }; } catch (e) {}
     STOCKS = await cachedStocks(() => all(() => sb.from('stocks').select('code,name,market').order('code'))).catch(() => []);
     OrdUI.pxBind({ get: pxFetch, auto: true });
-    PaperHold.init({ sb, positions: () => (S && S.positions) || [], quotes: () => (S && S.quotes) || {}, sell: sellc, sig: SIG, advice: code => { const P = S && S.pulse; if (!P) return undefined; const M = P.mentor; return M ? (M.rows.find(r => r.code === code) || null) : null; } }); // 持股卡片的規則標籤以導師的結論為準
+    PaperHold.init({ sb, positions: () => (S && S.positions) || [], quotes: () => (S && S.quotes) || {}, sell: sellc, sig: SIG, account: acctSum, advice: code => { const P = S && S.pulse; if (!P) return undefined; const M = P.mentor; return M ? (M.rows.find(r => r.code === code) || null) : null; } }); // 持股卡片的規則標籤以導師的結論為準
     await load();
     setInterval(() => { const t = new Date(Date.now() + 8 * 3600e3); const hm = t.toISOString().slice(11, 16), w = t.getUTCDay(); if (!document.hidden && w > 0 && w < 6 && hm >= '09:00' && hm < '13:31') load(); }, 120000);
   }

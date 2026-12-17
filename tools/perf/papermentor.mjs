@@ -119,11 +119,18 @@ for (const [k, lab, setup] of SCN) { console.log(`模擬頁：${lab}`); SC.noPla
       ok(/不是針對你個人的投資建議/.test(t), '結尾保留「不是針對你個人的投資建議」');
       ok(!/賣一半/.test(t) && !/今天建議的操作/.test(t) && !/每一檔今天怎麼做/.test(t), '舊的「今天建議的操作」「賣一半」都不見了');
       if (k === 'normal') ok(/開盤賣/.test(t) && /開盤買/.test(t) && (await p.$$('#vttoday [data-fill][data-fs=sell]')).length >= 1 && (await p.$$('#vttoday [data-fill][data-fs=buy]')).length >= 1, `有賣、有買、都有「帶入下單」（賣 ${(await p.$$('#vttoday .ord [data-fs=sell]')).length}、買 ${(await p.$$('#vttoday .ord [data-fs=buy]')).length}）`);
-      if (k === 'stop120') ok(/大盤跌破 120 日線 3%，照規則持股全部賣出/.test(t) && (await p.$$('#vttoday .ord [data-fs=sell]')).length === BASE.length, '大盤全賣：模擬持股全部列進開盤賣');
+      if (k === 'stop120') { ok(/大盤跌破 120 日線 3%，照規則持股全部賣出/.test(t) && (await p.$$('#vttoday .ord [data-fs=sell]')).length === BASE.length, '大盤全賣：模擬持股全部列進開盤賣');
+        const mt = await p.$eval('#vttoday .mentor', e => e.innerText); fs.writeFileSync(`${OUT}/paper_stop120_mentor.txt`, mt);
+        ok(!/：今天不用動/.test(mt) && !/^🟢/m.test(mt) && BASE.every(b => new RegExp(`${b.name}：[^\n]*開盤賣（`).test(mt)), '大盤全賣：導師建議每一檔都是 🔴「開盤賣（原因）」，沒有「今天不用動」');
+        ok(/已經列在上面的單（[^）]*開盤賣：[^）]*(測試|…等)/.test(mt), `大盤全賣：摘要那一行寫出股票名稱（${(mt.match(/已經列在上面的單（[^）]*）/) || [''])[0]}）`); }
       if (k === 'dip') ok(/急跌買進/.test(t) && (await p.$$('#vttoday .ord [data-fs=buy]')).length >= 5, '急跌買進：列出成交值前 10 大、用模擬現金算股數');
       if (k === 'noplan') ok(/開盤的單暫時算不出來/.test(t) && /找不到最新的收盤計畫/.test(t), '算不出來：顯示原因');
       if (k === 'empty') ok(/還沒有模擬持股/.test(t) && /開盤買/.test(t), '沒有持股：照樣列出要買的'); }
     await (await p.$('#vttoday')).screenshot({ path: `${OUT}/paper_${k}_${WD}.png` });
+    if (k === 'stop120') { const { p: q, ctx: c2 } = await page(WD); await q.goto('https://localhost:8443/'); await q.waitForFunction(() => { const e = document.querySelector('#brief .mentor'); return !!e; }, null, { timeout: 60000 }); await q.waitForTimeout(500);
+      const bt = await q.$eval('#brief', e => e.innerText); if (WD === 375) fs.writeFileSync(`${OUT}/today_stop120.txt`, bt); const mt = await q.$eval('#brief .mentor', e => e.innerText);
+      ok(/持股全部賣出/.test(bt) && !/：今天不用動/.test(mt) && !/^🟢/m.test(mt) && /已經列在上面的單（[^）]*開盤賣：/.test(mt), `[今日頁 ${WD}] 大盤全賣：導師建議沒有「今天不用動」、摘要寫出名稱（${(mt.match(/已經列在上面的單（[^）]*）/) || [''])[0]}）`);
+      await (await q.$('#brief')).screenshot({ path: `${OUT}/today_stop120_${WD}.png` }); await c2.close(); }
     await ctx.close(); } }
 SC.noPlan = false;
 

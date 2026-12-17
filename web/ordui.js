@@ -21,7 +21,7 @@
     const PEND = [...new Set((P.advice && P.advice.items || []).filter(x => x.pending && x.name).map(x => x.name))];
     const pendTxt = PEND.length ? `${PEND.join('、')} 盤中暫時碰到賣點，收盤還成立才算數` : '';
     const sells = ACT.filter(x => /sell/.test(x.kind) && x.name).map(x => x.name), dipB = ACT.some(x => x.kind === 'dipbuy'), mkS = ACT.some(x => x.kind === 'mkstop');
-    ORDSET = O ? { codes: new Set(O.sells.map(x => x.code)), dip: !!O.dip, day: OT.day } : null;
+    ORDSET = O ? { codes: new Set(O.sells.map(x => x.code)), why: new Map(O.sells.map(x => [x.code, x.why])), sells: O.sells.map(x => x.name), buys: O.dip ? O.dip.items.map(x => x.name) : [], dip: !!O.dip, day: OT.day } : null;
     const inOrd = x => !!ORDSET && (x.kind === 'mkstop' || x.kind === 'dipsell' || (x.kind === 'dipbuy' && ORDSET.dip) || (x.kind === 'brksell' && ORDSET.codes.has(x.code)));
     const ACT2 = ACT.filter(x => !inOrd(x)), nS = O ? O.sells.length : 0, nB = O ? O.stars.length + (O.dip ? O.dip.items.length : 0) : 0;
     const hl = O && (nS || nB) ? { level: 'red', text: `${OT.day}開盤：${[nS ? `賣 ${nS} 檔（${O.sells.slice(0, 4).map(x => x.name).join('、')}${nS > 4 ? '…' : ''}）` : '', nB ? `買 ${nB} 檔` : ''].filter(Boolean).join('、')}，單子在下面。${ACT2.length ? `另有 ${ACT2.length} 件提醒，看「導師建議」。` : ''}${pendTxt ? pendTxt + '。' : ''}` }
@@ -95,7 +95,12 @@
     const card = code => (P.cards || []).find(c => c.code === code);
     // 一句話由 shared/doctor.js 的 advise 產生（x.short），這裡不再自己拼，免得和詳細說明講的不一樣；下面是舊資料沒有 short 時的後備
     const inOrd = x => !!ORDSET && (x.kind === 'mkstop' || x.kind === 'dipsell' || (x.kind === 'dipbuy' && ORDSET.dip) || (x.kind === 'brksell' && !x.pending && ORDSET.codes.has(x.code)));
-    const today = x => { if (inOrd(x)) return x.kind === 'dipbuy' ? `已經列在上面的單（${ORDSET.day}開盤買）` : `已經列在上面的單（${ORDSET.day}開盤賣）`; /* 同一件事不講第二次；原因和細節還是可以點開看 */ if (x.short) return x.short;
+    // 同一件事不講第二次；原因和細節還是可以點開看。沒有股票名稱的那幾行（大盤全賣、急跌買進／出場）寫出是哪幾檔（超過 4 檔寫「…等 N 檔」）
+    const nm = L => L.length > 4 ? `${L.slice(0, 4).join('、')}…等 ${L.length} 檔` : L.join('、');
+    const ordWhy = c => { const w = ORDSET.why.get(c) || ''; return /120 日線/.test(w) ? `${w}，全部出場` : w; };
+    const today = x => { if (x.ordSell) return `${ORDSET.day}開盤賣（${ordWhy(x.code)}）`;
+      if (inOrd(x)) return x.kind === 'dipbuy' ? `已經列在上面的單（${ORDSET.day}開盤買${ORDSET.buys.length ? '：' + nm(ORDSET.buys) : ''}）` : !x.code && ORDSET.sells.length ? `已經列在上面的單（${ORDSET.day}開盤賣：${nm(ORDSET.sells)}）` : `已經列在上面的單（${ORDSET.day}開盤賣）`;
+      if (x.short) return x.short;
       if (x.kind === 'conc' || x.kind === 'trim') return '這檔占你持股比例偏高（提醒，不用賣）';
       if (x.kind === 'risk' || x.kind === 'sellsig') return '風險提醒（高檔爆量長黑），不是賣點，照規則續抱';
       if (x.kind === 'switch') return '今天可以賣出，換到強勢股';
@@ -116,7 +121,8 @@
         why: why + (c.ind && c.ind.state != null ? `。K 棒目前是「${ST4[c.ind.state]}」。` : '。') }; });
     // 「帶入下單」（只有 opt.fill）：照規則已經確認的個股賣點、又沒列在上面的單（例如更早就該賣的），才有股數可以帶
     const mSell = x => x.kind === 'brksell' && !x.pending && x.code && x.sh > 0 && !inOrd(x);
-    const ITEMS = A.items.filter(x => !(x.kind === 'ok' && extra.length)).concat(extra);
+    // 已經在開盤的單裡要賣的持股（大盤全賣、急跌出場、個股賣點，判斷用同一份 order）：個股那一行一律紅燈、寫「開盤賣（原因）」，不能再出現「今天不用動」
+    const ITEMS = A.items.filter(x => !(x.kind === 'ok' && extra.length)).concat(extra).map(x => x.code && ORDSET && ORDSET.why.has(x.code) && x.kind !== 'dipbuy' ? { ...x, level: 'red', ordSell: true, ...(x.kind === 'hold' || x.kind === 'ok' ? { title: `${x.name}：${ORDSET.day}開盤賣`, action: `照上面開盤的單，${ORDSET.day}開盤賣出（${ordWhy(x.code)}）。`, why: `這檔本身沒有出現個股賣點，但${ordWhy(x.code)}是整體規則，持股都要出場。` } : {}) } : x);
     const it = ITEMS.map(x => `<div class="adv a-${x.level}">
       <div class="at">${x.level === 'red' ? '🔴' : x.level === 'yellow' ? '🟡' : '🟢'} ${x.name ? esc(x.name) + '：' : ''}<b>${esc(today(x))}</b>${opt.fill && mSell(x) ? fillBtn(x.code, 'sell', x.sh, '照導師建議') : ''}</div>${opt.info && x.code ? opt.info(x.code) : ''}${(() => { const c = x.code && HC.find(c => c.code === x.code); return c && c.hold.refTxt ? `<div class="small muted">${esc(c.hold.refTxt)}</div>` : ''; })()}${x.caveat ? `<div class="small muted">※ ${esc(x.caveat)}</div>` : ''}
       <details><summary>怎麼做、為什麼？</summary>

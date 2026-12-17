@@ -155,4 +155,16 @@ console.log('十三、急跌觸發後第一個交易日：已經先買了 1 檔 
   ok(!M.order.dip, '讀不到歷史計畫（不確定觸發日）：不補'); }
 
 if (process.env.DUMP) for (const { name, M } of S) fs.writeFileSync(`${process.env.DUMP}/${name}.json`, JSON.stringify(M));
+console.log('十四、急跌買進：現金沒設定／現金 0／有設定（股數算不出來要說清楚，不默默不給股數）');
+{ const cards = [card('2303', '聯電', 50, 3000, { byRule: true })], pl = plan({ dipBuy: true, above60: false });
+  const A = common(run('dip_cash_unset', { plan: pl, cards, funds: { capital: 10000000, cash: null } }));
+  ok(A.M.order.dip && A.M.order.dip.noCash === 'unset' && A.M.order.dip.items.length === 10 && A.M.order.dip.items.every(x => !x.shares), '現金沒設定：名單 10 檔照列、不寫股數、noCash=unset');
+  ok(/你的導師模式還沒設定現金，股數算不出來：到<a href="#mentorBlock" class="gomentor">「導師模式設定」<\/a>填現金/.test(A.ord), '網頁急跌區塊寫「還沒設定現金」＋導師模式設定連結');
+  ok(/你的導師模式還沒設定現金/.test(A.tg), 'Telegram 也寫還沒設定現金');
+  const B = common(run('dip_cash_zero', { plan: pl, cards, funds: { cash: 0 } }));
+  ok(B.M.order.dip && B.M.order.dip.noCash === 'low' && B.M.order.dip.items.length === 10 && /導師模式設定的現金（先賣出後可用約 0 元）不夠買，股數算不出來/.test(B.ord), '現金 0：名單照列、寫「現金不夠買」＋連結');
+  const C = common(run('dip_cash_ok', { plan: pl, cards, funds: { cash: 2000000 } }));
+  ok(C.M.order.dip && !C.M.order.dip.noCash && C.M.order.dip.items.every(x => x.shares > 0) && !/股數算不出來/.test(C.ord) && /約 \d/.test(C.ord), '有設定現金：每檔都有「約 N 股」，沒有「算不出來」');
+  const pm = OrdUI.ordHtml({ ...B.P }, { noCash: () => '模擬帳戶的現金不夠買' }); ok(/模擬帳戶的現金不夠買/.test(pm) && !/gomentor/.test(pm), '模擬頁用自己的說明（不連到導師模式設定）'); }
+
 console.log(fails ? `\n有 ${fails} 項沒過` : '\n全部通過'); process.exit(fails ? 1 : 0);

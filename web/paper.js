@@ -174,7 +174,7 @@
       // 頂端一句話、開盤的單、導師建議：伺服器 shared/advice.js 算好的同一份（P.mentor，和今日頁、Telegram 相同）
       const hl = OrdUI.headline(P);
       body = OrdUI.topHtml(P, hl, 'vtPRefresh', '重新計算') + oneClickHtml(P) + OrdUI.watchHtml(P) +
-        OrdUI.ordHtml(P, { fill: true, noHold: '（還沒有模擬持股）', noPer: '模擬帳戶的現金和持股都是 0，所以沒寫股數。' }) +
+        OrdUI.ordHtml(P, { fill: true, noHold: '（還沒有模擬持股）', noPer: '模擬帳戶的現金和持股都是 0，所以沒寫股數。', noCash: O => `模擬帳戶的現金${O.avail0 != null ? `（先賣出後可用約 ${Math.max(0, O.avail0).toLocaleString('zh-TW')} 元）` : ''}不夠買，股數算不出來。` }) +
         OrdUI.mentorHtml(P, { info: holdInfo, cls: true, noHold: '還沒有模擬持股' }) +
         `<p class="muted small">「帶入下單」只會把股票、買賣和股數填進下面的下單區，不會自動成交；確認後按下單才算。模擬帳戶沒有預約單，下單一律用最新成交價馬上成交（規則是開盤成交，時間不同價格會有差）。</p>`;
     }

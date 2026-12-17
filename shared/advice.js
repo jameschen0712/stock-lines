@@ -176,6 +176,8 @@ export function mentor({ cards, plan, planHist, funds, now, closed, market, plan
   const order = { d: hasPlan ? plan.d : null, next, noPlan: !hasPlan, sells: sells.map(srow), ref: refs.map(srow), toDip: toDip.map(r => ({ code: r.code, name: r.name, shares: r.sh, ref: r.price, why: r.reason })),
     pend: rows.filter(r => r.pending).map(r => ({ code: r.code, name: r.name, why: r.reason })), nHold: rows.length, cash: cash != null ? Math.round(cash) : null, per: per && Math.round(per), equity: equity && Math.round(equity),
     mk: { ok: false, stop120, below60: !!mk && !mk.above60, known: !!mk }, exact: true, nNew: 0, stars: [], rest: [], nRest: 0, refOnly: [], nRef: 0, full: false, dip: null, txt: { foot: FOOT, lu: LU_NOTE, inexact: INEXACT } };
+  // 現金狀態（畫面用來說明股數為什麼算不出來）：unset＝導師模式沒設定現金；avail0＝先算賣出後的可用現金（買進前）
+  order.cashSet = cash != null; order.avail0 = avail != null ? Math.round(avail) : null;
   if (hasPlan) {
     const CA = candidates(plan), ok = !!mk && !stop120 && !!mk.above60; order.mk.ok = ok; order.exact = CA.exact; order.nNew = CA.list.length;
     const tag = x => ({ code: x.code, name: x.name, close: x.close, lu: x.lu, wk: x.wk, nw: x.nw, since: x.since });
@@ -187,9 +189,11 @@ export function mentor({ cards, plan, planHist, funds, now, closed, market, plan
     // 急跌買進（回測：先賣，再買成交值前 10 大、只排除仍持有的；轉成急跌持股的那幾檔算在名單裡、不重買）
     if (dipToday) { const TD = new Set([...toDip.map(r => r.code), ...dipHeldIn.map(r => r.code)]), slots = dipList.filter(z => !heldAfter.has(codeOf(z)) || TD.has(codeOf(z))), buyL = slots.filter(z => !TD.has(codeOf(z)));
       const pool = avail != null ? avail + [...toDip, ...dipHeldIn].reduce((a, r) => a + (r.price || 0) * r.sh, 0) : null, each = pool != null && pool > 0 ? Math.min(pool / Math.max(1, slots.length), avail / Math.max(1, buyL.length)) : null; let left = avail; // 每份照回測（現金＋已持有那幾份的市值）÷ 名單檔數；現金不夠分時改成現金平均分給要買的，不讓最後幾檔只剩零頭
-      const items = []; for (const z of buyL) { let sh = null; if (each != null) { const amt = Math.min(each, Math.max(0, left)); sh = Math.floor(amt / (z.close * (1 + FEE))) || null; if (sh) left -= sh * z.close * (1 + FEE); }
+      let items = []; for (const z of buyL) { let sh = null; if (each != null) { const amt = Math.min(each, Math.max(0, left)); sh = Math.floor(amt / (z.close * (1 + FEE))) || null; if (sh) left -= sh * z.close * (1 + FEE); }
         if (each != null && !sh) continue; items.push({ dip: true, code: z.code, name: z.name, close: z.close, shares: sh, limit: Math.round(z.close * 1.1 * 100) / 100 }); }
-      if (items.length) order.dip = { items, each: each && Math.round(each), nSlots: slots.length, nToDip: toDip.length, fill: dipFill || undefined, nHeld: dipHeldIn.length, start: dipStart }; }
+      // 股數算不出來（現金沒設定，或設定了但賣完之後可用現金連一股都買不到）：名單照列、不寫股數，並說清楚原因（不默默不給股數，也不默默整段不見）
+      let noCash = null; if (each == null || !items.length) { noCash = cash == null ? 'unset' : 'low'; left = avail; items = buyL.map(z => ({ dip: true, code: z.code, name: z.name, close: z.close, shares: null, limit: Math.round(z.close * 1.1 * 100) / 100 })); }
+      if (items.length) order.dip = { items, each: noCash ? null : each && Math.round(each), nSlots: slots.length, nToDip: toDip.length, fill: dipFill || undefined, nHeld: dipHeldIn.length, start: dipStart, noCash: noCash || undefined }; }
   }
   const nB = order.stars.length + (order.dip ? order.dip.items.length : 0);
   // ---------- 頂端一句話（檔數＝單子檔數） ----------

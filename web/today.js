@@ -30,7 +30,7 @@
   async function all(q) { const out = []; for (let f = 0; ; f += 1000) { const { data, error } = await q().range(f, f + 999); if (error) throw error; out.push(...data); if (data.length < 1000) break; } return out; }
   const api = demo ? {
     plan: () => fetch('demo/plan.json').then(r => r.json()),
-    dates: () => fetch('demo/index.json').then(r => r.json()).then(a => a.map(r => r.d)),
+    dates: () => fetch('demo/index.json').then(r => r.json()).then(a => { IXC = a.slice(-2).reverse(); return a.map(r => r.d); }),
     stocks: () => fetch('demo/stocks.json').then(r => r.json()),
     quotes: () => fetch('demo/quotes.json').then(r => r.json()),
     positions: async () => LS.get('demo_positions', null) ?? demoPositions(),
@@ -46,7 +46,7 @@
     tgCode: async code => LS.set('demo_tg', { linked: false, code }),
   } : {
     plan: async () => { const { data, error } = await sb.from('daily_plan_public').select('d,generated:data->generated,market:data->market,rules:data->rules,r20cut:data->r20cut,panicN:data->panicN,buys:data->buys,strong:data->strong,swing:data->swing,signals:data->signals,sells:data->sells').order('d', { ascending: false }).limit(1); if (error) throw error; return data[0] || null; }, // 觀察名單和內部狀態不給網頁（盤中檢查在伺服器）
-    dates: async () => { const { data, error } = await sb.from('index_daily').select('d').order('d', { ascending: false }).limit(80); if (error) throw error; return data.map(r => r.d).reverse(); },
+    dates: async () => { const { data, error } = await sb.from('index_daily').select('d,c').order('d', { ascending: false }).limit(80); if (error) throw error; IXC = data.slice(0, 2); return data.map(r => r.d).reverse(); }, // IXC：最後兩天的加權收盤（即時報價讀不到時頁首用）
     stocks: () => cachedStocks(() => all(() => sb.from('stocks').select('code,name,market').order('code'))),
     quotes: async codes => { const r = await authFetch(sb, '/api/quotes?codes=' + codes.join(',')); if (!r.ok) throw new Error('即時行情 ' + r.status); return r.json(); },
     positions: async () => { const { data, error } = await sb.from('positions').select('*').order('buy_date'); if (error) throw error; return data; },
@@ -108,7 +108,7 @@
   });
 
   // ---------- 狀態 ----------
-  let PULSE = null, PERR = '', PAT = 0, PLAN = null, DATES = [], NAMES = {}, POS = [], CAP = 1000000, Q = {}, QAT = null, QERR = '', timer = null, HIST = {}, RECENT = [], LIVEW = null, LIVEN = 0;
+  let PULSE = null, PERR = '', PAT = 0, PLAN = null, DATES = [], NAMES = {}, POS = [], CAP = 1000000, Q = {}, QAT = null, QERR = '', QLOAD = true, IXC = [], timer = null, HIST = {}, RECENT = [], LIVEW = null, LIVEN = 0;
   const RULE = r => (PLAN && PLAN.rules[r]) || { name: '自己買的', tp: null, maxDays: null };
 
   function phase(now) {
@@ -134,10 +134,21 @@
   const lotsFor = price => { const amt = CAP / SLOTS; const lots = Math.floor(amt / (price * 1000)); return lots >= 1 ? { lots, odd: 0, cost: lots * 1000 * price } : { lots: 0, odd: Math.floor(amt / price), cost: Math.floor(amt / price) * price }; };
   const qtyText = q => q.lots ? `${q.lots} 張` : `${q.odd} 股（零股）`;
 
+  // 指數報價（頁首、今日盤勢）：即時報價有價格就用；收盤後 Yahoo 即時報價有時讀不到指數 → 改用把脈結果裡的指數（伺服器另外抓的報價、日線收盤）
+  //   → 再不行用收盤資料（index_daily 最後兩天，只有加權）→ 計畫資料的加權收盤。盤中照舊用即時報價
+  const ymd = d => String(d || '').replace(/-/g, '');
+  function ixQ(code) {
+    const q = Q[code]; if (q && q.price) return q;
+    const pq = PULSE && PULSE.quotes && PULSE.quotes[code]; if (pq && pq.price) return { ...pq, date: ymd(pq.date), src: 'pulse' };
+    const m = PULSE && PULSE.market && PULSE.market[code]; if (m && m.price) return { price: m.price, prev: m.prev || null, date: ymd(m.date), src: 'close' };
+    if (code === 't00') { if (IXC.length && +IXC[0].c > 0) return { price: +IXC[0].c, prev: IXC[1] && +IXC[1].c > 0 ? +IXC[1].c : null, date: ymd(IXC[0].d), src: 'close' };
+      const mk = PLAN && PLAN.market; if (mk && mk.close) return { price: +mk.close, prev: null, date: ymd(mk.d || PLAN.d), src: 'close' }; }
+    return q || null;
+  }
   // ---------- 畫面 ----------
   function render() {
     const now = taipeiNow(), ph = phase(now), role = planRole(now);
-    const ix = Q.t00, mk = PLAN && PLAN.market;
+    const ix = ixQ('t00'), mk = PLAN && PLAN.market;
     const idxNow = ix && ix.price; const idxCh = ix && ix.prev ? idxNow / ix.prev - 1 : NaN;
     // 即時重新檢查預備名單
     const live = evalWatch(ph, role);
@@ -146,7 +157,7 @@
       <span>加權 <b class="${cls(idxCh)}">${fmt(idxNow ?? (mk && mk.close))}</b> ${Number.isFinite(idxCh) ? `<span class="${cls(idxCh)}">${pct(idxCh, 2)}</span>` : ''}</span>
       ${mk ? `<span>60 日線約 <b>${fmt(role === 'today' ? mk.thrNext : mk.ma60, 0)}</b>（${(idxNow ?? mk.close) < (role === 'today' ? mk.thrNext : mk.ma60) ? '<b class="dnc">大盤在線下</b>' : '<b class="upc">大盤在線上</b>'}）</span>` : ''}
       
-      <span class="muted small">計畫資料 ${PLAN ? PLAN.d : '—'}｜行情 ${QAT ? QAT : '—'}${QERR ? `｜<span class="err">${esc(QERR)}</span>` : ''}</span>
+      <span class="muted small">計畫資料 ${PLAN ? PLAN.d : '—'}｜行情 ${QAT ? QAT : QLOAD ? '讀取中…' : '—'}${ix && ix.src === 'close' && ix.date ? `｜指數用 ${+ix.date.slice(4, 6)}/${+ix.date.slice(6, 8)} 收盤` : ''}${QERR ? `｜<span class="err">${esc(QERR)}</span>` : ''}</span>
       <button id="refresh" class="ghost small">更新</button>`;
     $('#refresh').onclick = () => load(true);
     $('#capTxt').textContent = CAP >= 1e4 ? (+(CAP / 1e4).toFixed(1)).toLocaleString() + ' 萬' : fmt(CAP, 0);
@@ -227,7 +238,7 @@
   async function loadPulse(force) {
     if (!force && PULSE && Date.now() - PAT < 170e3) return; // 盤中每 3 分鐘重新把脈一次就夠（伺服器端另有快取）
     try { PULSE = await api.pulse(); PERR = ''; PAT = Date.now(); } catch (e) { PERR = '把脈失敗：' + (e.message || e); }
-    renderBrief();
+    renderBrief(); if (!(Q.t00 && Q.t00.price) || !(Q.o00 && Q.o00.price)) render(); /* 即時報價沒有指數：把脈結果裡有，頁首改用它 */
   }
 
   // ---------- 持股健檢：用三條線描述現況（不是回測過的賣出規則） ----------
@@ -296,7 +307,7 @@
 
   // ---------- 今日盤勢：加權、櫃買、均線位置、恐慌計數 ----------
   function renderMarket(now, ph, role, live) {
-    const el = $('#mkt'); const t = Q.t00, o = Q.o00, mk = PLAN && PLAN.market;
+    const el = $('#mkt'); const t = ixQ('t00'), o = ixQ('o00'), mk = PLAN && PLAN.market;
     const chg = x => x && x.price && x.prev ? x.price / x.prev - 1 : NaN;
     const today = role !== 'tomorrow' && t && t.date === now.date.replace(/-/g, '');
     const ct = chg(t), co = chg(o);
@@ -497,15 +508,16 @@
   async function load(force) {
     await loadLive();
     const codes = ['t00', 'o00', ...new Set([...OrdUI.list().map(x => x.code), ...(PLAN ? PLAN.buys.map(b => b.code) : []), ...POS.filter(p => !p.sell_date).map(p => p.code), ...(LIVEW && LIVEW.hits ? LIVEW.hits.map(h => h.w.code) : []), ...RECENT.flatMap(d => (d.buys || []).map(b => b.code))])].slice(0, 600);
-    try { const r = await api.quotes(codes); Q = r.quotes || {}; OrdUI.pxPut(Q); OrdUI.pxPaint(); /* 開盤的單的現價和這裡同一批 */ QAT = r.at ? new Date(r.at).toLocaleTimeString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false }) : null; QERR = r.failed ? `部分行情抓取失敗（${r.failed} 批）` : ''; }
+    QLOAD = true; try { const r = await api.quotes(codes); Q = r.quotes || {}; OrdUI.pxPut(Q); OrdUI.pxPaint(); /* 開盤的單的現價和這裡同一批 */ QAT = r.at ? new Date(r.at).toLocaleTimeString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false }) : null; QERR = r.failed ? `部分行情抓取失敗（${r.failed} 批）` : ''; }
     catch (e) { QERR = '即時行情讀取失敗：' + (e.message || e); }
-    render();
+    QLOAD = false; render();
   }
   async function start() {
     $('#pDate').value = taipeiNow().date;
     OrdUI.pxBind({ get: codes => api.quotes(codes), auto: false }); // 開盤的單的現價：今日頁每 60 秒的行情更新會順便帶（load），不另外開計時器
     if (window.StratOps) StratOps.init(sb);
     if (window.MentorUI && sb) MentorUI.init(sb);
+    window.addEventListener('mentorcash', () => loadPulse(true)); // 導師模式設定存了現金：開盤的單馬上重算股數
     try {
       const [plan, dates, stocks, cap] = await Promise.all([api.plan(), api.dates(), api.stocks().catch(() => []), api.capital()]);
       PLAN = plan; DATES = dates; CAP = cap; stocks.forEach(s => NAMES[s.code] = s.name);

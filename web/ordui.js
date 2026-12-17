@@ -4,6 +4,7 @@
 //   fill: true        每一筆買、賣旁邊加「帶入下單」按鈕（data-fill 代號、data-fs buy/sell、data-sh 股數、data-note 備註），按鈕行為由頁面自己綁
 //   noHold: '…'       沒有持股時的說明（預設「還沒有登記持股」）
 //   noPer: '…'        沒有資金設定時的說明
+//   noCash: O => html 股數算不出來（現金沒設定／不夠買）時的說明；預設是今日頁的「到『導師模式設定』填現金」＋連結（模擬頁自己給）
 //   info: code => html 導師建議每一檔下面多一行（模擬頁放損益、占比、K 棒狀態）
 //   cls: true         每一檔類別旁邊加「改」（頁面用 bindCls 綁儲存方式）
 (function () {
@@ -23,14 +24,20 @@
   }
 
   // ---------- 開盤的單（收盤後看一張單、前一晚掛預約單、隔天開盤成交） ----------
-  let ORDLIST = [];
+  let ORDLIST = [], PLAND = ''; // PLAND：這張單的計畫日（YYYYMMDD），行情日＝計畫日時現價就是單子上的收盤，不再重複
   const lotTxt = sh => sh >= 1000 ? `${Math.floor(sh / 1000)} 張${sh % 1000 ? ` ${sh % 1000} 股` : ''}` : `${sh} 股（零股）`;
   // 「帶入下單」按鈕（只有 opt.fill 才畫）：只把代號、買賣、股數填進頁面的下單區，不會成交
   const fillBtn = (code, fs, sh, note) => ` <button type="button" class="small ordfill" data-fill="${esc(code)}" data-fs="${fs}" data-sh="${+sh}" data-note="${esc(note)}">帶入下單</button>`;
   // P.marketOpen 是「今天有開盤」（Telegram 也拿它判斷今天休市），收盤後仍是 true；畫面要的「現在是盤中」另外看伺服器算的時間
   const liveNow = P => !!(P && P.marketOpen && P.now && P.now.hm >= '09:00' && P.now.hm < '13:30');
+  // 今日頁的「導師模式設定」（index.html 的 #mentorBlock，摺疊區塊）：點了展開並捲過去，不換頁
+  const GOSET = '<a href="#mentorBlock" class="gomentor">「導師模式設定」</a>';
+  const cashFix = (O, why) => why === 'unset' ? `你的導師模式還沒設定現金，股數算不出來：到${GOSET}填現金。`
+    : `導師模式設定的現金${O.avail0 != null ? `（先賣出後可用約 ${fmt(Math.max(0, O.avail0), 0)} 元）` : ''}不夠買，股數算不出來：如果現金不對，到${GOSET}更新。`;
+  if (typeof document !== 'undefined' && document.addEventListener) document.addEventListener('click', e => { const a = e.target && e.target.closest && e.target.closest('a.gomentor'); if (!a) return;
+    const b = document.getElementById('mentorBlock'); if (!b) return; e.preventDefault(); b.open = true; b.scrollIntoView({ behavior: 'smooth', block: 'start' }); const i = document.getElementById('mCash'); if (i) setTimeout(() => i.focus({ preventScroll: true }), 400); });
   function ordHtml(P, opt = {}) {
-    ORDLIST = []; const M = P && P.mentor; if (!M || !M.order) return P && P.error ? `<section class="card"><b>🧾 開盤的單暫時算不出來</b><p class="small muted" style="word-break:break-all">${esc(P.error)}</p></section>` : '';
+    ORDLIST = []; PLAND = P && P.mentor && P.mentor.order && P.mentor.order.d ? String(P.mentor.order.d).replace(/-/g, '') : ''; const M = P && P.mentor; if (!M || !M.order) return P && P.error ? `<section class="card"><b>🧾 開盤的單暫時算不出來</b><p class="small muted" style="word-break:break-all">${esc(P.error)}</p></section>` : '';
     const O = M.order, T = M.T, day = M.day;
     const tags = x => [x.since ? `<span class="muted">${x.since === 'earlier' ? '買點更早就出現，今天又創新高' : `買點在 ${+x.since.slice(5, 7)}/${+x.since.slice(8, 10)}，今天又創新高`}</span>` : '', x.lu ? '<b class="olu">今天收盤漲停</b>' : '', x.wk === 1 ? '<b class="upc">週三線✓</b>' : x.wk === 0 ? '<span class="dnc">週三線✗</span>' : '', x.nw || x.wk === -1 ? '<span class="onw">新股</span>' : ''].filter(Boolean).join('｜');
     const put = x => { if (!ORDLIST.some(y => y.code === x.code)) ORDLIST.push({ code: x.code, name: x.name }); }; // 上一檔／下一檔照卡片由上到下：先賣後買
@@ -53,11 +60,14 @@
     let brk = '', nBuy = O.stars.length + (O.dip ? O.dip.items.length : 0);
     if (!O.mk.known) brk = `<p class="muted ordnone">${O.noPlan ? '最新收盤計畫讀不到，先不列。' : '大盤資料還沒更新，先不列。'}</p>`;
     else if (!O.mk.ok) brk = `<p class="ordwarn">${O.mk.stop120 ? '大盤濾網沒過（加權跌破 120 日線 3%）' : '大盤濾網沒過（加權在季線下）'}，照規則${esc(day)}不買突破買點。</p>` + (O.nRef ? `<details class="ordmore"><summary>只供參考的名單 ${O.nRef} 檔（不買）</summary>${O.refOnly.map(x => buyRow(x, false)).join('')}${O.nRef > O.refOnly.length ? `<p class="muted small">只列成交值最大的 ${O.refOnly.length} 檔。</p>` : ''}</details>` : '');
-    else if (O.stars.length) brk = `<p class="muted small">照成交值大的先買，補到 10 檔；<b class="upc">★</b> 是照策略會買的。${O.per ? '' : opt.noPer || '還沒設定資金，所以沒寫股數（按右上角「資金」設定，每檔會照 1/10 算）。'}</p>` + O.stars.map(x => buyRow(x, true)).join('');
+    else if (O.stars.length) brk = `<p class="muted small">照成交值大的先買，補到 10 檔；<b class="upc">★</b> 是照策略會買的。${O.per ? '' : opt.noPer || `還沒設定資金，所以沒寫股數：到${GOSET}填現金（或按右上角「資金」設定總資金），每檔會照 1/10 算。`}</p>` + O.stars.map(x => buyRow(x, true)).join('');
     else brk = `<p class="muted ordnone">${O.nNew ? `這次收盤有符合買進條件的股票，但${O.full ? '你的 10 檔名額已經滿了' : '現金不夠再買一檔'}，照規則不買。` : '這次收盤沒有符合買進條件的股票。'}</p>`;
     if (O.mk.ok && O.nRest) brk += `<details class="ordmore"><summary>其他符合買進條件的 ${O.nRest} 檔（名額滿了，照規則不買）</summary>${O.rest.map(x => buyRow(x, false)).join('')}${O.nRest > O.rest.length ? `<p class="muted small">只列成交值最大的 ${O.rest.length} 檔。</p>` : ''}</details>`;
+    // 股數算不出來時說清楚原因（不默默不給股數）：現金沒設定 → 到導師模式設定填；設定了但賣完後可用現金不夠 → 提醒確認現金
+    const cashMsg = why => opt.noCash ? opt.noCash(O, why) : cashFix(O, why);
+    if (O.mk.ok && !O.stars.length && O.nNew && !O.full && O.cashSet) brk += `<p class="small ordwarn">${cashMsg('low')}</p>`;
     let buy = `<h5 class="ordsub2">突破買點${O.stars.length ? ` <span class="count">${O.stars.length} 檔</span>` : ''}</h5>${brk}`;
-    if (O.dip) buy += `<h5 class="ordsub2">急跌買進 <span class="count">${O.dip.items.length} 檔</span></h5>${O.dip.fill ? `<p class="ordwarn">急跌買進第一天：補滿名單，已持有 ${O.dip.nHeld} 檔（${O.dip.start ? +O.dip.start.slice(5, 7) + '/' + +O.dip.start.slice(8, 10) + ' 收盤觸發，' : ''}第一天之後不再加買）。</p>` : ''}<p class="small muted">大盤比季線低 10% 以上：空手的錢平均買成交值前 10 大${O.dip.nToDip ? `（其中 ${O.dip.nToDip} 檔已持有、轉成急跌持股，不重買）` : ''}，等大盤站回季線再全部賣。</p>` + O.dip.items.map(x => row(x, { base: x.close, sub: '急跌買進', qty: x.shares ? '約 ' + lotTxt(x.shares) : '', px: `收盤 ${fmt(x.close)}`, act: 'buy', fill: x.shares ? ['buy', x.shares, '照開盤的單（急跌買進）'] : null })).join('');
+    if (O.dip) buy += `<h5 class="ordsub2">急跌買進 <span class="count">${O.dip.items.length} 檔</span></h5>${O.dip.fill ? `<p class="ordwarn">急跌買進第一天：補滿名單，已持有 ${O.dip.nHeld} 檔（${O.dip.start ? +O.dip.start.slice(5, 7) + '/' + +O.dip.start.slice(8, 10) + ' 收盤觸發，' : ''}第一天之後不再加買）。</p>` : ''}<p class="small muted">大盤比季線低 10% 以上：空手的錢平均買成交值前 10 大${O.dip.nToDip ? `（其中 ${O.dip.nToDip} 檔已持有、轉成急跌持股，不重買）` : ''}，等大盤站回季線再全部賣。</p>` + (O.dip.noCash ? `<p class="ordwarn ordnocash">${cashMsg(O.dip.noCash)}</p>` : '') + O.dip.items.map(x => row(x, { base: x.close, sub: '急跌買進', qty: x.shares ? '約 ' + lotTxt(x.shares) : '', px: `收盤 ${fmt(x.close)}`, act: 'buy', fill: x.shares ? ['buy', x.shares, '照開盤的單（急跌買進）'] : null })).join('');
     const anyBuyRow = O.stars.length || (O.dip && O.dip.items.length) || (O.mk.ok && O.nRest) || (!O.mk.ok && O.nRef);
     if (anyBuyRow) buy += `<details class="ordwhy small muted"><summary>現價比收盤漲多少只供參考，不是不買的理由；漲停買不到就放棄。<span class="ordwhyq">為什麼？</span></summary><p>現價比收盤漲多少只供參考，不是不買的理由：回測 2016–2026，隔天開盤比收盤高 1%～8% 就放棄的做法，沒有一個門檻在前後兩段（2016–20、2021–26）都比較好；開得越高的單比較常賠，但約兩成賺 50% 以上的大贏家也是開高 2% 以上買到的。收盤漲停的買點，隔天開盤平均再跳空約 2.4%～2.9%，約 7% 開盤就漲停買不到。漲停買不到就放棄。</p></details>`;
     return `<div class="ord"><h3 class="ordt">🧾 ${esc(T.title)}</h3>
@@ -90,8 +100,11 @@
     const isUp = L.up && px >= L.up - 1e-9, isDn = L.dn && px <= L.dn + 1e-9;
     const d = qDate(q), lab = live ? '現價' : today ? '今天收盤' : d ? `${+d.slice(4, 6)}/${+d.slice(6, 8)} 收盤` : '最新';
     const vs = Number.isFinite(base) && base > 0 ? '比收盤' : '比昨收';
-    const lim = fs === 'buy' && isUp ? (live ? '<b class="olu">漲停買不到</b>' : today ? '<span class="olu">收盤漲停</span>' : '')
-      : fs === 'sell' && isDn ? (live ? '<b class="odn">跌停賣不掉</b>' : today ? '<span class="odn">收盤跌停</span>' : '') : '';
+    // 收盤後：行情日就是計畫日（或價格和單子上的收盤一樣）→ 單子那一格已經寫「收盤 X」，這裡不再重複、也不寫「比收盤 +0.00%」，只留漲停／跌停標示
+    const same = !live && Number.isFinite(base) && base > 0 && ((PLAND && d === PLAND) || Math.abs(px - base) < 1e-9);
+    const lim = fs === 'buy' && isUp ? (live ? '<b class="olu">漲停買不到</b>' : today || same ? '<span class="olu">收盤漲停</span>' : '')
+      : fs === 'sell' && isDn ? (live ? '<b class="odn">跌停賣不掉</b>' : today || same ? '<span class="odn">收盤跌停</span>' : '') : '';
+    if (same) return lim;
     return `${lab} <b>${fmt(px)}</b> <span class="${cls(ch)}">${vs} ${pct(ch, 2)}</span>${lim ? ' ' + lim : ''}`;
   }
   function pxPaint(root = document) { root.querySelectorAll('[data-opx]').forEach(e => { const h = pxCell(e.dataset.opx, e.dataset.ofs, e.dataset.ob != null ? +e.dataset.ob : null); if (e.innerHTML !== h) e.innerHTML = h; }); }

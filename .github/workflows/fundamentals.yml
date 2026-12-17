@@ -1,0 +1,112 @@
+name: 基本面歷史資料（543 選股回測用，手動）
+# 抓上市＋上櫃普通股 2014 年起的：本益比／殖利率／股價淨值比（證交所、櫃買）、季報（公開資訊觀測站彙總報表）、除權息股利，
+# 每年一個 gzip CSV，commit 到 data/fund/（研究用，不影響網站）。不需要任何金鑰。說明見 data/fund/README.md。
+# 可以重跑：已經抓到的日子／季別會略過，只補缺的（force=true 才全部重抓）。
+on:
+  workflow_dispatch:
+    inputs:
+      part:
+        description: '要抓哪一類：probe（先試來源，約 3 分鐘）｜valuation 本益比殖利率淨值比｜financials 季報｜dividends 除權息｜all 三類同時'
+        type: choice
+        options: [probe, valuation, financials, dividends, all]
+        default: probe
+      segments:
+        description: '年份分段，逗號分隔，每段同時跑一個工作（例：2014-2018,2019-2022,2023-2026；只補一年就填 2019-2019）。probe 只看第一段的起年'
+        default: '2014-2018,2019-2022,2023-2026'
+      freq:
+        description: 'valuation 用：month＝每月最後一個交易日（建議）｜day＝每個交易日（很慢，一段最多 4 年）'
+        type: choice
+        options: [month, day]
+        default: month
+      force:
+        description: '已經有的也重抓'
+        type: boolean
+        default: false
+      gap_ms:
+        description: '同一網站兩次請求最少間隔（毫秒，另加 0～2 秒隨機），被擋就調大'
+        default: '4000'
+permissions:
+  contents: write
+concurrency: { group: fund-history, cancel-in-progress: false }
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      jobs: ${{ steps.p.outputs.jobs }}
+    steps:
+      - id: p
+        env: { PART: '${{ inputs.part }}', SEGS: '${{ inputs.segments }}' }
+        run: |
+          S=$(echo "$SEGS" | tr -d ' ' | tr ',' '\n' | grep -E '^[0-9]{4}-[0-9]{4}$' | jq -R . | jq -cs .)
+          [ "$S" != "[]" ] || { echo "segments 格式不對"; exit 1; }
+          case "$PART" in
+            all) P='["valuation","financials","dividends"]' ;;
+            probe) P='["probe"]'; S=$(echo "$S" | jq -c '.[:1]') ;;
+            *) P="[\"$PART\"]" ;;
+          esac
+          J=$(jq -cn --argjson p "$P" --argjson s "$S" '[$p[] as $a | $s[] as $b | {part:$a, seg:$b}]')
+          echo "工作：$J"; echo "jobs=$J" >> "$GITHUB_OUTPUT"
+
+  fetch:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.jobs) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - name: 解析程式離線測試
+        run: node tools/fund/test_parse.mjs
+      - name: 抓資料（${{ matrix.part }} ${{ matrix.seg }}）
+        env: { FUND_GAP_MS: '${{ inputs.gap_ms }}' }
+        run: |
+          A=$(echo "${{ matrix.seg }}" | cut -d- -f1); B=$(echo "${{ matrix.seg }}" | cut -d- -f2)
+          mkdir -p work out; cp -r data/fund/. work/ 2>/dev/null || true   # 已有的資料：只補缺的
+          if [ "${{ matrix.part }}" = probe ]; then node tools/fund/fetch.mjs probe $A 1 --out work; cp -r work/probe out/; exit 0; fi
+          F=""; [ "${{ inputs.force }}" = true ] && F="--force"
+          node tools/fund/fetch.mjs ${{ matrix.part }} $A $B --out work --freq ${{ inputs.freq }} --budget 325 $F
+          D=${{ matrix.part }}; [ "$D" = valuation ] && [ "${{ inputs.freq }}" = day ] && D=valuation_daily
+          mkdir -p out/$D; for y in $(seq $A $B); do cp work/$D/$y.* out/$D/ 2>/dev/null || true; done
+          [ -d work/raw ] && cp -r work/raw out/ || true
+          ls -laR out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: 'fund-${{ matrix.part }}-${{ matrix.seg }}', path: 'out/', retention-days: 7, if-no-files-found: warn }
+
+  commit:
+    needs: fetch
+    if: ${{ always() && needs.fetch.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - uses: actions/download-artifact@v4
+        with: { path: parts, merge-multiple: true }
+      - name: 併入 data/fund（新檔列數少於舊檔 95% 就不覆蓋，避免抓壞的蓋掉好的）
+        run: |
+          mkdir -p data/fund; ls -laR parts || true
+          for d in raw probe; do [ -d parts/$d ] && mkdir -p data/fund/$d && cp parts/$d/* data/fund/$d/ || true; done
+          for f in parts/*/*.csv.gz; do
+            [ -e "$f" ] || continue
+            sub=$(basename $(dirname "$f")); y=$(basename "$f" .csv.gz); old=data/fund/$sub/$y.csv.gz; mkdir -p data/fund/$sub
+            n=$(zcat "$f" | wc -l); o=0; [ -e "$old" ] && o=$(zcat "$old" | wc -l)
+            if [ "$n" -ge $(( o * 95 / 100 )) ]; then cp "$f" "$old"; cp "parts/$sub/$y.status.json" data/fund/$sub/ 2>/dev/null || true; echo "$sub $y：$o → $n 列"
+            else echo "::warning::$sub $y 新抓的只有 $n 列（舊檔 $o 列），不覆蓋"; fi
+          done
+          # 整年都失敗（沒有 csv）只留 status，讓檢查看得到失敗原因
+          for s in parts/*/*.status.json; do [ -e "$s" ] || continue; sub=$(basename $(dirname "$s")); b=$(basename "$s" .status.json); [ -e "data/fund/$sub/$b.csv.gz" ] || cp "$s" data/fund/$sub/; done
+      - name: 算衍生指標＋檢查（結果存成 data/fund/check.txt）
+        run: |
+          node tools/fund/build.mjs data/fund || true
+          node tools/fund/check.mjs data/fund > data/fund/check.txt 2>&1 || true; cat data/fund/check.txt
+      - run: |
+          git config user.name "gumai-bot" && git config user.email "bot@users.noreply.github.com"
+          git add data/fund
+          if git diff --cached --quiet; then echo "沒有變更"; exit 0; fi
+          git commit -qm "基本面歷史資料（${{ inputs.part }}：${{ inputs.segments }}）"
+          for i in 1 2 3; do git pull -q --rebase && git push -q && exit 0; sleep 20; done; exit 1

@@ -47,6 +47,8 @@
   const pre = new URLSearchParams(location.search); if (pre.get('buy')) T.code = pre.get('buy'); if (pre.get('sell')) { T.code = pre.get('sell'); T.side = 'sell'; } if (pre.get('short')) { T.code = pre.get('short'); T.side = 'short'; }
 
   let PAT = 0;
+  // K 線圖彈窗（StockViewer）裡用小下單視窗成交後，最上層會收到 paperorder 事件：重讀帳戶，持股和現金馬上更新
+  addEventListener('paperorder', () => { setTimeout(() => load(true), 300); });
   async function load(force) {
     const keepPulse = S && S.pulse;
     try { S = await api('GET'); } catch (e) { $('#vt').innerHTML = `<p class="err block">${esc(e.message)}</p>`; return; }

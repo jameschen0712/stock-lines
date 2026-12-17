@@ -410,3 +410,15 @@ details.block.fold{padding-top:12px;padding-bottom:12px}details.fold[open]>summa
 .wundo .wux{flex:none;background:none;border:0;color:#94a3b8;padding:6px 8px;cursor:pointer}
 @media (min-width:700px){.wundo{bottom:24px}}
 .lhead .lh3{white-space:nowrap;font-size:11px}#wsugg .mk{white-space:nowrap;flex:none}
+/* 模擬投資頁：開盤的單＋導師建議的「帶入下單」、一鍵照導師建議做（web/ordui.js、web/paper.js；今日頁不會出現這些） */
+.ordr .ordfill{display:block;margin:4px 0 0 auto;padding:3px 10px}
+.adv .ordfill{margin-left:8px;vertical-align:middle;font-weight:400}
+.vtoc{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;margin:0 0 10px}.vtoc button{font-weight:700}.vtoc .ordwarn{color:#fcd34d}
+.vtbox.vtwide{width:min(680px,100%)}
+.occ{width:100%;font-size:13.5px}.occ td,.occ th{padding:6px 6px;vertical-align:top}.occ td:nth-child(n+3),.occ th:nth-child(n+3){text-align:right;white-space:nowrap}.occ tr.dim td{opacity:.65}
+.occsum{margin-top:8px}.occsum td:first-child{width:6em}
+@media (max-width:480px){.occ{font-size:12.5px}.occ td,.occ th{padding:5px 3px}}
+.ordwl{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;margin:0 0 10px}.ordwll{margin:4px 0 8px;padding-left:1.2em;line-height:1.7}
+.ocl{margin:8px 0;border-top:1px solid #2a2342}.ocr{padding:7px 2px;border-bottom:1px solid #2a2342;font-size:14px;line-height:1.5}.ocr.dim{opacity:.7}
+.ocr1,.ocr2{display:flex;justify-content:space-between;gap:10px;align-items:baseline}.ocr1>b,.ocr2>span:last-child{white-space:nowrap;text-align:right}.ocr2{font-size:12.5px}.ocr2>span:first-child{min-width:0}.ocr3{font-size:12.5px}
+.occr td:last-child,.occr th:last-child{white-space:normal;text-align:left}

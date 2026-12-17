@@ -7,9 +7,10 @@
 // 需要 Cloudflare 環境變數 SUPABASE_SERVICE_KEY（由網站管理者自己填）。使用者只能讀自己的資料，寫入一律經過這裡。
 import * as Y from '../../shared/yahoo.js';
 import { getUser } from '../../shared/edgeauth.js';
-import { vdb, taipei, marketOpen, fill, processPending, signalOf, snapshot, fee, posValue, keepRatio, KEEP } from '../../shared/vtrade.js';
+import { vdb, taipei, marketOpen, fill, processPending, signalOf, snapshot, fee, posValue, keepRatio, KEEP, limits } from '../../shared/vtrade.js';
 import { checkup } from '../../shared/gather.js';
 import stats from '../../web/data/stats.json';
+import { orderOf, PLAN_SEL } from '../../shared/order.js';
 import '../../shared/livesig.js';
 
 const URL_ = 'https://diifvlgkysbikxqkvnxc.supabase.co';
@@ -63,19 +64,29 @@ export async function onRequestGet({ request, env, waitUntil }) {
     }
     // 速度：能平行的都平行；病歷卡（最慢）另外用 ?pulse=1 載入，頁面先出來
     const PLANSEL = 'd,market:data->market,buys:data->buys,watch:data->watch,rules:data->rules,strong:data->strong,swing:data->swing';
-    const wantPulse = !!url.searchParams.get('pulse');
+    const wantPulse = !!url.searchParams.get('pulse'); let planErr = null;
     const [acct, seasons, adm, planRow] = await Promise.all([
       activeAcct(D, u.id),
       wantPulse ? [] : D.get(`vt_accounts?select=id,season,start_cash,cash,started_at,ended_at,active&user_id=eq.${u.id}&order=season`),
       wantPulse ? [] : D.get(`vt_admins?select=user_id&user_id=eq.${u.id}`).catch(() => []),
-      D.get(`daily_plan?select=${PLANSEL}&order=d.desc&limit=1`).then(r => r[0]).catch(() => null),
+      // 模擬持股的導師建議（?pulse=1）和「今日」頁的 /api/pulse 讀同一份 daily_plan_public（要 strat：大盤濾網、急跌買進、突破新高名單）
+      wantPulse ? D.get(`daily_plan_public?select=${PLAN_SEL},watch:data->watch&order=d.desc&limit=1`).then(r => r[0] || null).catch(e => { planErr = '讀取最新計畫失敗：' + String(e && e.message || e).slice(0, 300); return null; })
+        : D.get(`daily_plan?select=${PLANSEL}&order=d.desc&limit=1`).then(r => r[0]).catch(() => null),
     ]);
     if (wantPulse) {
       if (!acct) return json({ pulse: null });
-      const pos = (await D.get(`vt_positions?select=*&account_id=eq.${acct.id}`)).filter(p => +p.shares > 0); // 放空部位不做病歷卡
-      if (!pos.length) return json({ pulse: null });
-      try { return json({ pulse: await checkup(pos.map(p => ({ code: p.code, shares: +p.shares, buy_price: +p.cost / +p.shares, buy_date: p.first_buy })), [], { stats, plan: planRow, chips: false, peers: false }) }); }
-      catch (e) { return json({ pulse: { error: e.message } }); }
+      const [pos0, buys] = await Promise.all([D.get(`vt_positions?select=*&account_id=eq.${acct.id}`), D.get(`vt_orders?select=code,note,filled_d&account_id=eq.${acct.id}&side=eq.buy&status=eq.filled&order=created_at.desc&limit=500`).catch(() => [])]);
+      const pos = pos0.filter(p => +p.shares > 0); // 放空部位不做病歷卡
+      // 和「今日」頁一樣用備註分辨：這檔從第一次買進以來每一筆都是照導師／開盤的單買的 → 照規則買的（沒有「只能當參考」）；照「急跌買進」買的 → 急跌部位（大盤站回季線才賣）
+      const noteOf = p => { const B = buys.filter(o => o.code === p.code && (!p.first_buy || !o.filled_d || o.filled_d >= p.first_buy));
+        return [B.length && B.every(o => /導師|開盤的單/.test(o.note || '')) ? '導師' : '', B.some(o => /急跌/.test(o.note || '')) ? '急跌' : ''].join(' '); };
+      try {
+        // 沒有持股也照算：大盤濾網、急跌買進、要買哪幾檔（用模擬現金）
+        const r = await checkup(pos.map(p => ({ code: p.code, shares: +p.shares, buy_price: +p.cost / +p.shares, buy_date: p.first_buy, note: noteOf(p) })), [], { stats, plan: planRow, chips: false, peers: false });
+        // 「開盤的單」：shared/order.js 同一套，持股換成模擬持股、資金換成模擬現金（每檔＝（現金＋持股市值）÷ 10）
+        const { order, orderErr } = orderOf({ plan: planRow, r, funds: { cash: +acct.cash }, planErr });
+        return json({ pulse: { ...r, order, orderErr }, acct: acct.id });
+      } catch (e) { return json({ pulse: { error: e.message } }); }
     }
     // 各期結束時的資產：每一期最後一筆資產紀錄
     if (seasons.length) { const ids = seasons.filter(x => !x.active).map(x => x.id); if (ids.length) { const E = await D.get(`vt_equity?select=account_id,d,total&account_id=in.(${ids.join(',')})&order=d.desc`).catch(() => []); for (const x of seasons) { const e = E.find(y => y.account_id === x.id); if (e) { x.end_total = +e.total; x.end_d = e.d; } else if (!x.active) x.end_total = +x.cash; } } }
@@ -179,8 +190,9 @@ export async function onRequestPost({ request, env }) {
       const px = q.price || q.prev; if (!px) return json({ error: `${code} 目前沒有成交價` }, 400);
       const open = marketOpen(q, now);
       // 漲停買不到、跌停賣不掉（和真的一樣；收盤後以最後一筆成交價判斷）
-      if ((side === 'buy' || side === 'cover') && q.limitUp && px >= q.limitUp) return json({ error: `${q.name} 現在漲停（${q.limitUp}），買不到` }, 400);
-      if ((side === 'sell' || side === 'short') && q.limitDown && px <= q.limitDown) return json({ error: `${q.name} 現在跌停（${q.limitDown}），賣不掉` }, 400);
+      const LM = limits(q); // 報價沒給漲跌停價時，照昨收 ±10%、升降單位自己算
+      if ((side === 'buy' || side === 'cover') && LM.up && px >= LM.up) return json({ error: `${q.name} 現在漲停（${LM.up}），買不到` }, 400);
+      if ((side === 'sell' || side === 'short') && LM.dn && px <= LM.dn) return json({ error: `${q.name} 現在跌停（${LM.dn}），賣不掉` }, 400);
       const r = await fill(D, acct, base, px, now);
       if (r.cancel) return json({ error: r.cancel }, 400);
       const [o] = await D.insert('vt_orders', [{ ...base, ...r, reason: `${open ? '盤中' : '最新成交價'} ${q.hm || now.hm} 以 ${px} 成交` }]);

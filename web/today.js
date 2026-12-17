@@ -200,22 +200,9 @@
     const P = PULSE, pf = P.portfolio, h = P.headline;
     const cards = P.cards.filter(c => !c.error && c.hold);
     const bad = P.cards.filter(c => c.error);
-    // 一句話總結：導師有要處理的事就講要處理的事，不再說「不用動作」
-    const ACT = (P.advice && P.advice.items || []).filter(x => (x.level === 'red' || x.level === 'yellow') && x.kind !== 'ok' && x.kind !== 'hold' && x.kind !== 'conc' && !x.pending); // 「偏集中」只是提醒、盤中暫時碰到賣點還沒收盤確認：都不算要處理的事
-    const PEND = [...new Set((P.advice && P.advice.items || []).filter(x => x.pending && x.name).map(x => x.name))];
-    const pendTxt = PEND.length ? `${PEND.join('、')} 盤中暫時碰到賣點，收盤還成立才算數` : '';
-    const sells = ACT.filter(x => /sell/.test(x.kind) && x.name).map(x => x.name), dipB = ACT.some(x => x.kind === 'dipbuy'), mkS = ACT.some(x => x.kind === 'mkstop');
-    // 「開盤的單」（伺服器照 shared/order.js 算好，和 Telegram 同一份）：單子裡已經有的事，上面這一句和下面導師建議都不再重講一次
-    const O = P.order || null, OT = O ? ordTitle(O.d, O.next, taipeiNow(), phase(taipeiNow()).k === 'closed' && isWeekday(taipeiNow().date)) : null;
-    ORDSET = O ? { codes: new Set(O.sells.map(x => x.code)), dip: !!O.dip, day: OT.day } : null;
-    const inOrd = x => !!ORDSET && (x.kind === 'mkstop' || x.kind === 'dipsell' || (x.kind === 'dipbuy' && ORDSET.dip) || (x.kind === 'brksell' && ORDSET.codes.has(x.code)));
-    const ACT2 = ACT.filter(x => !inOrd(x)), nS = O ? O.sells.length : 0, nB = O ? O.stars.length + (O.dip ? O.dip.items.length : 0) : 0;
-    const hl = O && (nS || nB) ? { level: 'red', text: `${OT.day}開盤：${[nS ? `賣 ${nS} 檔（${O.sells.slice(0, 4).map(x => x.name).join('、')}${nS > 4 ? '…' : ''}）` : '', nB ? `買 ${nB} 檔` : ''].filter(Boolean).join('、')}，單子在下面。${ACT2.length ? `另有 ${ACT2.length} 件提醒，看「導師建議」。` : ''}${pendTxt ? pendTxt + '。' : ''}` }
-      : O && ACT2.length ? { level: 'red', text: `${OT.day}開盤沒有要賣、要買的；但有 ${ACT2.length} 件提醒（${ACT2.map(x => x.name || x.title).slice(0, 3).join('、')}），看下面「導師建議」。${pendTxt ? pendTxt + '。' : ''}` }
-      : !O && ACT.length ? { level: 'red', text: `今天要處理 ${ACT.length} 件事：${[mkS ? '大盤跌破 120 日線 3%，持股全部出場' : '', sells.length ? `照規則該賣 ${[...new Set(sells)].join('、')}` : '', dipB ? '空手的錢可以買成交值前 10 大（急跌買進）' : '', ACT.filter(x => !/sell|stop|dipbuy/.test(x.kind)).map(x => x.title).slice(0, 2).join('、')].filter(Boolean).join('；')}。${pendTxt ? pendTxt + '。' : ''}細節看下面「導師建議」。` }
-      : pendTxt ? { level: h.level, text: `${h.text}（${pendTxt}，細節看下面「導師建議」）` } : h;
-    const top = `<div class="brief b-${hl.level}"><div class="bt">${hl.level === 'red' ? '🔔' : '✅'} ${esc(hl.text)}</div>
-      <div class="bs">${liveNow(P) ? '盤中' : P.marketOpen ? '今天收盤' : '最近收盤'}｜更新 ${esc(new Date(P.at).toLocaleTimeString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false }).slice(0, 5))}<button id="pRefresh" class="ghost small">重新把脈</button></div></div>`;
+    // 一句話總結、開盤的單、導師建議：和模擬投資頁共用 web/ordui.js（單子裡已經有的事，上面這一句和下面導師建議都不再重講一次）
+    const O = P.order || null, OT = O ? OrdUI.ordTitle(O.d, O.next, taipeiNow(), phase(taipeiNow()).k === 'closed' && isWeekday(taipeiNow().date)) : null;
+    const top = OrdUI.topHtml(P, OrdUI.headline(P, O, OT));
     const port = cards.length ? `<div class="port">
       <div><span class="muted small">持股市值</span><b>${fmt(pf.value, 0)}</b></div>
       <div><span class="muted small">總損益</span><b class="${cls(pf.pnl)}">${fmt(pf.pnl, 0)}（${pct(pf.pnlPct)}）</b></div>
@@ -223,102 +210,13 @@
       <div class="wbar">${pf.weights.map((w, i) => `<span style="flex:${w.w};background:hsl(${190 + i * 47},55%,42%)" title="${esc(w.name)} ${p0(w.w)}">${w.w > 0.08 ? esc(w.name) + ' ' + p0(w.w) : ''}</span>`).join('')}</div>
       ${pf.notes.length ? `<ul class="notes">${pf.notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul>` : ''}</div>` : '<p class="muted">還沒有登記持股，在下方「持股登記」新增後就會開始把脈。</p>';
     const card = c => PulseUI.card(c);
-    el.innerHTML = top + ordHtml(P, O, OT) + mentorHtml(P) + `<h3>持股總覽</h3>` + port + (cards.length ? `<details class="fold"><summary><b>每檔持股病歷</b> <span class="muted small">關鍵價、籌碼、盤中狀況、歷史類似情況（${cards.length} 檔）</span></summary><div class="pcs">${cards.map(card).join('')}</div></details>` : '') + (bad.length ? `<p class="muted small">無法把脈：${bad.map(c => esc((c.name || c.code) + '（' + c.error + '）')).join('、')}</p>` : '') +
+    el.innerHTML = top + (sb ? OrdUI.watchHtml(P, O) : '') + OrdUI.ordHtml(P, O, OT) + OrdUI.mentorHtml(P) + `<h3>持股總覽</h3>` + port + (cards.length ? `<details class="fold"><summary><b>每檔持股病歷</b> <span class="muted small">關鍵價、籌碼、盤中狀況、歷史類似情況（${cards.length} 檔）</span></summary><div class="pcs">${cards.map(card).join('')}</div></details>` : '') + (bad.length ? `<p class="muted small">無法把脈：${bad.map(c => esc((c.name || c.code) + '（' + c.error + '）')).join('、')}</p>` : '') +
       (P.errors && P.errors.length ? `<p class="muted small">部分資料暫時抓不到：${esc(P.errors.slice(0, 3).join('；'))}</p>` : '');
     const b = $('#pRefresh'); if (b) b.onclick = () => loadPulse(true);
-    el.querySelectorAll('[data-ord]').forEach(r => r.onclick = () => { if (window.StockViewer) StockViewer.open(r.dataset.ord, ORDLIST); else location.href = 'chart.html#' + encodeURIComponent(r.dataset.ord); });
+    OrdUI.bindWatch(sb, P, O, taipeiNow()); // 「加到自選股」：建議裡要買、要賣的股票加到新分頁「導師 M/D」
+    el.querySelectorAll('[data-ord]').forEach(r => r.onclick = () => { if (window.StockViewer) StockViewer.open(r.dataset.ord, OrdUI.list()); else location.href = 'chart.html#' + encodeURIComponent(r.dataset.ord); });
   }
 
-  // ---------- 明天開盤的單（收盤後看一張單、前一晚掛預約單、隔天開盤成交） ----------
-  let ORDSET = null, ORDLIST = [];
-  const lotTxt = sh => sh >= 1000 ? `${Math.floor(sh / 1000)} 張${sh % 1000 ? ` ${sh % 1000} 股` : ''}` : `${sh} 股（零股）`;
-  // 標題依時間變化。**和 shared/order.js 的 titleOf 是同一份（網頁讀不到 shared/），改的時候兩邊一起改。**
-  function ordTitle(d, next, now, closed) {
-    const WD = ['週日', '週一', '週二', '週三', '週四', '週五', '週六'], md = x => `${+x.slice(5, 7)}/${+x.slice(8, 10)}`;
-    const m = md(d), nx = `（${next.md} ${next.wd}）`, by = `照 ${m} 收盤算的`;
-    if (now.date <= d) return next.tomorrow ? { title: `明天${nx}開盤的單`, sub: by, day: '明天' } : { title: `下一個交易日${nx}開盤的單`, sub: by, day: '下一個交易日' };
-    let gap = 0; for (let t = Date.parse(d + 'T00:00:00Z') + 864e5; t < Date.parse(now.date + 'T00:00:00Z'); t += 864e5) if (isWeekday(new Date(t).toISOString().slice(0, 10))) gap++;
-    if (gap > 0) return { title: `收盤更新落後了，下面還是照 ${m} 收盤算的`, note: '中間如果不是連假，代表收盤資料沒有更新，這張單可能已經過期。', day: '下一個交易日' };
-    if (!isWeekday(now.date)) return { title: `下一個交易日${nx}開盤的單`, sub: by, day: '下一個交易日' };
-    if (closed) return { title: '下一個交易日開盤的單', sub: by, day: '下一個交易日' };
-    if (now.hm < '09:00') return { title: `今天（${md(now.date)} ${WD[weekday(now.date)]}）開盤的單`, sub: by, day: '今天' };
-    if (now.hm < '14:30') return { title: `今天開盤的單（${by}）`, note: '盤中出現的新買點、賣點要等收盤確認，確認後這裡會更新成明天的單。', day: '今天' };
-    return { title: `今天的收盤更新還沒完成，下面還是照 ${m} 收盤算的`, note: '收盤更新完成後（約 17:00～19:30），這裡會換成明天開盤的單。', day: '今天' };
-  }
-  // P.marketOpen 是「今天有開盤」（Telegram 也拿它判斷今天休市），收盤後仍是 true；畫面要的「現在是盤中」另外看伺服器算的時間
-  const liveNow = P => !!(P && P.marketOpen && P.now && P.now.hm >= '09:00' && P.now.hm < '13:30');
-  function ordHtml(P, O, T) {
-    ORDLIST = []; if (!O) return P && P.orderErr ? `<section class="card"><b>🧾 開盤的單暫時算不出來</b><p class="small muted">已經記下原因，會盡快修好；賣點和導師建議照常看下面。</p><p class="small muted" style="word-break:break-all">${esc(P.orderErr)}</p></section>` : '';
-    const refLab = liveNow(P) ? '現價' : '收盤', tags = x => [x.since ? `<span class="muted">${x.since === 'earlier' ? '買點更早就出現，今天又創新高' : `買點在 ${+x.since.slice(5, 7)}/${+x.since.slice(8, 10)}，今天又創新高`}</span>` : '', x.lu ? '<b class="olu">今天收盤漲停</b>' : '', x.wk === 1 ? '<b class="upc">週三線✓</b>' : x.wk === 0 ? '<span class="dnc">週三線✗</span>' : '', x.nw || x.wk === -1 ? '<span class="onw">新股</span>' : '', x.held ? '<span class="muted">已持有</span>' : ''].filter(Boolean).join('｜');
-    const put = x => { if (!ORDLIST.some(y => y.code === x.code)) ORDLIST.push({ code: x.code, name: x.name }); }; // 上一檔／下一檔照卡片由上到下：先賣後買
-    const row = (x, o) => { put(x); return `<div class="ordr" data-ord="${esc(x.code)}" role="button" tabindex="0"><span class="on">${o.star ? '<b class="upc">★</b> ' : ''}<b>${esc(x.name)}</b> <span class="cd">${esc(x.code)}</span>${o.sub ? `<span class="sub">${o.sub}</span>` : ''}</span><span class="oq">${o.qty ? `<b>${o.qty}</b>` : ''}<span class="sub">${o.px}</span></span></div>`; };
-    const sellRow = x => row(x, { sub: esc(x.why), qty: lotTxt(x.shares), px: `${refLab} ${fmt(x.ref)}` });
-    const buyRow = (x, star) => row(x, { star, sub: tags(x), qty: x.shares ? '約 ' + lotTxt(x.shares) : '', px: `收盤 ${fmt(x.close)}` });
-    const names = L => L.map(x => esc(x.name)).join('、');
-    // 開盤賣
-    let sell = '';
-    if (O.mk.stop120 && O.sells.length) sell += '<p class="ordwarn">大盤跌破 120 日線 3%，照規則持股全部賣出。</p>';
-    sell += O.sells.length ? O.sells.map(sellRow).join('') : `<p class="muted ordnone">沒有要賣的${O.nHold ? '' : '（還沒有登記持股）'}。</p>`;
-    if (O.pend && O.pend.length) sell += `<p class="small ordwarn">今天收盤剛出現賣點：${O.pend.map(x => `${esc(x.name)}（${esc(x.why)}）`).join('、')}。照規則是明天開盤賣；收盤更新完成後會列進明天的單。</p>`;
-    if (O.late.length) sell += `<p class="small muted">另有 ${O.late.length} 檔更早就該賣、到現在還沒賣（${names(O.late)}），不算這張單的，看下面「導師建議」。</p>`;
-    // 開盤買
-    let buy = '', nBuy = O.stars.length;
-    if (!O.mk.known) buy = '<p class="muted ordnone">大盤資料還沒更新，先不列。</p>';
-    else if (!O.mk.ok) buy = `<p class="ordwarn">${O.mk.stop120 ? '大盤濾網沒過（加權跌破 120 日線 3%）' : '大盤濾網沒過（加權在季線下）'}，照規則${T.day}不買。</p>` + (O.nRef ? `<details class="ordmore"><summary>只供參考的名單 ${O.nRef} 檔</summary>${O.refOnly.map(x => buyRow(x, false)).join('')}${O.nRef > O.refOnly.length ? `<p class="muted small">只列成交值最大的 ${O.refOnly.length} 檔。</p>` : ''}</details>` : '');
-    else if (O.stars.length) buy = `<p class="muted small">照成交值大的先買，補到 10 檔；<b class="upc">★</b> 是照策略會買的。${O.per ? '' : '還沒設定資金，所以沒寫股數（按右上角「資金」設定，每檔會照 1/10 算）。'}</p>` + O.stars.map(x => buyRow(x, true)).join('');
-    else buy = `<p class="muted ordnone">${O.nNew ? `這次收盤有 ${O.nNew} 檔符合買進條件，但${O.full ? '你的 10 檔名額已經滿了' : '現金不夠再買一檔'}，照規則不買。` : '這次收盤沒有符合買進條件的股票。'}</p>`;
-    if (O.dip) { nBuy += O.dip.items.length; buy += `<p class="ordwarn">但「急跌買進」的條件成立：大盤比季線低 10% 以上，空手的錢平均買成交值前 10 大，等大盤站回季線再全部賣。</p>` + O.dip.items.map(x => row(x, { sub: '急跌買進', qty: x.shares ? '約 ' + lotTxt(x.shares) : '', px: `收盤 ${fmt(x.close)}` })).join(''); }
-    if (O.mk.ok && O.nRest) buy += `<details class="ordmore"><summary>其他符合買進條件的 ${O.nRest} 檔（名額滿了或已持有，照規則不買）</summary>${O.rest.map(x => buyRow(x, false)).join('')}${O.nRest > O.rest.length ? `<p class="muted small">只列成交值最大的 ${O.rest.length} 檔。</p>` : ''}</details>`;
-    const anyLu = [...O.stars, ...O.rest, ...O.refOnly].some(x => x.lu);
-    return `<div class="ord"><h3 class="ordt">🧾 ${esc(T.title)}</h3>
-      ${T.sub || O.per ? `<p class="muted small ordsub">${[T.sub ? esc(T.sub) : '', O.per ? `每檔約 ${fmt(O.per, 0)} 元（${O.cash != null ? '現金＋持股' : '總資金'} ${fmt(O.equity, 0)} 的 1/10）` : ''].filter(Boolean).join('｜')}</p>` : ''}
-      ${T.note ? `<p class="small ordnote">${esc(T.note)}</p>` : ''}
-      <h4>開盤賣${O.sells.length ? ` <span class="count">${O.sells.length} 檔</span>` : ''}</h4>${sell}
-      <h4>開盤買${nBuy ? ` <span class="count">${nBuy} 檔</span>` : ''}</h4>${buy}
-      ${anyLu ? `<p class="muted small">${esc(O.txt.lu)}</p>` : ''}${!O.exact && O.nNew ? `<p class="muted small">${esc(O.txt.inexact)}</p>` : ''}
-      <p class="muted small ordfoot">點任何一檔可以直接看 K 線圖。${esc(O.txt.foot)}</p></div>`;
-  }
-
-  // ---------- 導師建議 ----------
-  function mentorHtml(P) {
-    const A = P.advice; if (!A || !A.items) return '';
-    // 先講今天要做什麼（一句話），細節和原因收在「怎麼做、為什麼」
-    const card = code => (P.cards || []).find(c => c.code === code);
-    // 一句話由 shared/doctor.js 的 advise 產生（x.short），這裡不再自己拼，免得和詳細說明講的不一樣；下面是舊資料沒有 short 時的後備
-    const inOrd = x => !!ORDSET && (x.kind === 'mkstop' || x.kind === 'dipsell' || (x.kind === 'dipbuy' && ORDSET.dip) || (x.kind === 'brksell' && !x.pending && ORDSET.codes.has(x.code)));
-    const today = x => { if (inOrd(x)) return x.kind === 'dipbuy' ? `已經列在上面的單（${ORDSET.day}開盤買）` : `已經列在上面的單（${ORDSET.day}開盤賣）`; /* 同一件事不講第二次；原因和細節還是可以點開看 */ if (x.short) return x.short;
-      if (x.kind === 'conc' || x.kind === 'trim') return '這檔占你持股比例偏高（提醒，不用賣）';
-      if (x.kind === 'risk' || x.kind === 'sellsig') return '風險提醒（高檔爆量長黑），不是賣點，照規則續抱';
-      if (x.kind === 'switch') return '今天可以賣出，換到強勢股';
-      if (x.kind === 'switch-wait') return '今天續抱，不殺低換股';
-      if (x.kind === 'hold') return '今天不用動，續抱';
-      if (x.kind === 'brksell') return x.sub === 'weak2' ? '賺過 30% 後 K 棒連 2 天多頭整理，明天開盤賣' : x.sub === 'weakma' ? '賺過 50% 後連 2 天收在 20 日線下，明天開盤賣' : '月線跌破季線，明天開盤賣';
-      if (x.kind === 'mkstop') return '大盤跌破 120 日線 3%，全部出場';
-      if (x.kind === 'dipbuy') return '大盤急跌：空手的錢平均買成交值前 10 大';
-      if (x.kind === 'dipsell') return '大盤站回季線：急跌買的股票明天全部賣';
-      return '今天不用動'; };
-    // 沒有需要動作的持股也列出來（綠燈），讓每一檔都看得到今天要做什麼
-    const listed = new Set(A.items.map(x => x.code).filter(Boolean)); const ST4 = ['多頭強', '多頭整理', '空頭反彈', '空頭'];
-    const HC = (P.cards || []).filter(c => !c.error && c.hold); const tot = HC.reduce((a, c) => a + c.hold.value, 0);
-    const extra = HC.filter(c => !listed.has(c.code)).map(c => { const w = tot ? c.hold.value / tot : 0; const lv = k => (c.levels || []).find(l => l.key === k); const lo = lv('lo20'), m20 = lv('m20');
-      const why = [`占持股 ${Math.round(w * 100)}%`, '沒有出現照規則的賣點'].filter(Boolean).join('，');
-      return { kind: 'hold', level: 'green', code: c.code, name: c.name, title: `${c.name}：今天不用動`,
-        action: `續抱。${lo ? `防守價 ${fmt(lo.price)}（近 20 個交易日低點），收盤跌破再處理。` : ''}${m20 ? `20 日線 ${fmt(m20.price)}。` : ''}`,
-        why: why + (c.ind && c.ind.state != null ? `。K 棒目前是「${ST4[c.ind.state]}」。` : '。') }; });
-    const ITEMS = A.items.filter(x => !(x.kind === 'ok' && extra.length)).concat(extra);
-    const it = ITEMS.map(x => `<div class="adv a-${x.level}">
-      <div class="at">${x.level === 'red' ? '🔴' : x.level === 'yellow' ? '🟡' : '🟢'} ${x.name ? esc(x.name) + '：' : ''}<b>${esc(today(x))}</b></div>${(() => { const c = x.code && HC.find(c => c.code === x.code); return c && c.hold.refTxt ? `<div class="small muted">${esc(c.hold.refTxt)}</div>` : ''; })()}${x.caveat ? `<div class="small muted">※ ${esc(x.caveat)}</div>` : ''}
-      <details><summary>怎麼做、為什麼？</summary>
-        <p><b>${esc(x.title)}</b></p><p><b>怎麼做：</b>${esc(x.action)}</p>
-        <p><b>白話：</b>${esc(x.why)}</p>${x.history ? `<p><b>歷史上：</b>${esc(x.history)}</p>` : ''}${x.ifWrong ? `<p><b>如果判斷錯：</b>${esc(x.ifWrong)}</p>` : ''}
-      </details></div>`).join('');
-    const S = []; // 強勢股觀察名單（換股候選）沒有回測證明，已拿掉
-    const st = S.length ? `<details class="strong"><summary>強勢股觀察名單（換股候選，${esc((P.plan && P.plan.d) || '')} 收盤）</summary>
-      <div class="scroll"><table class="tbl"><tr><th>股票</th><th>收盤</th><th>半年漲幅</th><th>近 20 個交易日</th><th>20 日線</th></tr>${S.map(s => `<tr><td><a href="pulse.html#${esc(s.code)}">${esc(s.name)} ${esc(s.code)}</a></td><td>${fmt(s.close)}</td><td class="upc">${pct(s.r120, 0)}</td><td class="${cls(s.r20)}">${pct(s.r20)}</td><td>${fmt(s.m20)}</td></tr>`).join('')}</table></div>
-      <p class="muted small">條件：半年漲幅最強、長線趨勢向上、在季線上、還沒過熱。<b>這不是買進訊號</b>：回測中這類股票平均報酬高，但一半以上 20 個交易日後是跌的，20 個交易日內跌逾 20% 的機率約 9%。換進去要設防守價（20 日線或近 20 個交易日低點），買點建議等拉回 20 日線附近。</p></details>` : '';
-    const foot = `<p class="muted small advfoot">${esc(A.note || '以上是照規則算出來的提示，不是針對你個人的投資建議。')}</p>`;
-    return `<div class="mentor"><h3>導師建議${A.bull == null ? '' : ` <span class="muted small">大盤${A.bull ? '在季線上（多頭）' : '在季線下（空頭）'}</span>`}</h3><p class="muted small advlegend">燈號是這檔持股今天要你注意的程度（不是漲跌）：🔴 <b>紅燈</b>＝照規則已經出現賣點（以收盤為準），句子裡會寫是哪一天出現的、什麼時候賣；🟡 <b>黃燈</b>＝提醒，還不用賣（盤中暫時碰到賣點但還沒收盤、或某一檔占持股比例偏高），大盤急跌時的買進提示也用黃燈；🟢 <b>綠燈</b>＝今天不用動，照防守價續抱。點「怎麼做、為什麼？」看價位和原因。</p>${it}${st}${foot}</div>`;
-  }
 
   async function loadPulse(force) {
     if (!force && PULSE && Date.now() - PAT < 170e3) return; // 盤中每 3 分鐘重新把脈一次就夠（伺服器端另有快取）

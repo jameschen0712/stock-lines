@@ -25,7 +25,7 @@ export function nextOpen(d) { let t = Date.parse(d + 'T00:00:00Z'); do { t += 86
 
 // 標題依時間變化。d 計畫日（最新收盤）、next 是 nextOpen(d)、now { date, hm }（台北）、closed 今天是平日但休市（查得到才給）
 //   回傳 { title, sub, note, day }：day 是內文要用的「明天／今天／下一個交易日」。
-//   **web/today.js 的 ordTitle 是同一份（網頁讀不到 shared/），改的時候兩邊一起改。**
+//   **web/ordui.js 的 ordTitle 是同一份（網頁讀不到 shared/），改的時候兩邊一起改。**
 export function titleOf(d, next, now, closed) {
   const m = md(d), isWk = x => dow(x) > 0 && dow(x) < 6, nx = `（${next.md} ${next.wd}）`, by = `照 ${m} 收盤算的`;
   if (now.date <= d) return next.tomorrow ? { title: `明天${nx}開盤的單`, sub: by, day: '明天' } : { title: `下一個交易日${nx}開盤的單`, sub: by, day: '下一個交易日' };
@@ -75,6 +75,16 @@ export function fromPulse({ plan, cards, advice, funds }) {
   const avail = cash != null ? cash + gone.reduce((a, p) => { const g = (p.ref || 0) * p.shares; return a + g - g * (FEE + TAX); }, 0) : null;
   const B = buyPart(plan, { held: new Set(C.map(c => c.code)), keep: C.length - gone.length, per, avail, hasDip: C.some(isDip) });
   return { d: plan.d, next: nextOpen(plan.d), sells, late, pend, ...B, nHold: C.length, per: per && Math.round(per), equity: equity && Math.round(equity), cash: cash != null ? Math.round(cash) : null, txt: { foot: FOOT, lu: LU_NOTE, inexact: INEXACT } };
+}
+
+// 網站兩個地方共用（/api/pulse 真實持股、/api/paper?pulse=1 模擬持股）：讀最新計畫的欄位、把把脈結果算成單子。
+//   這裡沒有規則，只是把「算不出來時一定附原因」這段收在一起，兩邊不用各寫一份。
+export const PLAN_SEL = 'd,buys:data->buys,rules:data->rules,market:data->market,strong:data->strong,strat:data->strat';
+export function orderOf({ plan, r, funds, planErr }) {
+  let order = null, orderErr = null;
+  try { order = fromPulse({ plan, cards: r.cards, advice: r.advice, funds }); } catch (e) { order = null; orderErr = String(e && e.stack || e).slice(0, 600); }
+  if (!order && !orderErr) orderErr = planErr || '找不到最新的收盤計畫（daily_plan_public 沒有資料）'; // 算不出來一定附原因，不再整張默默消失
+  return { order, orderErr };
 }
 
 // Telegram：shared/mentor.js advise 的結果 A → 同一種格式的單

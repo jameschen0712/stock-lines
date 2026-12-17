@@ -29,6 +29,11 @@ export function marketOpen(q, now = taipei()) { return now.dow > 0 && now.dow < 
 // 預約單哪一天開盤成交：09:00 前下的當天，其他是下一個平日（遇到休市就用之後第一個有交易的日子）
 export function targetDay(createdAtIso) { const c = taipei(Date.parse(createdAtIso)); return isWeekday(c.date) && c.hm < '09:00' ? c.date : nextWeekday(c.date); }
 
+// 漲跌停價：報價有給（Yahoo limitUpPrice／limitDownPrice）就用；沒有就照台股規則自己算（昨收 ±10%，漲停往下、跌停往上取到升降單位）
+const tick = p => p < 10 ? 0.01 : p < 50 ? 0.05 : p < 100 ? 0.1 : p < 500 ? 0.5 : p < 1000 ? 1 : 5;
+export function limits(q) { const pv = q && q.prev; const u = pv * 1.1, d = pv * 0.9;
+  return { up: (q && q.limitUp) || (pv ? +(Math.floor(u / tick(u) + 1e-9) * tick(u)).toFixed(2) : null), dn: (q && q.limitDown) || (pv ? +(Math.ceil(d / tick(d) - 1e-9) * tick(d)).toFixed(2) : null) }; }
+
 // 放空：保證金九成、借券費 0.08%（賣出時收）；擔保維持率低於 130% 強制回補
 export const MARGIN = 0.9, BORROW = 0.0008, KEEP = 1.3;
 // 一個部位現在值多少（放空：保證金＋賣出淨得－現在買回要花的錢）

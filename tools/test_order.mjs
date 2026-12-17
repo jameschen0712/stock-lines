@@ -67,7 +67,11 @@ S.late4 = { plan: p1216({}), cards: LATE4, advice: lateAdv(false), funds: null }
 S.late4stop = { plan: p1216({ stop120: true }), cards: LATE4, advice: lateAdv(true), funds: null };
 { const O = fromPulse(S.late4); ok(O && O.sells.length === 0 && O.late.length === 4 && !O.mk.ok && !O.mk.stop120 && O.stars.length === 0 && O.nRef === 2 && O.refOnly.map(x => x.code).join() === '3661,6752', '12/16 情境（濾網沒過、4 檔都更早就該賣、brkNew 2 檔）：沒有要賣的＋另有 4 檔、不買、只供參考 2 檔'); show('12/16 情境', O, { date: D2, hm: '17:55' }); }
 { const O = fromPulse(S.late4stop); ok(O && O.sells.length === 4 && O.late.length === 0 && O.mk.stop120 && O.nRef === 2, '同上但 stop120：4 檔全部進開盤賣、只供參考 2 檔'); }
-{ const src = fs.readFileSync(new URL('../functions/api/pulse.js', import.meta.url), 'utf8'); ok(/daily_plan_public\?select=d,[^']*strat:data->strat/.test(src) && !/'daily_plan\?/.test(src) && /orderErr = planErr/.test(src), '/api/pulse 讀 daily_plan_public（使用者權杖讀不到 daily_plan 本表），讀不到時回傳 orderErr'); }
+{ const rd = f => fs.readFileSync(new URL(f, import.meta.url), 'utf8'), src = rd('../functions/api/pulse.js'), ord = rd('../shared/order.js'), pap = rd('../functions/api/paper.js');
+  ok(/PLAN_SEL = 'd,[^']*strat:data->strat/.test(ord) && /daily_plan_public\?select=\$\{PLAN_SEL\}/.test(src) && !/'daily_plan\?/.test(src) && /orderErr = planErr/.test(ord) && /orderOf\(/.test(src), '/api/pulse 讀 daily_plan_public（使用者權杖讀不到 daily_plan 本表），讀不到時回傳 orderErr');
+  ok(/daily_plan_public\?select=\$\{PLAN_SEL\}/.test(pap) && /orderOf\(\{ plan: planRow, r, funds: \{ cash: \+acct\.cash \}/.test(pap), '/api/paper?pulse=1 用同一份 daily_plan_public 和 orderOf，資金換成模擬現金'); }
+// 模擬帳戶：同一個 fromPulse，資金只給現金（每檔＝（現金＋持股市值）÷ 10）
+{ const O = fromPulse({ ...S.late4, plan: p1216({}), funds: { cash: 500000 } }); ok(O && O.cash === 500000 && O.per > 0 && O.equity >= 500000, `模擬帳戶的資金（只給現金）：每檔 ${O && O.per}、總資產 ${O && O.equity}`); }
 ok(candidates(plan()).exact && FOOT.includes('先賣後買') && FOOT.includes('不要隔天追'), '底部小字是最新版');
 if (process.env.DUMP) { fs.mkdirSync(process.env.DUMP, { recursive: true }); for (const [k, o] of Object.entries(S)) fs.writeFileSync(`${process.env.DUMP}/${k}.json`, JSON.stringify(pulse(o)));
   fs.writeFileSync(`${process.env.DUMP}/intraday.json`, JSON.stringify(pulse(S.both, { marketOpen: true, now: { date: '2026-12-16', hm: '10:30' } })));

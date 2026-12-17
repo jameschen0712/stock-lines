@@ -45,7 +45,7 @@
   let W = [], STOCKS = [], PLANS = [], Q = {}, QAT = '', SORT = 'add';
   // ---- 多組自選股：ALL＝全部的列，W＝目前這一組；每一組各自記得排序、檢視模式、自訂順序（「自選股1」沿用原本的設定）----
   const WG = window.WatchGroups, DEF = WG.DEF;
-  let ALL = [], MULTI = false, GROUPS = [DEF], SAVED = undefined, CUR = (() => { try { return localStorage.getItem('wgrp') || DEF; } catch (e) { return DEF; } })();
+  let ALL = [], MULTI = false, GROUPS = [DEF], SAVED = undefined, CUR = (() => { const g = new URLSearchParams(location.search).get('g'); try { if (g) localStorage.setItem('wgrp', g); return g || localStorage.getItem('wgrp') || DEF; } catch (e) { return g || DEF; } })(); // ?g=組名：從別頁「去看」直接切到那一組（例如導師 12/17）
   const GKEYS = ['wmode', 'wlsort', 'wldir', 'wcustom', 'wsort'];
   const gk = (base, g = CUR) => g === DEF ? base : base + '@' + g;
   async function all(q) { const out = []; for (let f = 0; ; f += 1000) { const { data, error } = await q().range(f, f + 999); if (error) throw error; out.push(...data); if (data.length < 1000) break; } return out; }

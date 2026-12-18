@@ -125,7 +125,7 @@
       ${heldSec}
 `;
   }
-  const C0 = { brk: false, rk: '', hi: '', sq: false, fi: '0', it: '0', ty: false, inst: '0', mb: '', sbr: false };
+  const C0 = { brk: false, rk: '', hi: '', sq: false, fi: '0', it: '0', ty: false, inst: '0', mb: '', sbr: false, bs: '' };
   const DEF = { st: [0, 1, 2, 3], turn: '', mk: '', ind: '', val: '0', a60: false, sort: 'rk', q: '', star: '', c: { ...C0 } };
   // ---------- 多空星星（scan 第 27 欄，見 updater/brkheld.js 的 starsOf）----------
   //   日線三條線看上一個收盤、週線三條線看上一個收完的週 K（和自選股的「日 ★★★ 週 ★★★」、K 線圖同一套）；翻多是紅星
@@ -185,6 +185,7 @@
     if (+c.inst > 0 && !(r[K.inst] != null && r[K.inst] >= +c.inst)) return false; if (+c.inst < 0 && !(r[K.inst] != null && r[K.inst] <= +c.inst)) return false;
     if (c.mb === 'down' && !(r[K.mbc] != null && r[K.mbc] < 0)) return false; if (c.mb === 'down10' && !(r[K.mbc] != null && r[K.mbc] <= -0.1)) return false; if (c.mb === 'up' && !(r[K.mbc] != null && r[K.mbc] > 0.1)) return false;
     if (c.sbr && !(r[K.sbr] != null && r[K.sbr] >= 0.3)) return false;
+    if (c.bs) { const x = BSM.get(r[K.code]); if (!x || !x[c.bs]) return false; }
     return true; };
   // 常用組合：一鍵套用（使用者可以再自己加減條件）
   const QUICK = [
@@ -231,10 +232,52 @@
     document.querySelectorAll('.rind').forEach(b => b.onclick = () => { F.ind = F.ind === b.dataset.ind ? '' : b.dataset.ind; applyF(); jump(); });
   }
 
+  // ---------- 名單的買賣點標籤（和「今日買點」、K 線圖同一套：web/brkpts.js＋daily_plan 的 strat.near）----------
+  //   資料：brkNew（上一個收盤的新買點）、brkAll（還差一點的基準表）＋即時價（/api/livescan，和名單的現價同一份，每分鐘更新）、brkHeld（買點已過、還沒出現賣點）
+  //   今天剛突破的那幾檔要問 K 線圖的持有狀態（是不是早就買了）：和今日買點那一區共用同一份 /api/brkbatch 結果（WK3／HOLD），只問突破的那幾檔，不是整份名單逐檔問
+  //   分類：new＝有新買點（上一個收盤確認、今天照規則開盤買，或今天盤中／收盤突破）｜near＝買點已過、離買進價 5% 以內、還沒出現賣點｜hold＝還在持有期間（買點後、賣點前）
+  //   「還在持有期間」只看得到 brkHeld 名單裡的股票（離買進價 ±12% 內、日均成交值 5,000 萬以上，每日更新算好的）和今天又創新高的那幾檔
+  let BSM = new Map();
+  const BSLIVE = () => liveOn() && LIVE.q;
+  const bsPx = c => { const z = BSLIVE() ? LIVE.q[c] : null; return z && z[0] ? z[0] : null; };
+  function bsBuild() { const M = new Map(); if (!NEAR || !D) { BSM = M; return M; }
+    const t = tnow(), open = mOpen(), lv = !!BSLIVE(), ref = lv ? t.date : D, q0 = BQ.t00;
+    const offDay = t.hm >= '09:05' && q0 && q0.date && q0.date !== t.date.replace(/-/g, ''); const bToday = t.date > D && t.wd >= 1 && t.wd <= 5 && !offDay;
+    const ixL = bsPx('t00') || lp('t00'); const fCl = BP.mkState(MK, MK && MK.close), fLv = BP.mkState(MK, ixL || (MK && MK.close));
+    const bad = f => f && !f.ok ? ' <span class="dnc small rbsf">大盤濾網沒過</span>' : '';
+    const put = (c, x) => { if (!M.has(c)) M.set(c, x); };
+    const sold = (H, b) => `<b class="rbsw">${sd(H.s).slice(5)} 出現賣點${open && H.s === t.date ? '（盤中，收盤才確認）' : ''}</b>${b ? `<span class="muted small">（買點 ${sd(b).slice(5)}）</span>` : ''}`;
+    const held = (b, bp, p) => { const d = bp ? p / bp - 1 : null; return { t: `<span class="rbsh">買點 ${sd(b).slice(5)}，還沒賣</span>${d != null ? `<span class="rbsh">（現價比買進價 <b class="${cls(d)}">${pct(d, 1)}</b>）</span>` : ''}`, hold: true, near: d != null && Math.abs(d) <= BP.HNEAR }; };
+    const openBuy = (f, lab) => ({ t: `<b class="upc">${bToday ? '今天開盤買' : '下個交易日開盤買'}</b><span class="muted small">（${lab} 收盤買點）</span>${bad(f)}`, new: true });
+    // 1. 上一個收盤出現的新買點（brkNew）
+    const BN = BP.brkNew(NEAR, D) || [], BNS = new Set(BN.map(z => z[0]));
+    for (const z of BN) { const c = z[0], H = HOLD[c];
+      if (H && H.b === D && H.s && H.s > H.b) put(c, { t: sold(H, H.b) }); else if (!(H && H.b && H.b !== D)) put(c, openBuy(fCl, sd(D).slice(5))); }
+    // 2. 還差一點的基準表 × 即時價：今天突破的（盤中暫時／收盤後確認），上一個交易日才出現買點的（yday）
+    const ask = [];
+    for (const z of BP.cands(NEAR)) { const c = z[0]; if (BNS.has(c)) continue; const p = lv ? bsPx(c) : null; const H = HOLD[c], hs = BP.holdState(H, ref, D);
+      if (hs === 'yday') { put(c, openBuy(fCl, sd(H.b).slice(5))); continue; }
+      if (p == null) continue; const t2 = z[4] != null ? z[4] : T2060[c]; const { ok, pend } = BP.candOk(z, p, t2, STL[c]);
+      if (pend || (p > z[2] && p > z[3])) { if (!(c in HOLD) || !(c in T2060)) ask.push(c); }
+      if (!ok) continue;
+      if (hs === 'new') put(c, open ? { t: `<b class="rbsl">盤中買點</b><span class="rbsl">，看收盤</span>${bad(fLv)}`, new: true } : { t: `<b class="upc">今天收盤買點</b><span class="upc">，下個交易日開盤買</span>${bad(fLv)}`, new: true });
+      else if (hs === 'sold') put(c, { t: sold(H, H.b) });
+      else if (hs === 'hold' && H) put(c, held(H.b, H.bp, p)); }
+    // 3. 買點已過、還沒出現賣點（brkHeld）
+    for (const z of BP.heldList(NEAR) || []) { const c = z[0]; if (M.has(c)) continue; const p = (lv ? bsPx(c) : null) ?? z[4], H = HOLD[c];
+      if (H && H.b && H.s && H.s > H.b && H.s > D) { put(c, { t: sold(H, H.b) }); continue; } // K 線圖今天（盤中）出現賣點
+      let b = z[2], bp = z[3]; if (H && H.b && H.b !== z[2]) { if (!H.bp || (H.s && H.s > H.b)) continue; b = H.b; bp = H.bp; } else if (H && H.bp) bp = H.bp; // 和今日買點那一區一樣，以 K 線圖為準
+      const x = held(b, bp, p), thr = z[7];
+      if (lv && Number.isFinite(thr) && thr > 0 && p < thr) x.t += ` <span class="dnc small">${open ? '盤中' : '今天收盤'}低於 ${fmt(thr)}，${open ? '收盤還在下面就出現賣點' : '每日更新後確認賣點'}</span>`;
+      put(c, x); }
+    if (ask.length) loadWk(ask); BSM = M; return M; }
+  const bsTag = r => { const x = BSM.get(r[K.code]); return x ? `<span class="rbs">${x.t}</span>` : ''; };
+  const BSF = { new: '有新買點', near: '買點已過、離買進價 5% 以內', hold: '還在持有期間' };
+
   // ---------- 名單 ----------
   let LIST = [], SHOW = 50, VIEW = null;
   function filtered() {
-    const q = F.q.trim(); const v = +F.val;
+    bsBuild(); const q = F.q.trim(); const v = +F.val;
     let L = S.filter(r => F.st.includes(r[K.st]) && (F.mk === '' || String(r[K.tw]) === F.mk) && (!F.ind || (r[K.ind] || '') === F.ind) && r[K.val] >= v && (!F.a60 || r[K.a60]) &&
       (!F.turn || (F.turn === 'up' ? r[K.sig] === 1 : F.turn === 'down' ? r[K.sig] === -1 : r[K.run] <= 5)) && (!q || r[K.code].startsWith(q) || String(r[K.name]).includes(q)) && (!F.star || starKind(starV(r)) === F.star) && COND(r));
     const by = { rk: (a, b) => (a[K.rk60] ?? 9) - (b[K.rk60] ?? 9), run: (a, b) => a[K.run] - b[K.run] || (a[K.rk60] ?? 9) - (b[K.rk60] ?? 9), tr: (a, b) => (b[K.tr] ?? -9) - (a[K.tr] ?? -9), val: (a, b) => b[K.val] - a[K.val], chg: (a, b) => (chgOf(b) ?? -9) - (chgOf(a) ?? -9), hi: (a, b) => (b[K.hi] ?? -9) - (a[K.hi] ?? -9), inst: (a, b) => (b[K.inst] ?? -9) - (a[K.inst] ?? -9) }[F.sort] || ((a, b) => 0);
@@ -249,9 +292,9 @@
     $('#fquick').innerHTML = '<span class="muted small">常用組合：</span>' + QUICK.map(([n, v, a60], i) => `<button class="ghost small" data-q="${i}">${n}</button>`).join('') + '<button class="ghost small" data-q="x">清空條件</button>';
     document.querySelectorAll('[data-q]').forEach(b => b.onclick = () => { if (b.dataset.q === 'x') { F.c = { ...C0 }; F.a60 = false; } else { const [, v, a60] = QUICK[+b.dataset.q]; F.c = { ...C0, ...v }; if (a60) F.a60 = true; F.st = [0, 1, 2, 3]; F.turn = ''; if (v.brk) { F.sort = 'val'; F.val = '0'; F.mk = ''; F.ind = ''; F.q = ''; } } applyF(); });
     const set = (id, v) => { const e = $('#' + id); if (!e) return; if (e.type === 'checkbox') e.checked = !!v; else e.value = v; };
-    set('crk', c.rk); set('chi', c.hi); set('csq', c.sq); set('cfi', c.fi); set('cit', c.it); set('cty', c.ty); set('cinst', c.inst); set('cmb', c.mb); set('csbr', c.sbr);
+    set('crk', c.rk); set('chi', c.hi); set('csq', c.sq); set('cfi', c.fi); set('cit', c.it); set('cty', c.ty); set('cinst', c.inst); set('cmb', c.mb); set('csbr', c.sbr); set('cbs', c.bs);
     const on = Object.entries(c).filter(([k, v]) => v && v !== '0').length; $('#ccnt').textContent = on ? `已選 ${on} 個條件` : '';
-    { const s = []; if (on) s.push(`${on} 個選股條件`); if (F.st.length < 4) s.push(F.st.map(i => ST[i][0]).join('、')); if (F.turn) s.push({ up: '今天剛轉多', down: '今天剛轉空', fresh: '5 天內轉換' }[F.turn]); if (F.mk) s.push(F.mk === '1' ? '上市' : '上櫃'); if (F.ind) s.push(indName(F.ind)); if (+F.val) s.push(`成交值 ${+F.val >= 100 ? F.val / 100 + ' 億' : F.val + ' 百萬'}以上`); if (F.a60) s.push('站上季線'); if (F.q) s.push(`搜尋「${F.q}」`); if (F.star) s.unshift((SKIND.find(x => x[0] === F.star) || [, ''])[1]); const fs = $('#fsum'); if (fs) fs.textContent = s.length ? '目前：' + s.join('、') : '目前：全部（點這裡展開）'; }
+    { const s = []; if (c.bs) s.push(BSF[c.bs] || ''); const on2 = on - (c.bs ? 1 : 0); if (on2) s.push(`${on2} 個選股條件`); if (F.st.length < 4) s.push(F.st.map(i => ST[i][0]).join('、')); if (F.turn) s.push({ up: '今天剛轉多', down: '今天剛轉空', fresh: '5 天內轉換' }[F.turn]); if (F.mk) s.push(F.mk === '1' ? '上市' : '上櫃'); if (F.ind) s.push(indName(F.ind)); if (+F.val) s.push(`成交值 ${+F.val >= 100 ? F.val / 100 + ' 億' : F.val + ' 百萬'}以上`); if (F.a60) s.push('站上季線'); if (F.q) s.push(`搜尋「${F.q}」`); if (F.star) s.unshift((SKIND.find(x => x[0] === F.star) || [, ''])[1]); const fs = $('#fsum'); if (fs) fs.textContent = s.length ? '目前：' + s.join('、') : '目前：全部（點這裡展開）'; }
     $('#fturn').value = F.turn; $('#fmk').value = F.mk; $('#find').value = F.ind; $('#fval').value = F.val; $('#f60').checked = F.a60; $('#fsort').value = F.sort; if (document.activeElement !== $('#fq')) $('#fq').value = F.q;
   }
   function chipLine(r) {
@@ -275,7 +318,7 @@
     $('#rlist').innerHTML = LIST.length ? `<div class="rrow rhead muted small"><span>股票</span><span>狀態</span><span class="rn">${liveOn() && (LIVE.qHm || '') < '13:30' && tnow().hm < '13:35' ? '現價' : '收盤'}</span><span class="rn">今日</span><span class="rn">近三月</span><span class="rn">強度</span><span class="rn">成交值</span></div>` + LIST.slice(0, SHOW).map(r => {
       const s = ST[r[K.st]]; const rk = r[K.rk60];
       return `<div class="rrow tap ${VIEW === r[K.code] ? 'on' : ''}" data-code="${esc(r[K.code])}"><span class="rnm"><span class="rnm1">${WAS(r[K.code], r[K.name])}${top10.has(r[K.code]) ? '<b class="upc">★</b> ' : ''}<b>${esc(r[K.name])}</b></span> <span class="cd">${esc(r[K.code])}</span><span class="muted small">${esc(indName(r[K.ind]))}${r[K.tw] ? '' : '・上櫃'}</span>${starHtml(r)}${chipLine(r)}</span>
-        <span><span class="tag" style="background:${s[1]}">${s[0]}</span> <span class="muted small">${r[K.sig] === 1 ? '今天轉多' : r[K.sig] === -1 ? '今天轉空' : `第 ${r[K.run]}${r[K.run] >= 99 ? '+' : ''} 天`}</span></span>
+        <span><span class="tag" style="background:${s[1]}">${s[0]}</span> <span class="muted small">${r[K.sig] === 1 ? '今天轉多' : r[K.sig] === -1 ? '今天轉空' : `第 ${r[K.run]}${r[K.run] >= 99 ? '+' : ''} 天`}</span>${bsTag(r)}</span>
         <span class="rn">${fmt(pxOf(r))}</span><span class="rn ${cls(chgOf(r))}">${pct(chgOf(r), 2)}</span><span class="rn ${cls(r[K.r60])}">${pct(r[K.r60], 0)}</span>
         <span class="rn">${rk != null ? `前 ${Math.max(1, Math.round(rk * 100))}%` : '—'}</span><span class="rn">${r[K.val] >= 100 ? fmt(r[K.val] / 100, 1) + ' 億' : r[K.val] + ' 百萬'}</span></div>`; }).join('') : '<p class="muted">沒有符合的股票，試著放寬篩選。</p>';
     $('#rmore').classList.toggle('hidden', LIST.length <= SHOW); $('#rmore').textContent = `顯示更多（還有 ${LIST.length - SHOW} 檔）`;
@@ -286,7 +329,7 @@
   $('#rmore').onclick = () => { SHOW += 100; renderList(); };
   ['fturn', 'fmk', 'find', 'fval', 'fsort'].forEach(id => $('#' + id).onchange = e => { F[{ fturn: 'turn', fmk: 'mk', find: 'ind', fval: 'val', fsort: 'sort' }[id]] = e.target.value; applyF(); });
   $('#f60').onchange = e => { F.a60 = e.target.checked; applyF(); };
-  [['crk', 'rk'], ['chi', 'hi'], ['csq', 'sq'], ['cfi', 'fi'], ['cit', 'it'], ['cty', 'ty'], ['cinst', 'inst'], ['cmb', 'mb'], ['csbr', 'sbr']].filter(([id]) => $('#' + id)).forEach(([id, k]) => $('#' + id).onchange = e => { F.c = { ...C0, ...(F.c || {}) }; F.c[k] = e.target.type === 'checkbox' ? e.target.checked : e.target.value; applyF(); });
+  [['crk', 'rk'], ['cbs', 'bs'], ['chi', 'hi'], ['csq', 'sq'], ['cfi', 'fi'], ['cit', 'it'], ['cty', 'ty'], ['cinst', 'inst'], ['cmb', 'mb'], ['csbr', 'sbr']].filter(([id]) => $('#' + id)).forEach(([id, k]) => $('#' + id).onchange = e => { F.c = { ...C0, ...(F.c || {}) }; F.c[k] = e.target.type === 'checkbox' ? e.target.checked : e.target.value; applyF(); });
   let qt = null; $('#fq').oninput = e => { clearTimeout(qt); qt = setTimeout(() => { F.q = e.target.value; applyF(); }, 200); };
   $('#freset').onclick = () => { F = { ...DEF, c: { ...C0 } }; applyF(); };
   const jump = () => { showTab('list'); window.scrollTo(0, 0); };
@@ -338,7 +381,7 @@
     await Promise.all(L.map(async c => { try { wkSet(c, await LinesAPI(sb, c, { tf: 'd', n: 5 })); } catch (e) { wkFail(c); } }));
   }
   function wkPump() { while (wkAct < 3 && WKQ.length) { const L = WKQ.splice(0, 12); L.forEach(c => WKIN.add(c)); wkAct++;
-    wkChunk(L).finally(() => { L.forEach(c => WKIN.delete(c)); wkAct--; clearTimeout(wkRT); wkRT = setTimeout(() => { if (TAB === 'buy') renderBuy(); }, wkAct ? 120 : 0); wkPump(); }); } }
+    wkChunk(L).finally(() => { L.forEach(c => WKIN.delete(c)); wkAct--; clearTimeout(wkRT); wkRT = setTimeout(() => { if (TAB === 'buy') renderBuy(); else if (TAB === 'list') renderList(); }, wkAct ? 120 : 0); wkPump(); }); } }
   function loadWk(codes) { for (const c of codes) if (!(c in WK3) && !WKIN.has(c) && !WKQ.includes(c)) WKQ.push(c); wkPump(); }
   function openMini(w, code) { const m = w.querySelector('.bmini'); m.classList.remove('hidden'); MiniChart(sb, code, m.querySelector('.mini'), null, 'd'); }
   function renderBuy() { const el = $('#brkNote'); if (!el) return; el.innerHTML = brkView(); loadWk([...new Set([...PENDC, ...[...el.querySelectorAll('.bwrap')].map(w => w.dataset.bw), ...[...el.querySelectorAll('.hrow')].map(w => w.dataset.held)])]);

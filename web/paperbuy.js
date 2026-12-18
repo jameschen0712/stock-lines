@@ -112,7 +112,7 @@
       x.nw || x.wk === 'na' ? '<span class="dnc">新股</span>' : '', `<span class="nw">成交值 ${vv(x.val)}</span>`].filter(Boolean).join('｜');
     const btn = has ? '<span class="pbx">已持有</span>' : up ? '<span class="pbx">漲停買不到</span>' : x.no ? `<span class="pbx">${esc(x.no)}</span>` : sh < 1 ? '<span class="pbx">買不到 1 股</span>'
       : `<button type="button" class="small pbgo" data-pbf="${esc(x.c)}" data-sh="${sh}" data-note="${esc(note)}">帶入下單</button>`;
-    return `<div class="pbr${has ? ' pbheld' : ''}" data-pbc="${esc(x.c)}"><div class="pbl"><button type="button" class="pbn" data-pbv="${esc(x.c)}"><b>${esc(x.name)}</b> <span class="cd">${esc(x.c)}</span></button><span class="sub">${tags}</span></div>
+    return `<div class="pbr${has ? ' pbheld' : ''}" data-pbc="${esc(x.c)}"><div class="pbl">${window.WatchAdd ? WatchAdd.rowStar(x.c, x.name) : ''}<button type="button" class="pbn" data-pbv="${esc(x.c)}"><b>${esc(x.name)}</b> <span class="cd">${esc(x.c)}</span></button><span class="sub">${tags}</span></div>
       <div class="pbp"><b>${fmt(px)}</b><span class="${cls(chg)}">${chg != null ? pct(chg, 2) : lv ? '' : '收盤'}</span></div>
       <div class="pbq"><span class="muted">${!has && !up && !x.no && sh >= 1 ? `建議 <b>${OrdUI.lotTxt(sh)}</b>` : ''}</span>${btn}</div></div>`;
   }
@@ -152,7 +152,7 @@
   }
   // paper.js 每次重畫整頁之後呼叫：把上一次的結果放回去，必要時再更新
   function after() { const el = document.getElementById('pbuy'); if (!el) return; HTML = ''; bind(el); paint(); if (!PLAN && !RUN) tick(); }
-  function init(opts) { O = opts;
+  function init(opts) { O = opts; if (window.WatchAdd && O.sb) WatchAdd.init(O.sb); // 每一列的小星星（加入自選股）
     if (!TIMER) { TIMER = setInterval(() => { if (!document.hidden && (mOpen() || Date.now() - PLANAT > 20 * 60e3)) tick(); }, 60e3); /* 盤中每 60 秒、頁面在背景就停 */
       document.addEventListener('visibilitychange', () => { if (!document.hidden && mOpen()) tick(); }); } }
   window.PaperBuy = { init, after, html: () => '<div id="pbuy" class="pbuy"></div>', _build: () => PLAN && PLAN.near ? build() : null };

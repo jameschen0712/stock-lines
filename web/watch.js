@@ -376,7 +376,14 @@
     if (MULTI) { if (SAVED === undefined) { SAVED = await WG.loadSaved(sb); GROUPS = SAVED || []; } GROUPS = WG.groupsFrom(ALL, GROUPS); } // 第一次用存起來的順序，之後用畫面上的（新增、改名、刪除都會先改 GROUPS）
     else { ALL.forEach(r => { r.grp = DEF; }); GROUPS = [DEF]; }
     if (!GROUPS.includes(CUR)) { CUR = GROUPS[0]; loadPrefs(); }
-    W = ALL.filter(r => r.grp === CUR); }
+    W = ALL.filter(r => r.grp === CUR);
+    if (!WAIN && window.WatchAdd) WatchAdd.feed({ multi: MULTI, groups: GROUPS.slice(), rows: ALL.map(r => ({ code: r.code, grp: r.grp })) }); } // 讓 K 線圖彈窗裡的 ☆ 跟著這頁的改動
+  // K 線圖彈窗（或別的分頁）用 ☆ 加入／移除自選股：只重讀清單、重畫分頁和這一組（不整頁重載）；新加入的股票補讀報價和三條線
+  let WAIN = false, WAT = null;
+  window.addEventListener('watchadd:change', e => { clearTimeout(WAT); WAT = setTimeout(async () => { WAIN = true;
+    try { if (MULTI) { const sv = await WG.loadSaved(sb); if (Array.isArray(sv)) { SAVED = sv; GROUPS = WG.groupsFrom([], sv); } } // 彈窗裡可能新增了分頁
+      await reload(); render(); const miss = W.map(w => w.code).filter(c => !Q[c]); if (miss.length) { await quotes(miss); render(); }
+      const ns = W.map(w => w.code).filter(c => !STARS[c]); if (ns.length) loadStars(ns); } catch (er) {} finally { WAIN = false; } }, 150); });
   // ---- 分頁列：點別的組切換；點目前這組（⋯）可以改名、刪除；最後的「＋」新增一組 ----
   let GEDIT = false, GDEL = 0;
   function renderTabs() { WG.style(); const box = $('#wgroups'); if (!box) return;

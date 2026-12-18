@@ -12,7 +12,7 @@
   const now = () => { const t = new Date(Date.now() + 8 * 3600e3).toISOString(); return { date: t.slice(0, 10), hm: t.slice(11, 16), dow: new Date(Date.now() + 8 * 3600e3).getUTCDay() }; };
   const addTD = (d, n) => { let t = Date.parse(d + 'T00:00:00Z'); while (n > 0) { t += 864e5; const w = new Date(t).getUTCDay(); if (w > 0 && w < 6) n--; } return new Date(t).toISOString().slice(5, 10).replace('-', '/'); };
 
-  async function boot() { const { data } = await sb.auth.getSession(); if (!data.session) { $('#login').classList.remove('hidden'); return; } $('#login').classList.add('hidden'); $('#app').classList.remove('hidden'); start(); }
+  async function boot() { const { data } = await sb.auth.getSession(); if (!data.session) { $('#login').classList.remove('hidden'); return; } $('#login').classList.add('hidden'); $('#app').classList.remove('hidden'); if (window.WatchAdd) WatchAdd.init(sb); start(); }
   $('#loginForm').addEventListener('submit', async e => { e.preventDefault(); const { error } = await sb.auth.signInWithPassword({ email: (v => v.includes('@') ? v : v + '@gumai.tw')($('#email').value.trim()), password: $('#password').value }); if (error) { $('#loginErr').textContent = '帳號或密碼不正確'; return; } boot(); });
   $('#logout').addEventListener('click', async () => { await sb.auth.signOut(); location.reload(); });
 
@@ -25,7 +25,7 @@
     // 一句話講今天怎麼做；原因收在「為什麼選它」
     const extra = sw ? `<p class="act"><b>今天：</b>下午 1 點左右買進，抱 40 個交易日再賣</p>` : sh ? `<p class="act"><b>今天：</b>明天開盤買，漲 ${x.shortRule === 'B' ? 3 : 5}% 就賣</p>` : `<p class="muted small"><b>今天：</b>觀察就好（這類買點回測和隨便買差不多）</p>`;
     return `<article class="buyc ${sw ? 'swing' : sh ? 'short' : 'plain'}" data-code="${esc(x.code)}">
-      <div class="row1 tap"><span class="nm">${esc(x.name)} <span class="cd">${esc(x.code)}</span></span>${tags}<span class="tag" style="background:#1e2b3b;color:#cbd5e1">${esc(x.when)}</span>
+      <div class="row1 tap">${window.WatchAdd ? WatchAdd.rowStar(x.code, x.name) : ''}<span class="nm">${esc(x.name)} <span class="cd">${esc(x.code)}</span></span>${tags}<span class="tag" style="background:#1e2b3b;color:#cbd5e1">${esc(x.when)}</span>
         <span class="px ${cls(chg)}">${fmt(x.price)}</span><span class="${cls(chg)}">${pct(chg, 2)}</span><span class="chev">▾</span></div>
       ${extra}
       ${x.whys.length ? `<details class="whyd"><summary>為什麼選它</summary><p class="why">${x.whys.map(esc).join('')}</p></details>` : ''}

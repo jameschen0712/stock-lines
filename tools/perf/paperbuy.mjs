@@ -108,6 +108,7 @@ for (const [k, lab, at, o] of SCN) { console.log(`情境：${lab}`);
         ok(radarNew.length === B.B.length && radarNew.every(c => B.B.includes(c)), `和雷達的「今天的新買點」相同（${radarNew.length} 檔）`);
         // 展開
         await p.click('#pbuy [data-pball]'); ok((await cnt(p, '#pbuy .pbr')) === NEW.length + 1 + 12, '按「顯示全部」展開成 12 檔'); await p.click('#pbuy [data-pball]');
+        ok((await cnt(p, '#pbuy .pbr [data-wa]')) === (await cnt(p, '#pbuy .pbr')), '每一列都有加入自選股的 ☆（web/watchadd.js）');
         // 帶入下單（實際點一次）
         const c0 = BRK[0], n0 = DB.vt_orders.length; const sh = +(await p.$eval(`#pbuy [data-pbf="${c0}"]`, e => e.dataset.sh));
         await p.click(`#pbuy [data-pbf="${c0}"]`); await p.waitForTimeout(800);

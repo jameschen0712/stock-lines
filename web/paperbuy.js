@@ -83,19 +83,19 @@
       if (Hh && Hh.b && Hh.b !== d0) tag = `<span class="muted">K 線圖上最後的買點是 ${sd(Hh.b)}，以 K 線圖為準</span>`;
       else if (Hh && Hh.b === d0 && Hh.s && Hh.s > Hh.b) { tag = `<b class="pbw">${sd(Hh.s)} ${open && Hh.s === t.date ? '盤中出現賣點（收盤才確認）' : '收盤出現賣點'}</b>`; no = '已出現賣點'; }
       else tag = `<b class="upc">${sd(d0)} 收盤出現買點，照規則${bToday ? '今天' : '下個交易日'}開盤買</b>`;
-      A.push({ z, c, name: z[1], p: lp(c) ?? z[2], val: z[3], f: fCl, tag, no, lu: z[5], wk: z[6] === -1 ? 'na' : z[6], nw: z[4] || z[6] === -1 }); }
+      A.push({ z, c, name: z[1], p: lp(c) ?? z[2], val: z[3], f: fCl, tag, no, lu: z[5], wk: z[6] === -1 ? 'na' : z[6], nw: z[4] || z[6] === -1, hi: Hh && Hh.b && Hh.b !== d0 ? null : BP.hiNew(z) }); }
     // K 線圖上上一個收盤才出現買點（yday）的
-    for (const x of L.filter(x => x.hs === 'yday')) A.push({ z: x.z, c: x.c, name: x.z[1], p: x.p, val: x.val, f: fCl, tag: `<b class="upc">${sd(HOLD[x.c].b)} 收盤出現買點，照規則${bToday ? '今天' : '下個交易日'}開盤買</b>`, wk: WK3[x.c] });
+    for (const x of L.filter(x => x.hs === 'yday')) A.push({ z: x.z, c: x.c, name: x.z[1], p: x.p, val: x.val, f: fCl, tag: `<b class="upc">${sd(HOLD[x.c].b)} 收盤出現買點，照規則${bToday ? '今天' : '下個交易日'}開盤買</b>`, wk: WK3[x.c], hi: HOLD[x.c].hi });
     // 今天的新買點：盤中是暫時的（要看收盤）；收盤後（13:30 後，報價已經是今天收盤）算收盤確認、照規則下個交易日開盤買
     const live = L.some(x => x.lv);
     for (const x of L.filter(x => x.ok && (x.hs === 'new' || x.hs === 'wait'))) { const wait = x.hs === 'wait';
-      const r = { z: x.z, c: x.c, name: x.z[1], p: x.p, val: x.val, f: fLv, wk: WK3[x.c], no: wait ? '確認中' : '' };
+      const r = { z: x.z, c: x.c, name: x.z[1], p: x.p, val: x.val, f: fLv, wk: WK3[x.c], no: wait ? '確認中' : '', hi: BP.hiLive(x.z, x.p) }; // 高檔買點：用現價算（收盤才確認）
       if (open) { r.tag = wait ? '<span class="muted">盤中突破，確認買點是不是早就過了…</span>' : '<b class="pbw">盤中突破，收盤還成立才算</b>'; B.push(r); }
       else if (live) { r.tag = wait ? '<span class="muted">今天收盤突破，確認買點是不是早就過了…</span>' : '<b class="upc">今天收盤出現買點，照規則下個交易日開盤買</b>'; A.push(r); } }
     // 買點已過、離買進價 5% 以內：只列①類（四條都符合、還沒出現賣點）
     const skip = new Set([...A, ...B].map(x => x.c).concat(L.filter(x => x.ok).map(x => x.c))), src = BP.heldList(near) || [], late = src.some(BP.hasLate);
     const Cc = []; if (late) for (const z of src) { const c = z[0]; if (skip.has(c)) continue; const p = lp(c) ?? z[4]; const k = BP.heldPick(z, p, HOLD[c], d0, late); if (!k || k.sold || k.why.length) continue;
-      Cc.push({ z, c, name: z[1], p, val: z[5], f: fLv, nw: z[6], tag: `<span class="pbw">買點 ${sd(k.b)}，買進價 ${fmt(k.bp)}，現價比買進價 <b class="${cls(k.d)}">${pct(k.d, 1)}</b></span>` }); }
+      Cc.push({ z, c, name: z[1], p, val: z[5], f: fLv, nw: z[6], hi: k.hi, tag: `<span class="pbw">買點 ${sd(k.b)}，買進價 ${fmt(k.bp)}，現價比買進價 <b class="${cls(k.d)}">${pct(k.d, 1)}</b></span>` }); }
     const byV = (a, b) => b.val - a.val; A.sort(byV); B.sort(byV); Cc.sort(byV);
     loadWk([...new Set([...pend, ...BN.map(z => z[0]), ...src.filter(z => Math.abs((lp(z[0]) ?? z[4]) / z[3] - 1) <= 0.06).map(z => z[0])])]);
     return { A, B, C: Cc, all: [...A, ...B, ...Cc], fCl, fLv, bToday, open, live, ixL, held };
@@ -107,7 +107,7 @@
     const chg = lv && prev ? px / prev - 1 : null, lim = OrdUI.limits(q), up = !!(lim.up && q.price && q.price >= lim.up);
     const has = R.held(x.c), per = O.total() / SLOTS, sh = per > 0 && px > 0 ? Math.floor(per / (px * (1 + FEE))) : 0, bad = x.f && !x.f.ok;
     const note = bad ? '今日買點（大盤濾網沒過）' : '今日買點';
-    const tags = [x.tag, has ? '<b class="pbhas">已持有</b>' : '', up ? '<b class="pblu">漲停買不到</b>' : x.lu ? '<span class="dnc">收盤漲停</span>' : '',
+    const tags = [x.tag, BP.hiChip(x.hi), has ? '<b class="pbhas">已持有</b>' : '', up ? '<b class="pblu">漲停買不到</b>' : x.lu ? '<span class="dnc">收盤漲停</span>' : '',
       bad && !gAllBad ? '<span class="dnc">大盤濾網沒過</span>' : '', x.wk === 1 ? '<b class="upc">週三線✓</b>' : x.wk === 0 ? '<span class="dnc">週三線✗</span>' : '',
       x.nw || x.wk === 'na' ? '<span class="dnc">新股</span>' : '', `<span class="nw">成交值 ${vv(x.val)}</span>`].filter(Boolean).join('｜');
     const btn = has ? '<span class="pbx">已持有</span>' : up ? '<span class="pbx">漲停買不到</span>' : x.no ? `<span class="pbx">${esc(x.no)}</span>` : sh < 1 ? '<span class="pbx">買不到 1 股</span>'

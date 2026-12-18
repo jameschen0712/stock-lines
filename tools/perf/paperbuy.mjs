@@ -45,7 +45,7 @@ const SC = { px: {}, prev: {}, lu: new Set(), d: D0, ix: null };
 function setup({ breakout = true, filterBad = false, updated = false }) {
   near.brkAll = ALL0.map(z => { z = z.slice(); if (BRK.includes(z[0]) || z[0] === YDAY) { z[4] = r2(z[3] * 0.9); z[7] = 0; } return z; });
   near.brkNew = { d: updated ? today : D0, list: NEW.map((c, i) => { const z = ALL0.find(y => y[0] === c); return [c, z[1], z[5], z[6], 0, i === 1 ? 1 : 0, i === 2 ? 0 : 1]; }) };
-  near.brkHeld = { list: HELD0.map(z => z.slice()) };
+  near.brkHeld = { list: HELD0.map(z => { z = z.slice(); z[12] = 0.38; return z; }) }; // 第 13 欄：買點那天收盤離季線（高檔買點提醒，全部設成 +38%）
   plan.d = updated ? today : D0; SC.d = plan.d;
   plan.strat.mkt = filterBad ? { ...MK0, ma60: r2(MK0.close * 1.05), above60: false } : { ...MK0 };
   SC.px = {}; SC.prev = {}; for (const z of near.brkAll) { SC.prev[z[0]] = z[5]; SC.px[z[0]] = z[5]; } for (const z of near.brkHeld.list) { SC.prev[z[0]] = SC.prev[z[0]] || z[4]; SC.px[z[0]] = SC.px[z[0]] || z[4]; }
@@ -97,6 +97,8 @@ for (const [k, lab, at, o] of SCN) { console.log(`情境：${lab}`);
         ok(B.A.length === NEW.length + 1 && NEW.every(c => B.A.includes(c)) && B.A.includes(YDAY), `收盤已確認：brkNew ${NEW.length} 檔＋K 線圖上 ${D0} 收盤買點 1 檔（${B.A.length}）`);
         ok(B.B.length === BRK.length && BRK.every(c => B.B.includes(c)), `盤中暫時：${B.B.length} 檔（應 ${BRK.length}）`);
         ok(B.C.length > 0, `買點已過①類：${B.C.length} 檔`);
+        { const hc = await p.evaluate(() => PaperBuy._build().C.map(x => x.hi)); await p.click('#pbuy [data-pbopen]'); await p.waitForTimeout(300); const t2 = await txt(p);
+          ok(hc.length && hc.every(h => h === 0.38) && /高檔 \+38%/.test(t2), `買點已過（①類）展開後每一列標「高檔 +38%」（高檔買點提醒，${hc.length} 檔）`); await p.screenshot({ path: `${OUT}/highwarn_held_${WD}.png`, fullPage: true }); await p.click('#pbuy [data-pbopen]'); }
         ok(/盤中暫時的買點（要看收盤）/.test(t) && /收盤已確認的買點/.test(t), '分兩類標題');
         ok((await cnt(p, `#pbuy [data-pbc="${HAS}"] [data-pbf]`)) === 0 && /已持有/.test(await p.$eval(`#pbuy [data-pbc="${HAS}"]`, e => e.innerText)), '已持有：標「已持有」、沒有帶入按鈕');
         ok((await cnt(p, `#pbuy [data-pbc="${LU}"] [data-pbf]`)) === 0 && /漲停買不到/.test(await p.$eval(`#pbuy [data-pbc="${LU}"]`, e => e.innerText)), '漲停：標「漲停買不到」、沒有帶入按鈕');

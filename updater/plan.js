@@ -189,7 +189,7 @@ function buildPlan(stocks, rowsByCode, index, chips = {}, adjOpt = () => ({})) {
       const G = ema(P3.map((x, i) => i ? Math.max(x - P3[i - 1], 0) * V[i] : 0), 8), Qd = ema(P3.map((x, i) => i ? Math.max(P3[i - 1] - x, 0) * V[i] : 0), 8);
       const at = k => { const tr = X[k] - X[k - 72], mo = C[k] / m26[k] - 1, fl = (q => Number.isFinite(q) ? q : 0)(G[k] / (G[k] + Qd[k]) - 0.5);
         return { r120: C[k] / C[k - 120] - 1, r60: C[k] / C[k - 60] - 1, bull: mo > 0 || (tr > 0 && fl > 0), pull: tr > 0 && (mo > 0 || (tr > 0 && fl > 0)) && C[k] < m10[k] && C[k] > m60[k] && m20[k] > m60[k], hi: C[k] > Math.max(...C.slice(k - 20, k)) && C[k] > m60[k] && m20[k] > m60[k] && !(tr <= 0 && mo > 0) }; }; // 突破新高（K 棒還在空頭反彈的不算：2026-12 正式資料回測全期差不多，2021 後較好、2016–2020 略差）：買的時候月線也要在季線上（和賣點一致，避免買了隔天就賣）
-      SU.push({ u, t: at(n - 1), y: at(n - 2) }); }
+      SU.push({ u, t: at(n - 1), y: at(n - 2), hi: m60[n - 1] > 0 ? Math.round((C[n - 1] / m60[n - 1] - 1) * 1e4) / 1e4 : null }); } // hi：今天收盤離季線多少（高檔買點提醒用，≥ 0.3 才顯示，見 shared/highbuy.js）
     const rank = key => { const a = SU.slice().sort((p, q) => q[key].r120 - p[key].r120); a.forEach((x, i) => x[key].rk = i / a.length); };
     rank('t'); rank('y');
     const rank60 = key => { const a = SU.slice().sort((p, q) => q[key].r60 - p[key].r60); a.forEach((x, i) => x[key].rk60 = i / a.length); }; rank60('t'); rank60('y');
@@ -201,7 +201,7 @@ function buildPlan(stocks, rowsByCode, index, chips = {}, adjOpt = () => ({})) {
       if (mk && x.t.rk60 < 0.05) strat.gm.push({ ...item(x), r60: +x.t.r60.toFixed(4), rk60: +x.t.rk60.toFixed(4), new: !(mkY && x.y.rk60 < 0.05) });
       if (x.t.pull) strat.pull.push({ ...item(x), new: !x.y.pull });
       // 突破新高（2026-12 重測過的版本）：每天只要「收盤高於前 20 天最高、站在季線上、月線在季線上」就列入（不限第一天），成交值大的排前面
-      if (mk && !stop120 && x.t.hi) strat.brk.push({ ...item(x), new: !x.y.hi });
+      if (mk && !stop120 && x.t.hi) strat.brk.push({ ...item(x), new: !x.y.hi, hi: x.hi });
     }
     strat.mom.sort((a, b) => a.rk - b.rk); strat.pull.sort((a, b) => a.rk - b.rk); strat.brk.sort((a, b) => b.val20 - a.val20); strat.gm.sort((a, b) => a.rk60 - b.rk60);
     // 盤中預覽：明天的名單（用即時價當作明天收盤）要的基準價（已換成原始價）

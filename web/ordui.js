@@ -39,7 +39,7 @@
   function ordHtml(P, opt = {}) {
     ORDLIST = []; PLAND = P && P.mentor && P.mentor.order && P.mentor.order.d ? String(P.mentor.order.d).replace(/-/g, '') : ''; const M = P && P.mentor; if (!M || !M.order) return P && P.error ? `<section class="card"><b>🧾 開盤的單暫時算不出來</b><p class="small muted" style="word-break:break-all">${esc(P.error)}</p></section>` : '';
     const O = M.order, T = M.T, day = M.day;
-    const tags = x => [x.since ? `<span class="muted">${x.since === 'earlier' ? '買點更早就出現，今天又創新高' : `買點在 ${+x.since.slice(5, 7)}/${+x.since.slice(8, 10)}，今天又創新高`}</span>` : '', x.lu ? '<b class="olu">今天收盤漲停</b>' : '', x.wk === 1 ? '<b class="upc">週三線✓</b>' : x.wk === 0 ? '<span class="dnc">週三線✗</span>' : '', x.nw || x.wk === -1 ? '<span class="onw">新股</span>' : ''].filter(Boolean).join('｜');
+    const tags = x => [x.since ? `<span class="muted">${x.since === 'earlier' ? '買點更早就出現，今天又創新高' : `買點在 ${+x.since.slice(5, 7)}/${+x.since.slice(8, 10)}，今天又創新高`}</span>` : '', x.lu ? '<b class="olu">今天收盤漲停</b>' : '', x.wk === 1 ? '<b class="upc">週三線✓</b>' : x.wk === 0 ? '<span class="dnc">週三線✗</span>' : '', x.nw || x.wk === -1 ? '<span class="onw">新股</span>' : '', window.HighBuy ? HighBuy.chip(x.hi) : ''].filter(Boolean).join('｜'); // 高檔買點：伺服器給 hi（離季線多少），字在 web/highbuy.js
     const put = x => { if (!ORDLIST.some(y => y.code === x.code)) ORDLIST.push({ code: x.code, name: x.name }); }; // 上一檔／下一檔照卡片由上到下：先賣後買
     // 右邊：股數、收盤（單子算的基準）、現價和比收盤漲跌（pxPaint 填，盤中每 60 秒更新）
     const row = (x, o) => { put(x); const fs = o.fs || 'buy', base = o.base;
@@ -131,6 +131,7 @@
     const it = M.rows.map(x => `<div class="adv a-${x.level}" data-madv="${esc(x.code)}" data-mact="${esc(x.action)}">
       <div class="at">${LIGHTI[x.level]} ${esc(x.name)}：<b>${esc(x.short)}</b></div>
       <div class="small mcls"><span class="mclsb mcls-${esc(x.cls)}">${esc(CLSN[x.cls])}</span> <span class="muted">${esc(x.classWhy)}${x.classSrc === 'manual' ? '' : ''}</span>${opt.cls ? ` <button type="button" class="ghost small mclsfix" data-cls="${esc(x.code)}" data-cur="${esc(x.classSrc === 'manual' ? x.cls : 'auto')}" data-nm="${esc(x.name)}">改</button>` : ''}</div>
+      ${x.hiTxt ? `<div class="small mhi"><span class="hbw" data-hbtip="${Math.floor(x.hi * 100 + 1e-6)}" title="${esc(x.hiTip || '')}">${esc(x.hiTxt)}</span></div>` : ''}
       ${x.notes && x.notes.length ? `<div class="small mnotes">${x.notes.map(n => `<span>⚠︎ ${esc(n)}</span>`).join('')}</div>` : ''}${opt.info ? opt.info(x.code) : ''}${x.refTxt ? `<div class="small muted">${esc(x.refTxt)}</div>` : ''}${x.caveat ? `<div class="small muted">※ ${esc(x.caveat)}</div>` : ''}
       <details><summary>怎麼做、為什麼？</summary>
         <p><b>${esc(x.title)}</b></p><p><b>怎麼做：</b>${esc(x.how)}</p>

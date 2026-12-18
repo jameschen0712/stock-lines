@@ -14,7 +14,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? '  ✓ ' : '  ✗ ') + m)
 // ---- 網頁（瀏覽器的 IIFE 在 Node 裡跑，只拿產生 HTML 的函式） ----
 const WIN = { addEventListener() {}, setInterval() {} }; WIN.window = WIN; WIN.document = { addEventListener() {}, querySelectorAll: () => [], getElementById: () => null, hidden: false };
 const ctx = vm.createContext({ ...WIN, window: WIN, document: WIN.document, setInterval() {}, console, Date, Math, JSON, Intl, Promise, Set, Map, Number, String, Array, Object, RegExp, encodeURIComponent });
-ctx.window = ctx; vm.runInContext(fs.readFileSync(new URL('../web/ordui.js', import.meta.url), 'utf8'), ctx); vm.runInContext(fs.readFileSync(new URL('../web/paperhold.js', import.meta.url), 'utf8'), ctx);
+ctx.window = ctx; vm.runInContext(fs.readFileSync(new URL('../web/highbuy.js', import.meta.url), 'utf8'), ctx); vm.runInContext(fs.readFileSync(new URL('../web/ordui.js', import.meta.url), 'utf8'), ctx); vm.runInContext(fs.readFileSync(new URL('../web/paperhold.js', import.meta.url), 'utf8'), ctx);
 const OrdUI = ctx.OrdUI, PaperHold = ctx.PaperHold;
 
 // ---- 假資料 ----
@@ -166,5 +166,21 @@ console.log('十四、急跌買進：現金沒設定／現金 0／有設定（�
   const C = common(run('dip_cash_ok', { plan: pl, cards, funds: { cash: 2000000 } }));
   ok(C.M.order.dip && !C.M.order.dip.noCash && C.M.order.dip.items.every(x => x.shares > 0) && !/股數算不出來/.test(C.ord) && /約 \d/.test(C.ord), '有設定現金：每檔都有「約 N 股」，沒有「算不出來」');
   const pm = OrdUI.ordHtml({ ...B.P }, { noCash: () => '模擬帳戶的現金不夠買' }); ok(/模擬帳戶的現金不夠買/.test(pm) && !/gomentor/.test(pm), '模擬頁用自己的說明（不連到導師模式設定）'); }
+
+console.log('十五、高檔買點提醒（買點那天收盤高於季線 30% 以上）：只加提醒，不改 action、燈號、買哪幾檔、股數');
+{ const hiPlan = (hi, m = {}) => { const P = plan(m, { held: [['2408', '南亞科', '2026-11-18', 60, 66, 9e9, 0, 50, 20, 1, 0, 0.2, hi ? 0.47 : 0.12]] });
+    P.strat.near.brkNew.list = P.strat.near.brkNew.list.map((z, i) => [...z, hi && i < 2 ? [0.42, 0.31][i] : 0.12]); return P; };
+  const cards = () => [card('2303', '聯電', 50, 3000, { byRule: true }), card('2408', '南亞科', 66, 2000, { bd: '2026-11-19' }), card('2337', '旺宏', 30, 800, { byRule: true, sp: SP({ m2060: pack(D) }) })];
+  for (const [lab, m] of [['平常', {}], ['濾網沒過', { above60: false }]]) {
+    const A = common(run(`hi_off_${lab}`, { plan: hiPlan(false, m), cards: cards() })), B = common(run(`hi_on_${lab}`, { plan: hiPlan(true, m), cards: cards() }));
+    const key = M => JSON.stringify({ rows: M.rows.map(r => [r.code, r.action, r.level, r.key || null, r.short]), sells: M.order.sells.map(x => [x.code, x.shares]), stars: M.order.stars.map(x => [x.code, x.shares, x.limit]), rest: M.order.rest.map(x => x.code), ref: M.order.refOnly.map(x => x.code), head: M.headline });
+    ok(key(A.M) === key(B.M), `[${lab}] 有沒有高檔資料：每檔 action、燈號、賣單、買哪幾檔、股數、頂端一句話完全一樣`);
+    const L = [...B.M.order.stars, ...B.M.order.rest, ...B.M.order.refOnly], h1 = L.find(x => x.code === '3661'), h2 = L.find(x => x.code === '3481');
+    ok(h1 && h1.hi === 0.42 && h1.notes && /收盤已高於季線 42%（30% 以上）/.test(h1.notes[0]) && h2 && h2.hi === 0.31 && !L.some(x => x.code !== '3661' && x.code !== '3481' && x.notes), `[${lab}] 只有高檔的兩檔多了 notes（世芯 +42%、群創 +31%）`);
+    ok(/高檔 \+42%/.test(B.ord) && /data-hbtip="42"/.test(B.ord) && !/高檔 \+/.test(A.ord), `[${lab}] 網頁開盤的單：標「高檔 +42%」（沒有高檔資料時沒有）`);
+    if (lab === '平常') ok(/世芯 3661<\/a>[^\n]*高檔 \+42%/.test(B.tg) && /「高檔 \+X%」＝高檔買點：收盤已高於季線 30% 以上。2016–2026 回測/.test(B.tg) && !/高檔/.test(A.tg), `[${lab}] Telegram：要買的那一列標「高檔 +42%」＋一次說明`);
+    else ok(!/高檔/.test(B.tg), `[${lab}] Telegram：濾網沒過只列名字（和收盤漲停、週三線一樣不標），也不寫高檔說明`);
+    const r = B.M.rows.find(x => x.code === '2408'), r0 = A.M.rows.find(x => x.code === '2408');
+    ok(r.cls === 'brk' && r.hi === 0.47 && /高檔買點買進（買點那天收盤高於季線 47%）/.test(r.hiTxt) && r.action === r0.action && r.level === r0.level && !r0.hiTxt && /高檔買點買進/.test(B.men) && !/高檔買點買進/.test(A.men), `[${lab}] 導師建議：高檔買點買進的南亞科多一行副標（${r.action}／${r.level} 不變）`); } }
 
 console.log(fails ? `\n有 ${fails} 項沒過` : '\n全部通過'); process.exit(fails ? 1 : 0);

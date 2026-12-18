@@ -155,7 +155,7 @@
   const bsRank = code => { const x = bsOf(code); return x ? x.r : 9; };
   const BSK = { sellOpen: 'b1', sellClose: 'b1', buyOpen: 'b2', buyClose: 'b2', sellLive: 'b3', buyLive: 'b4', hold: 'b5' };
   const EXPL = new Set(); // 點開說明的代號
-  const bsHtml = (code, x) => !x ? '' : `<span class="bsp ${BSK[x.k]}">${esc(x.t)}</span>${x.sub ? `<span class="bss">${esc(x.sub)}</span>` : ''}<i class="bsi" title="說明">${EXPL.has(code) ? '▴' : 'ⓘ'}</i>`
+  const bsHtml = (code, x) => !x ? '' : `<span class="bsp ${BSK[x.k]}">${esc(x.t)}</span>${x.sub ? `<span class="bss">${esc(x.sub)}</span>` : ''}${x.hi && window.HighBuy ? ' ' + HighBuy.chip(x.hi) : ''}<i class="bsi" title="說明">${EXPL.has(code) ? '▴' : 'ⓘ'}</i>`
     + (EXPL.has(code) ? `<span class="bsx">${esc(x.tip)}</span>` : '');
   function bsPaint(el, code) { if (!el) return; const x = bsOf(code), h = bsHtml(code, x); if (el._h !== h) { el._h = h; el.innerHTML = h; el.hidden = !x; if (x) el.title = x.tip; else el.removeAttribute('title'); } }
   function bsPaintK() { if (MODE !== 'k') return; document.querySelectorAll('.buyc [data-bs]').forEach(el => bsPaint(el, el.dataset.bs)); }

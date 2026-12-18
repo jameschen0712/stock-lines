@@ -439,3 +439,7 @@ details.block.fold{padding-top:12px;padding-bottom:12px}details.fold[open]>summa
 /* 雷達選股篩選名單：買賣點標籤（和今日買點同一套） */
 .rrow .rbs{display:block;margin-top:3px;font-size:12px;line-height:1.45;color:#cbd5e1}.rrow .rbs .small{font-size:11px}
 .rrow .rbs>*{white-space:nowrap}.rrow .rbsl{color:#fb923c}.rrow .rbsw{color:#f59e0b}.rrow .rbsh{color:#cbd5e1}.rrow .rbsf{white-space:nowrap}
+/* 高檔買點提醒（web/highbuy.js）：買點那天收盤高於季線 30% 以上；只是提醒，不是賣點 */
+.hbw{color:#fbbf24;font-weight:600;white-space:nowrap;cursor:help;border-bottom:1px dotted #fbbf2499}
+.mhi{margin:2px 0}.mhi .hbw{white-space:normal;font-weight:500}
+.hbpop{position:absolute;z-index:9999;background:#111827;color:#e5e7eb;border:1px solid #fbbf24;border-radius:8px;padding:8px 10px;font-size:13px;line-height:1.55;box-shadow:0 6px 20px #0009}

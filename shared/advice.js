@@ -8,11 +8,13 @@
 //   4 盤中暫時碰到賣點：黃燈，不進單子
 // 每一檔只有一個 action（sell｜hold｜toDip｜refSell）、一個燈；偏集中、高檔爆量長黑只放 notes 副標。
 import './sellsig.js';
+import './highbuy.js';
 import { fmt, rnd, pct } from './doctor.js';
 import { candidates, fillBuys, SLOTS, FEE, TAX } from './mentor.js';
 import { titleOf, nextOpen, FOOT, LU_NOTE, INEXACT } from './order.js';
 const SellSig = globalThis.SellSig;
 
+const HB = globalThis.HighBuy; // 高檔買點提醒（shared/highbuy.js）
 export const MENTOR_CAP = 0.3; // 一檔占持股超過這個比例（再加 2 個百分點）就提醒「偏集中」；只提醒，不叫人賣
 export const BT_TXT = '2016–2026 回測（官方補齊資料、比例還原，含股息、扣成本，400 次小變動）年化約 32～39%、中位數約 36%，同期大盤含息約 19%；最大回檔約 −33%～−39%；實際下單有滑價，成績會再低一些';
 const DIP_HIST = '2015 年以來急跌買進只觸發過 8 次：前 7 次都賺（+0.4%～+25.1%），第 8 次（2026-11-05 起）還在進行中、目前帳面虧損。次數很少，不能保證下次也賺；遇到跌不回頭的空頭會虧更多。';
@@ -53,9 +55,9 @@ export function classify(c, { plan, ep } = {}) {
   }
   if (bd) {
     const HL = plan && plan.strat && plan.strat.near && plan.strat.near.brkHeld && Array.isArray(plan.strat.near.brkHeld.list) ? plan.strat.near.brkHeld.list : [];
-    const z = HL.find(z => z[0] === c.code); if (z && z[2] && z[2] <= bd) return { cls: 'brk', src: 'auto', why: `${md(z[2])} 出現買點後買進（${md(bd)}），照突破新高的賣法` };
+    const z = HL.find(z => z[0] === c.code); if (z && z[2] && z[2] <= bd) return { cls: 'brk', src: 'auto', why: `${md(z[2])} 出現買點後買進（${md(bd)}），照突破新高的賣法`, hi: z[12] ?? null, hiD: z[2] };
     const E = (c.ind && c.ind.brkEp) || []; const e = E.find(e => e.b <= bd && (!e.s || bd <= e.s));
-    if (e) return { cls: 'brk', src: 'auto', why: `${md(e.b)} 出現買點後買進（${md(bd)}），照突破新高的賣法` };
+    if (e) return { cls: 'brk', src: 'auto', why: `${md(e.b)} 出現買點後買進（${md(bd)}），照突破新高的賣法`, hi: e.hi ?? null, hiD: e.b };
   }
   if (H.byRule) return { cls: 'brk', src: 'auto', why: '照導師／開盤的單買進（突破新高），照突破新高的賣法' };
   return { cls: 'own', src: 'auto', why: bd ? `買進時（${md(bd)}）不在買點持有期間，也不在急跌名單` : '沒有買進日期，分不出是不是照規則買的' };
@@ -99,7 +101,9 @@ export function mentor({ cards, plan, planHist, funds, now, closed, market, plan
   const dipList = mk && Array.isArray(mk.dipList) ? mk.dipList : [], inDip = code => dipList.some(z => codeOf(z) === code);
   const rows = [];
   // 1 分類
-  for (const c of C) { const k = classify(c, { plan: hasPlan ? plan : null, ep }); rows.push({ c, code: c.code, name: c.name, sh: c.hold.shares, price: c.price, value: c.hold.value || 0, cls: k.cls, classWhy: k.why, classSrc: k.src, notes: [] }); }
+  for (const c of C) { const k = classify(c, { plan: hasPlan ? plan : null, ep }); rows.push({ c, code: c.code, name: c.name, sh: c.hold.shares, price: c.price, value: c.hold.value || 0, cls: k.cls, classWhy: k.why, classSrc: k.src, notes: [] });
+    // 高檔買點買進的突破持股：只加副標提醒（hiTxt），不改燈號、不改動作（照研究，提早賣回測反而更差）
+    if (k.cls === 'brk' && HB && HB.is(k.hi)) Object.assign(rows[rows.length - 1], { hi: k.hi, hiD: k.hiD, hiTxt: HB.held(k.hi), hiTip: HB.text(k.hi) }); }
   const hasDip = rows.some(r => r.cls === 'dip');
   // 急跌期間從哪一天觸發（歷史計畫裡 dipBuy 第一次為真、之後還沒站回季線）。只有讀到觸發日之前的計畫，才確定那天就是觸發日
   const dipStart = ep.cur && ep.P.some(p => p.d < ep.cur.d) ? ep.cur.d : null;
@@ -180,11 +184,12 @@ export function mentor({ cards, plan, planHist, funds, now, closed, market, plan
   order.cashSet = cash != null; order.avail0 = avail != null ? Math.round(avail) : null;
   if (hasPlan) {
     const CA = candidates(plan), ok = !!mk && !stop120 && !!mk.above60; order.mk.ok = ok; order.exact = CA.exact; order.nNew = CA.list.length;
-    const tag = x => ({ code: x.code, name: x.name, close: x.close, lu: x.lu, wk: x.wk, nw: x.nw, since: x.since });
+    const hiN = x => HB && HB.is(x.hi) ? { hi: x.hi, notes: [HB.text(x.hi)] } : {}; // 高檔買點：只加提醒（notes），買不買、股數都不變
+    const tag = x => ({ code: x.code, name: x.name, close: x.close, lu: x.lu, wk: x.wk, nw: x.nw, since: x.since, ...hiN(x) });
     const notHeld = CA.list.filter(x => !heldAll.has(x.code)); // 已持有（不管要不要賣）的不再列進「買」那一段，免得同一檔又買又賣
     if (!ok) { order.refOnly = notHeld.slice(0, 30).map(tag); order.nRef = notHeld.length; }
     else { const R = fillBuys(CA.list, { held: heldAll, keep: heldAfter.size, per, avail }); avail = R.avail; const SS = new Set(R.buys.map(b => b.code));
-      order.stars = R.buys.map(b => ({ code: b.code, name: b.name, close: b.close, shares: b.shares, limit: b.limit, lu: b.lu, wk: b.wk, nw: b.nw, since: b.since }));
+      order.stars = R.buys.map(b => ({ code: b.code, name: b.name, close: b.close, shares: b.shares, limit: b.limit, lu: b.lu, wk: b.wk, nw: b.nw, since: b.since, ...hiN(b) }));
       const rest = notHeld.filter(x => !SS.has(x.code)); order.rest = rest.slice(0, 30).map(tag); order.nRest = rest.length; order.full = heldAfter.size + order.stars.length >= SLOTS; }
     // 急跌買進（回測：先賣，再買成交值前 10 大、只排除仍持有的；轉成急跌持股的那幾檔算在名單裡、不重買）
     if (dipToday) { const TD = new Set([...toDip.map(r => r.code), ...dipHeldIn.map(r => r.code)]), slots = dipList.filter(z => !heldAfter.has(codeOf(z)) || TD.has(codeOf(z))), buyL = slots.filter(z => !TD.has(codeOf(z)));

@@ -10,7 +10,8 @@ import { adjust, compute, weekly } from '../../shared/calc.js';
 import { brkMachine, brkPx, brkMa } from '../../shared/brkstate.js';
 import { linesCacheKey } from '../../shared/lineskey.js';
 import '../../shared/sellsig.js';
-const SellSig = globalThis.SellSig;
+import '../../shared/highbuy.js';
+const SellSig = globalThis.SellSig, HighBuy = globalThis.HighBuy;
 const URL_ = 'https://diifvlgkysbikxqkvnxc.supabase.co';
 const r2 = v => Number.isFinite(v) ? Math.round(v * 100) / 100 : null, r4 = v => Number.isFinite(v) ? Math.round(v * 1e4) / 1e4 : null;
 // 回應裡的還原因子 fa（原始價 × fa＝還原價，最後一根＝1）取 10 位有效數字；adj＝原始收盤 − 還原收盤（舊欄位，相容用；網頁改用 fa）
@@ -126,6 +127,8 @@ function brkCalc(rows, L, E, idx) { const brk = { b: {}, s: {}, sw: {}, bp: {}, 
       const px = brkPx(rows, C, E), ma = brkMa;
       for (const [i, t, w] of brkMachine(rows, C, L.state, E).ev) { const d = rows[i].d; if (t === 'b') brk.b[d] = 1; else { brk.s[d] = 1; brk.sw[d] = w; } }
       for (const [M, P] of [[brk.b, brk.bp], [brk.s, brk.sp]]) for (let i = 61; i < E; i++) if (M[rows[i].d]) { const p = px(i); if (p.nx) P[rows[i].d] = r2(p.r); }
+      // 高檔買點（只是提醒，不改規則；見 shared/highbuy.js）：買點那天收盤離季線 30% 以上的，記下離季線多少（比例）
+      brk.hi = {}; for (let i = 61; i < E; i++) if (brk.b[rows[i].d]) { const r = HighBuy.ratio(C[i], ma(C, 60, i)); if (HighBuy.is(r)) brk.hi[rows[i].d] = r; }
       // 突破但月線還在季線下（還不是買點）：只標每段的第一天，讓使用者看得到它在突破
       brk.w = {}; { let hold2 = false, prevW = false; for (let i = 61; i < E; i++) { const d = rows[i].d; if (brk.b[d]) hold2 = true; else if (brk.s[d]) hold2 = false;
         let h = -Infinity; for (let q = i - 20; q < i; q++) h = Math.max(h, C[q]); const w = !hold2 && !brk.b[d] && C[i] > h && C[i] > ma(C, 60, i) && !(ma(C, 20, i) > ma(C, 60, i));
@@ -263,7 +266,7 @@ export async function onRequestGet(ctx) {
       if (J && J.liveErr) deg = true; // 日 K 是降級的（沒有今天那一根）：這份分 K 也只快取 15 秒
       if (J && J.brk) { const B = J.brk; brk = { b: {}, s: {}, wk: {} }; const keyOf = d => tf === 'w' ? (t => new Date(t - ((t.getUTCDay() + 6) % 7) * 864e5).toISOString().slice(0, 10))(new Date(d.slice(0, 10) + 'T00:00:00Z')) : d.slice(0, 10);
         const first = new Map(); for (const r of rows) { const k = keyOf(r.d); if (!first.has(k)) first.set(k, r.d); } // 每一週／每一天的第一根（週 K 每週只有一根）
-        const at = d => first.get(keyOf(d)); for (const d of Object.keys(B.b || {})) { const x = at(d); if (x) { brk.b[x] = 1; if (B.wk && d in B.wk) brk.wk[x] = B.wk[d]; if (B.nw && B.nw[d]) (brk.nw = brk.nw || {})[x] = 1; } } for (const d of Object.keys(B.s || {})) { const x = at(d); if (x) brk.s[x] = 1; } } } catch (e) { } }
+        const at = d => first.get(keyOf(d)); for (const d of Object.keys(B.b || {})) { const x = at(d); if (x) { brk.b[x] = 1; if (B.wk && d in B.wk) brk.wk[x] = B.wk[d]; if (B.nw && B.nw[d]) (brk.nw = brk.nw || {})[x] = 1; if (B.hi && B.hi[d] != null) (brk.hi = brk.hi || {})[x] = B.hi[d]; } } for (const d of Object.keys(B.s || {})) { const x = at(d); if (x) brk.s[x] = 1; } } } catch (e) { } }
     // 只回傳最後 nMax 根（指標已經用完整資料算好）
     const s0 = Math.max(0, rows.length - nMax - (ghostFrom != null ? rows.length - ghostFrom : 0));
     const cut = a => a.slice(s0);

@@ -5,7 +5,7 @@
 // 回測過的只有買進規則 A／B／P（見 research/winrate）。
 
 import './sellsig.js';
-import { brkMachine } from './brkstate.js';
+import { brkMachine, brkMa } from './brkstate.js';
 import { fcCell, vol20 as fcVol } from './forecast.js';
 const SellSig = globalThis.SellSig;
 
@@ -145,7 +145,7 @@ export function diagnose({ q, bars, ix, taiex, inst, cred, peers, hold, plan, st
       live: unclosed ? { m2060: cond.m2060(n), weak2: cond.weak2(n), weakma: cond.weakma(n) } : null };
   } catch (e) { ind.sp = null; }
   // ---- 突破新高的持有區間（K 線圖同一份狀態機 shared/brkstate.js；只用已收盤的 K 棒）：給 shared/advice.js 分類持股用 ----
-  try { const E = ind.sp && ind.sp.unclosed ? n : n + 1, M = brkMachine(B, C, L.state, E), ep = []; for (const e of M.ev) { if (e[1] === 'b') ep.push({ b: B[e[0]].d, s: null }); else if (ep.length) { ep[ep.length - 1].s = B[e[0]].d; ep[ep.length - 1].why = e[2]; } }
+  try { const E = ind.sp && ind.sp.unclosed ? n : n + 1, M = brkMachine(B, C, L.state, E), ep = []; for (const e of M.ev) { if (e[1] === 'b') { const m = brkMa(C, 60, e[0]); ep.push({ b: B[e[0]].d, s: null, hi: m > 0 ? Math.round((C[e[0]] / m - 1) * 1e4) / 1e4 : null }); } /* hi：買點那天收盤離季線多少（高檔買點提醒） */ else if (ep.length) { ep[ep.length - 1].s = B[e[0]].d; ep[ep.length - 1].why = e[2]; } }
     ind.brkEp = ep.slice(-6); } catch (e) { ind.brkEp = null; }
 
   // ---- 籌碼 ----

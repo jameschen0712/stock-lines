@@ -5,14 +5,14 @@
 //   2. 沒有的才在伺服器內部呼叫 /api/lines（同時最多 6 檔；Cloudflare 一次呼叫同時只能開 6 個連線）
 //      不在這支程式裡直接算：免費方案一次呼叫的子請求最多 50 個、CPU 時間也很短，一檔就要讀好幾次資料庫和 Yahoo，十幾檔放在一起會超過
 // 回傳 { r: { 代號: 摘要或完整回應 } }；某一檔讀不到或資料不足：{ _s: 狀態碼, error }（網頁當成那一檔讀取失敗，和逐檔讀的時候一樣）
-// 摘要：brk 只留雷達用得到的部分，形狀和原本的 brk 相同（b／s 只留最後一個買點／賣點日、bp／sw 只留那一天，st 只留 hold，wnow、t2060、tday、stl、pend 照原樣）
+// 摘要：brk 只留雷達用得到的部分，形狀和原本的 brk 相同（b／s 只留最後一個買點／賣點日、bp／sw／hi（高檔買點離季線多少）只留那一天，st 只留 hold，wnow、t2060、tday、stl、pend 照原樣）
 import { authorized } from '../../shared/edgeauth.js';
 import { linesCacheKey } from '../../shared/lineskey.js';
 const MAX = 12, CONC = 6;
 const last = M => Object.keys(M || {}).sort().pop() || null;
 function brief(B) {
   if (!B) return null; const lb = last(B.b), ls = last(B.s); const o = { b: lb ? { [lb]: 1 } : {}, s: ls ? { [ls]: 1 } : {}, bp: {}, sw: {} };
-  if (lb && B.bp && lb in B.bp) o.bp[lb] = B.bp[lb]; if (ls && B.sw && ls in B.sw) o.sw[ls] = B.sw[ls];
+  if (lb && B.bp && lb in B.bp) o.bp[lb] = B.bp[lb]; if (lb && B.hi && lb in B.hi) o.hi = { [lb]: B.hi[lb] }; // 高檔買點（只有最後一個買點） if (ls && B.sw && ls in B.sw) o.sw[ls] = B.sw[ls];
   if (B.st) o.st = { hold: B.st.hold ?? null };
   for (const k of ['wnow', 't2060', 'tday', 'stl', 'pend']) if (k in B) o[k] = B[k];
   return o;

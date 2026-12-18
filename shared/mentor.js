@@ -17,17 +17,17 @@ export const SLOTS = 10, FEE = 0.001425, TAX = 0.003;
 export function candidates(plan) { const S = (plan && plan.strat) || {}, near = S.near || {}, N = near.brkNew, H = near.brkHeld;
   const okN = N && Array.isArray(N.list) && (!N.d || N.d === plan.d), NM = new Map(okN ? N.list.map(z => [z[0], z]) : []);
   const HM = new Map(H && Array.isArray(H.list) ? H.list.map(z => [z[0], z[2]]) : []);
-  const fromN = z => ({ code: z[0], name: z[1], close: z[2], val20: z[3], nw: z[4] ? 1 : 0, lu: z[5] ? 1 : 0, wk: z[6] == null ? null : z[6], since: null });
+  const fromN = z => ({ code: z[0], name: z[1], close: z[2], val20: z[3], nw: z[4] ? 1 : 0, lu: z[5] ? 1 : 0, wk: z[6] == null ? null : z[6], since: null, hi: z[7] ?? null }); // hi：收盤離季線多少（高檔買點提醒，見 shared/highbuy.js；只提醒，不影響買不買）
   const B = S.brk || [];
   if (B.length) return { exact: okN, list: B.map(x => { const z = NM.get(x.code); if (z) return { ...fromN(z), close: x.close, val20: x.val20 };
-    return { code: x.code, name: x.name, close: x.close, val20: x.val20, nw: null, lu: x.chg >= 0.095 ? 1 : 0, wk: null, since: okN ? (HM.get(x.code) || 'earlier') : null }; }) };
+    return { code: x.code, name: x.name, close: x.close, val20: x.val20, nw: null, lu: x.chg >= 0.095 ? 1 : 0, wk: null, since: okN ? (HM.get(x.code) || 'earlier') : null, hi: x.hi ?? null }; }) };
   return { exact: okN, list: okN ? N.list.map(fromN) : [] }; }
 // 照名單補滿名額（買的邏輯只有這一份，網站「明天開盤的單」和 Telegram 共用）：
 //   keep 留下來的持股檔數、held 已持有的代號、per 每檔金額、avail 可以用的現金。
 //   per 是 null（沒設定資金）就只排名額、不算股數；avail 是 null（只知道總資金、不知道現金）就不受現金限制。
 export function fillBuys(L, { held, keep, per, avail }) { const buys = [];
   for (const x of L) { if (keep + buys.length >= SLOTS) break; if (held.has(x.code)) continue;
-    const base = { code: x.code, name: x.name, close: x.close, limit: Math.round(x.close * 1.1 * 100) / 100, why: '創 20 日新高、站上季線', lu: x.lu, wk: x.wk, nw: x.nw, since: x.since };
+    const base = { code: x.code, name: x.name, close: x.close, limit: Math.round(x.close * 1.1 * 100) / 100, why: '創 20 日新高、站上季線', lu: x.lu, wk: x.wk, nw: x.nw, since: x.since, hi: x.hi ?? null };
     if (per == null) { buys.push({ ...base, shares: null }); continue; }
     const amt = avail == null ? per : Math.min(per, avail); if (amt < per * 0.3) break; const sh = Math.floor(amt / (x.close * (1 + FEE))); if (sh < 1) continue;
     buys.push({ ...base, shares: sh }); if (avail != null) avail -= sh * x.close * (1 + FEE); }

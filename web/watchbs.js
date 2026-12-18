@@ -16,7 +16,7 @@
     const n = R.length, D = R.map(r => String(r.d).slice(0, 10));
     return { lastD: D[n - 1], prevD: n > 1 ? D[n - 2] : null, at: at || '00:00', liveErr: !!(J && J.liveErr),
       C: R.slice(-61).map(r => r.c), TR: R.slice(-61).map(r => r.c > 0 && r.rc > 0 ? r.rc / r.c : 1), // TR：還原價 × TR＝當時實際股價（比例還原；最後一根＝1）
-      b: B.b || {}, s: B.s || {}, sw: B.sw || {}, bp: B.bp || {}, t2060: B.t2060, tday: B.tday ? String(B.tday).slice(0, 10) : null, stl: B.stl ?? null };
+      b: B.b || {}, s: B.s || {}, sw: B.sw || {}, bp: B.bp || {}, hi: B.hi || {}, t2060: B.t2060, tday: B.tday ? String(B.tday).slice(0, 10) : null, stl: B.stl ?? null };
   }
 
   // 時段：today／hm／dow 是台北時間；qDate 是即時報價的日期（開盤後還不是今天＝今天沒開市，例如國定假日）
@@ -56,7 +56,12 @@
 
   // 回傳 null（沒有標籤）或 { r 優先順序 1～5, k 種類, t 標籤, sub 小字, tip 點開的說明, d 訊號日, live 是不是盤中訊號 }
   //   ctx：{ today, hm, dow, qDate, price 現價, st 今天 K 棒狀態（wlive；沒有就用伺服器的）, h20（wlive 的前 20 日最高收盤，備用）, f（今天除權息、減資的還原因子，1＝沒有）}
-  function tag(info, ctx) {
+  // 高檔買點（只是提醒，見 web/highbuy.js）：買點那天收盤離季線 30% 以上的，標籤多一個 hi（離季線多少），說明後面加上回測的話；買賣判斷完全不變
+  const HB = () => G.HighBuy || null;
+  function tag(info, ctx) { const x = tag0(info, ctx); if (!x || !/^(buy|hold)/.test(x.k) || !HB()) return x;
+    const X = x.k === 'buyLive' ? base(info, ctx) : null, hi = x.k === 'buyLive' ? (X && X.thr && Number.isFinite(X.thr.ma60) ? HB().live(ctx.price, X.thr.ma60) : null) : info.hi && Number.isFinite(info.hi[x.d]) ? info.hi[x.d] : null;
+    return HB().is(hi) ? { ...x, hi, tip: `${x.tip} ${HB().text(hi)}${x.live ? '（盤中用現價算，收盤才確認）' : ''}` } : x; }
+  function tag0(info, ctx) {
     if (!info) return null;
     const X = base(info, ctx), { ph, liveRow, LC, lb, ls, holding, thr } = X;
     const p = ctx.price > 0 ? ctx.price : NaN;

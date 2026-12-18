@@ -5,14 +5,21 @@
   const HNEAR = 0.05, HDAYS = 20, HMAXUP = 0.1;
   // 「還差一點」的基準表：每列 [代號, 名稱, 突破價（前 20 天最高收盤）, 季線, 月線在季線上的價位（null＝要問 K 線）, 上一個收盤, 20 日均成交值, 上一個收盤 K 棒空頭反彈 1/0]
   const cands = NEAR => !NEAR ? [] : NEAR.brkAll || ((NEAR.brk && NEAR.brk.list) || []).map(z => [z[0], z[1], z[2], z[3], null, z[4], z[5]]);
-  // 上一個收盤才出現的新買點：每列 [代號, 名稱, 收盤（原始價）, 20 日均成交值, 新股 1/0, 收漲停 1/0, 週三線 1/0/−1]；舊資料沒有 brkNew 就是 null
+  // 上一個收盤才出現的新買點：每列 [代號, 名稱, 收盤（原始價）, 20 日均成交值, 新股 1/0, 收漲停 1/0, 週三線 1/0/−1, 收盤離季線（比例，高檔買點用）]；舊資料沒有 brkNew 就是 null
   const brkNew = (NEAR, D) => NEAR && NEAR.brkNew && NEAR.brkNew.d === D && Array.isArray(NEAR.brkNew.list) ? NEAR.brkNew.list : null;
-  // 買點已過、還沒出現賣點：每列 [代號, 名稱, 買點日, 買進價, 上一個收盤, 20 日均成交值, 新股 1/0, 收盤低於這個價就出現賣點, 買點後第幾個交易日, 收盤 ≥ 月線 1/0, K 棒狀態 0–3, 買進後最高曾賺比例]
+  // 買點已過、還沒出現賣點：每列 [代號, 名稱, 買點日, 買進價, 上一個收盤, 20 日均成交值, 新股 1/0, 收盤低於這個價就出現賣點, 買點後第幾個交易日, 收盤 ≥ 月線 1/0, K 棒狀態 0–3, 買進後最高曾賺比例, 買點那天收盤離季線（比例，高檔買點用）]
   const heldList = NEAR => (NEAR && NEAR.brkHeld && Array.isArray(NEAR.brkHeld.list)) ? NEAR.brkHeld.list : null;
   // 現價 p 是不是今天的新買點：價格高過突破價、站上季線、月線在季線上（t2：月線在季線上的價位，undefined＝還在讀），K 棒不是空頭反彈（stl：K 線圖的 K 棒狀態，2＝空頭反彈；讀不到就看名單的旗標）
   function candOk(z, p, t2, stl) { const ok = p > z[2] && p > z[3] && Number.isFinite(t2) && p > t2 && !(stl === 2) && !(stl == null && z[7] === 1); const pend = p > z[2] && p > z[3] && t2 === undefined; return { ok, pend }; }
   // K 線圖的買賣點（brk.b／brk.s，伺服器用個股自己的 K 線算，含持有中的狀態機）：最後一個買點、最後一個賣點
-  const lastBS = B => { const lb = Object.keys(B.b || {}).sort().pop() || null, ls = Object.keys(B.s || {}).sort().pop() || null; return { b: lb, s: ls, bp: lb && B.bp && Number.isFinite(B.bp[lb]) ? B.bp[lb] : null, r: B.st && B.st.hold && B.st.hold.d === lb ? B.st.hold.r : null }; };
+  const lastBS = B => { const lb = Object.keys(B.b || {}).sort().pop() || null, ls = Object.keys(B.s || {}).sort().pop() || null; return { b: lb, s: ls, bp: lb && B.bp && Number.isFinite(B.bp[lb]) ? B.bp[lb] : null, r: B.st && B.st.hold && B.st.hold.d === lb ? B.st.hold.r : null, hi: lb && B.hi && Number.isFinite(B.hi[lb]) ? B.hi[lb] : null }; };
+  // 高檔買點（只是提醒，見 web/highbuy.js）：買點那天收盤離季線多少（比例）。伺服器算好的欄位：brkNew 第 8 欄、brkHeld 第 13 欄、K 線圖 brk.hi（HOLD 的 hi）；
+  //   盤中還沒收盤的新買點用基準表 brkAll 的第 4 欄（前 59 天收盤平均）和現價換算（HighBuy.live，和 K 線圖含今天那根的季線相同）
+  const HB = () => G.HighBuy || null;
+  const hiNew = z => z && Number.isFinite(z[7]) ? z[7] : null;
+  const hiHeld = (z, b) => z && (b == null || b === z[2]) && Number.isFinite(z[12]) ? z[12] : null;
+  const hiLive = (z, p) => HB() ? HB().live(p, z[3]) : null;
+  const hiChip = (r, sep = '') => HB() ? HB().chip(r, sep) : '';
   // new：照規則今天會買｜hold：早就買了、還沒賣｜sold：今天剛出現賣點（今天不會再買）｜yday：上一個交易日收盤才出現買點，照規則是今天開盤買｜wait：買賣狀態還在讀（或讀不到）
   function holdState(H, ref, D) { if (H === undefined) return 'wait'; if (!H || !H.b) return 'new';
     if (H.s && H.s >= ref && H.s > H.b) return 'sold'; if (H.b < ref && !(H.s && H.s > H.b)) return H.b === D ? 'yday' : 'hold'; return 'new'; }
@@ -33,6 +40,7 @@
     if (H && H.b) { if (H.s && H.s > H.b) { if (H.b !== z[2] || H.s <= D) return null; sold = H.s; } else if (H.b !== z[2]) { if (!H.bp) return null; b = H.b; bp = H.bp; } else if (H.bp) bp = H.bp; }
     const d = p / bp - 1; if (!(Math.abs(d) <= HNEAR)) return null;
     const why = !late ? null : b !== z[2] || !hasLate(z) ? ['買點日和名單不同，下次收盤更新後才分類'] : lateWhy(z);
-    return { b, bp, d, sold, why }; }
-  G.BrkPts = { HNEAR, HDAYS, HMAXUP, cands, brkNew, heldList, candOk, lastBS, holdState, mkState, hasLate, lateWhy, heldPick };
+    const hi = b === z[2] && Number.isFinite(z[12]) ? z[12] : H && H.b === b && Number.isFinite(H.hi) ? H.hi : null; // 高檔買點：這個買點那天收盤離季線多少
+    return { b, bp, d, sold, why, hi }; }
+  G.BrkPts = { HNEAR, HDAYS, HMAXUP, cands, brkNew, heldList, candOk, lastBS, holdState, mkState, hasLate, lateWhy, heldPick, hiNew, hiHeld, hiLive, hiChip };
 })(window);

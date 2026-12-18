@@ -1,6 +1,8 @@
 // 「開盤的單」的文字與格式（標題、底部小字、標籤、Telegram 文字）。**這裡沒有任何判斷**：
 //   要賣、要買、轉成急跌持股、只當參考，全部由 shared/advice.js 的 mentor() 算好（網站和 Telegram 同一份），這裡只負責排成文字。
 import { lot, SLOTS } from './mentor.js';
+import './highbuy.js';
+const HB = globalThis.HighBuy; // 高檔買點的字（shared/highbuy.js）
 
 const WD = ['週日', '週一', '週二', '週三', '週四', '週五', '週六'];
 const md = d => `${+d.slice(5, 7)}/${+d.slice(8, 10)}`;
@@ -42,7 +44,7 @@ export const DIP_NOCASH = O => O.dip && O.dip.noCash === 'unset' ? '⚠️ 你�
 
 // 每一列後面的小標籤（網站和 Telegram 同一套字）
 export const sinceTxt = x => x.since ? (x.since === 'earlier' ? '買點更早就出現，今天又創新高' : `買點在 ${+x.since.slice(5, 7)}/${+x.since.slice(8, 10)}，今天又創新高`) : '';
-export const tagsOf = x => [sinceTxt(x), x.lu ? '今天收盤漲停' : '', x.wk === 1 ? '週三線✓' : x.wk === 0 ? '週三線✗' : '', x.nw || x.wk === -1 ? '新股' : '', x.held ? '已持有' : ''].filter(Boolean);
+export const tagsOf = x => [sinceTxt(x), x.lu ? '今天收盤漲停' : '', x.wk === 1 ? '週三線✓' : x.wk === 0 ? '週三線✗' : '', x.nw || x.wk === -1 ? '新股' : '', HB ? HB.tag(x.hi) : '', x.held ? '已持有' : ''].filter(Boolean);
 export const mkWhy = (V, day) => V.mk.stop120 ? `大盤濾網沒過（加權跌破 120 日線 3%），照規則${day}不買。` : `大盤濾網沒過（加權在季線下），照規則${day}不買。`;
 
 // Telegram 文字（HTML）：M 是 shared/advice.js mentor() 的結果（和網站同一份；頂端一句話、每一檔的原因都是同一段字）。每檔的名稱就是 K 線圖連結。
@@ -70,6 +72,7 @@ export function tgText(M) {
     else L.push(V.nNew ? `這次收盤有符合買進條件的股票，但${V.full ? `你的 ${SLOTS} 檔名額已經滿了` : '現金不夠再買一檔'}，不買${V.nRest ? '：' + names(V.rest, V.nRest) : '。'}` : '這次收盤沒有符合買進條件的股票。');
     if (V.dip) L.push('<u>急跌買進</u>' + `（${V.dip.items.length} 檔）`, ...(V.dip.fill ? [`急跌買進第一天：補滿名單，已持有 ${V.dip.nHeld} 檔${V.dip.start ? `（${md(V.dip.start)} 收盤觸發）` : ''}，第一天之後不再加買。`] : []), `大盤比季線低 10% 以上：空手的錢平均買成交值前 10 大${V.dip.nToDip ? `（其中 ${V.dip.nToDip} 檔已持有、轉成急跌持股，不重買）` : ''}，大盤站回季線再全部賣（2015 年以來只觸發過 8 次，次數很少，跌不回頭會虧更多）：`, ...(V.dip.noCash ? [DIP_NOCASH(V)] : []), V.dip.items.map(b => `🔺 ${a(b)}${b.shares ? `　${lot(b.shares)}` : ''}｜收盤 ${fmt(b.close)}`).join('\n')); }
   if ([...V.stars, ...V.rest, ...V.refOnly].some(x => x.lu)) L.push(`<i>${LU_NOTE}</i>`);
+  if (HB && V.mk.ok && V.stars.some(x => HB.is(x.hi))) L.push(`<i>「高檔 +X%」＝高檔買點：收盤已高於季線 30% 以上。${esc(HB.TXT)}</i>`); // 只是提醒，買不買照規則；Telegram 只有要買的那幾檔有標籤，說明也只在那時候寫
   if (!V.exact && V.nNew) L.push(`<i>${INEXACT}</i>`);
   L.push('', `<i>${FOOT_TG}</i>`);
   return L.join('\n');

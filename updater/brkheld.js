@@ -23,7 +23,8 @@ function heldOf(raw, L_ = lib(), opt = {}) { if (raw.length < 62) return null; c
   const M = L_.brkMachine(rows, C, L.state, E); if (!M.holding) return null; const p = L_.brkPx(rows, C, E)(M.b0), d = rows[M.b0].d;
   let q = -1, key = ''; for (let i = 0; i <= M.b0; i++) { const k = wkOf(rows[i].d); if (k !== key) { key = k; q++; } } // 買點那一週是第幾週（和 lines.js 的 brk.nw 同一個算法）
   let s19 = 0, s59 = 0; for (let j = E - 19; j < E; j++) s19 += C[j]; for (let j = E - 59; j < E; j++) s59 += C[j]; const tr = (rows[E - 1].rc ?? C[E - 1]) / C[E - 1]; // 比例還原：還原價 × tr＝原始價
-  return { d, bp: p.nx ? r2(p.r) : null, nw: q < 150 && rows[0].d > '2015-02-01' ? 1 : 0, close: rows[E - 1].rc, thr: +((s59 - 3 * s19) / 2 * tr).toFixed(2), ...lateOf(rows, C, L.state, M.b0, E, L_), ...(p.nx ? {} : freshOf(rows, E, L_)) }; }
+  const hr = L_.brkMa(C, 60, M.b0), hi = hr > 0 ? Math.round((C[M.b0] / hr - 1) * 1e4) / 1e4 : null; // 買點那天收盤離季線多少（比例；和 lines.js 的 brk.hi 同一個算法，高檔買點提醒用，見 shared/highbuy.js）
+  return { d, hi, bp: p.nx ? r2(p.r) : null, nw: q < 150 && rows[0].d > '2015-02-01' ? 1 : 0, close: rows[E - 1].rc, thr: +((s59 - 3 * s19) / 2 * tr).toFixed(2), ...lateOf(rows, C, L.state, M.b0, E, L_), ...(p.nx ? {} : freshOf(rows, E, L_)) }; }
 
 // 買點就是最後一根（今天收盤才出現、明天開盤買）的，多算兩樣給「明天開盤的單」用：
 //   wk 週三線：上一週已收完的週 K 三線是否都翻多（1／0；−1＝上市太短算不出來）——和 lines.js 的 brk.wnow（na／done）同一個算法
@@ -85,13 +86,13 @@ async function build({ plan, win, loadOlder, histDir = path.join(__dirname, '..'
       const opt = adjOpt(x.code, x.mk);
       try { const z = starsCarry(raw, L_, opt); stars[x.code] = z.s; if (z.cy) carry[x.code] = z.cy; } catch (e) { stars[x.code] = null; }
       if (!x.held) continue; const h = heldOf(raw, L_, opt); nFull++;
-      if (h && h.bp == null && h.d === plan.d) fresh.push([x.code, x.name, h.close, Math.round(x.val20), h.nw, h.lu, h.wk]); // 今天收盤才出現的新買點（還沒有隔天開盤價）
+      if (h && h.bp == null && h.d === plan.d) fresh.push([x.code, x.name, h.close, Math.round(x.val20), h.nw, h.lu, h.wk, h.hi]); // 今天收盤才出現的新買點（還沒有隔天開盤價）
       if (!h || h.bp == null || !(Math.abs(h.close / h.bp - 1) <= BAND)) continue;
-      list.push([x.code, x.name, h.d, h.bp, h.close, Math.round(x.val20), h.nw, h.thr, h.k, h.ab, h.st, h.mx]); } }
+      list.push([x.code, x.name, h.d, h.bp, h.close, Math.round(x.val20), h.nw, h.thr, h.k, h.ab, h.st, h.mx, h.hi]); } }
   list.sort((a, b) => b[5] - a[5]); fresh.sort((a, b) => b[3] - a[3]);
   // 每列：[代號, 名稱, 買點日, 買進價（買點隔天開盤的原始價）, 上一個收盤（原始價）, 20 日均成交值, 買點當時是新股 1/0, 明天收盤低於這個價就出現賣點（月線跌破季線）]
-  //   後面四欄是「晚幾天才進場」的分類用的（見 lateOf；網頁 web/radar.js 用這四欄分成兩類）：[…, 買點後第幾個交易日, 上一個收盤 ≥ 月線 1/0, K 棒狀態 0–3（−1 資料不足）, 買進後最高曾賺（比例）]
-  // fresh：今天收盤才出現買點的（K 線圖上最後一根標買點），照成交值大到小。每列：[代號, 名稱, 今天收盤（原始價）, 20 日均成交值, 新股 1/0, 今天收漲停 1/0, 週三線 1/0/−1]
+  //   後面四欄是「晚幾天才進場」的分類用的（見 lateOf；網頁 web/radar.js 用這四欄分成兩類）：[…, 買點後第幾個交易日, 上一個收盤 ≥ 月線 1/0, K 棒狀態 0–3（−1 資料不足）, 買進後最高曾賺（比例）, 買點那天收盤離季線多少（比例；≥ 0.3 是高檔買點，見 shared/highbuy.js）]
+  // fresh：今天收盤才出現買點的（K 線圖上最後一根標買點），照成交值大到小。每列：[代號, 名稱, 今天收盤（原始價）, 20 日均成交值, 新股 1/0, 今天收漲停 1/0, 週三線 1/0/−1, 今天收盤離季線多少（比例；≥ 0.3 是高檔買點）]
   //   只看個股自己的 K 線、不含大盤濾網（和 K 線圖一樣）；大盤濾網由用的地方另外判斷（shared/order.js）
   // stars：{代號: 多空星星整數（見 starsOf）}，由 signals.js 接到 scan 每列最後一欄（第 27 欄），用完就從這份拿掉
   // carry：{代號: [...]}，盤中即時星星用（見 starsCarry、shared/livestar.js），由 signals.js 放到 daily_plan.data.scarry，用完就從這份拿掉

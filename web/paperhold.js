@@ -134,9 +134,14 @@
         <div title="持有期間最高價 ÷ 你的平均成本 − 1：已收盤的日 K 取最高收盤，今天還沒收盤就和現價比、取高的；已含除權息還原"><small>持有期間最高曾賺</small>${pk}</div>
       </div>
       <div class="ph3">${starHtml(code)}<span class="lst"><i class="sdot" style="background:${st == null ? '#475569' : SCOL[st]}"></i>${st == null ? '—' : SNAME[st]}</span></div>
-      ${bs}${thr}
+      ${realHtml(p, px)}${bs}${thr}
     </div>`;
   }
+  // 帶入的真實持股：模擬成本是帶入那天的價格；你在券商的真實成本另外寫一行當參考（不算進模擬成績）
+  function realHtml(p, px) { if (!p.import_px) return ''; const A = O.account ? O.account() : null, I = A && A.imp, it = I && I.items ? I.items.find(x => x.code === p.code) : null;
+    if (!it || it.realCost == null) return `<div class="phreal small muted">帶入的真實持股：模擬成本用 ${md(p.first_buy)} 的價格 ${fmt(p.import_px)}。</div>`;
+    const avg = it.realCost / it.shares, sh = Math.min(+p.shares, it.shares), pl = px > 0 ? (px - avg) * sh : NaN;
+    return `<div class="phreal small muted" title="只當參考，不算進模擬成績">帶入的真實持股：模擬成本用 ${md(p.first_buy)} 的價格 ${fmt(p.import_px)}｜你的真實成本均價 ${fmt(avg)}${Number.isFinite(pl) ? `，以現價算真實損益 <span class="${cls(pl)}">${pl >= 0 ? '+' : ''}${fmt(pl, 0)}</span>` : ''}（參考，不算進模擬成績）</div>`; }
   function inner() { const P = O.positions().filter(p => +p.shares > 0); return P.map(card).join(''); }
   // 持股總覽：和卡片同一個成本口徑（p.cost 含買進手續費）
   const sgn = v => (v > 0 ? '+' : '') + fmt(v, 0);
@@ -153,7 +158,7 @@
     const tdLab = !qdMax ? '今天持股損益' : qdMax === t.date ? '今天持股損益' : `${md(qdMax)} 持股損益`;
     const A = O.account ? O.account() : null; let rel = '';
     if (A && Number.isFinite(A.total) && Number.isFinite(A.start)) { const d = A.total - A.start, r = A.realized, gap = d - r - un;
-      rel = `<br>總資產 ${fmt(A.total, 0)} ＝ 現金 ${fmt(A.cash, 0)} ＋ 持股市值 ${fmt(mv, 0)}${A.short ? ` ＋ 放空部位 ${fmt(A.short, 0)}` : ''}；總資產 − 起始資金 ＝ <b class="${cls(d)}">${sgn(d)}</b> ＝ 已實現 ${sgn(r)} ＋ 未實現 ${sgn(un)}${Math.abs(gap) >= 1 ? ` ＋ 其他 ${sgn(gap)}（放空部位、帶入的真實持股等）` : ''}。`; }
+      rel = `<br>總資產 ${fmt(A.total, 0)} ＝ 現金 ${fmt(A.cash, 0)} ＋ 持股市值 ${fmt(mv, 0)}${A.short ? ` ＋ 放空部位 ${fmt(A.short, 0)}` : ''}；總資產 − 起始資金 ＝ <b class="${cls(d)}">${sgn(d)}</b> ＝ 已實現 ${sgn(r)} ＋ 未實現 ${sgn(un)}${Math.abs(gap) >= 1 ? ` ＋ 其他 ${sgn(gap)}（放空部位等）` : ''}。`; }
     return `<div class="phsum">
       <div><small>持股市值</small><b>${fmt(mv, 0)}</b></div>
       <div><small>總成本</small><b>${fmt(cost, 0)}</b></div>

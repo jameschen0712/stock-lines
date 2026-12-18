@@ -67,7 +67,7 @@
     return `<section class="block"><div class="vtstart"><h2>${again ? '開新的一期' : '開始模擬投資'}</h2>
       <p class="muted">選一個起始資金。${again ? '目前這一期的成績會保留成紀錄，未成交的預約單會取消。' : '之後可以隨時開新的一期，舊的成績會保留。'}</p>
       <div class="caps">${[100000, 500000, 1000000].map(v => `<button data-cap="${v}">${v / 10000} 萬</button>`).join('')}<label>自訂 <input id="capx" type="number" min="10000" step="10000" placeholder="例如 300000"></label><button id="capgo" class="ghost">用自訂金額</button></div>
-      <div class="vtimp"><b>或：帶入我目前的真實持股</b><p class="muted small">把首頁「我的持股」裡還沒賣的股票複製一份到模擬帳戶（真實持股不會被改動），再加上一筆模擬現金，練習接下來怎麼調整。損益照你原本的買進成本算（和真實帳上一樣），大盤比較從你最早買進那天起算。</p>
+      <div class="vtimp"><b>或：帶入我目前的真實持股</b><p class="muted small">把首頁「我的持股」裡還沒賣的股票複製一份到模擬帳戶（真實持股不會被改動），再加上一筆模擬現金，練習接下來怎麼調整。模擬成本用<b>帶入當下的價格</b>（起始資金＝模擬現金＋持股以帶入價算的市值），之後賺賠才算進模擬成績；你在券商的真實成本另外寫在卡片上當參考。大盤比較從帶入那天起算。</p>
         <label>另外再放模擬現金 <input id="impcash" type="number" min="0" step="10000" value="100000"> 元</label> <button id="impgo">帶入真實持股開始</button></div>
       ${again ? '<button id="capcancel" class="ghost small">取消</button>' : ''}<p id="capmsg" class="muted small"></p></div></section>`;
   }
@@ -78,10 +78,19 @@
       $('#capmsg').textContent = '建立中…'; try { await api('POST', { action: 'open', start_cash: v }); load(); } catch (e) { $('#capmsg').textContent = e.message; } };
     document.querySelectorAll('[data-cap]').forEach(b => b.onclick = () => go(+b.dataset.cap));
     $('#impgo').onclick = async () => { const v = Math.max(0, +$('#impcash').value || 0);
-      if (!await ask('帶入真實持股開始？', `<p>會把首頁「我的持股」裡還沒賣的股票<b>複製一份</b>到模擬帳戶（真實持股不會被改動），另外放模擬現金 <b>${fmt(v, 0)}</b> 元。</p><p>損益照原本買進成本算。</p>${again ? '<p>目前這一期會結束並保留成紀錄。</p>' : ''}`, '帶入並開始')) return;
+      if (!await ask('帶入真實持股開始？', `<p>會把首頁「我的持股」裡還沒賣的股票<b>複製一份</b>到模擬帳戶（真實持股不會被改動），另外放模擬現金 <b>${fmt(v, 0)}</b> 元。</p><p>模擬成本用帶入當下的價格，起始資金＝模擬現金＋持股市值；你的真實成本只當參考，不算進模擬成績。</p>${again ? '<p>目前這一期會結束並保留成紀錄。</p>' : ''}`, '帶入並開始')) return;
       $('#capmsg').textContent = '帶入中…'; try { const r = await api('POST', { action: 'open', start_cash: v, import_real: true }); if (!r.imported) { $('#capmsg').textContent = '首頁「我的持股」目前沒有持股，已用現金開始。'; } load(); } catch (e) { $('#capmsg').textContent = e.message; } };
     $('#capgo').onclick = () => go(+$('#capx').value); const c = $('#capcancel'); if (c) c.onclick = render;
   }
+
+  // ---- 帶入真實持股（shared/vimport.js 換算好的 account.import）----
+  const md = d => { const s = String(d || ''); return +s.slice(5, 7) + '/' + +s.slice(8, 10); };
+  function impHtml(A0) { const I = A0.import; if (!I) return '';
+    if (I.error) return `<p class="muted small vtimpn">這一期有帶入真實持股，但${esc(I.error)}。</p>`;
+    const n = I.items.length, rc = I.realCost;
+    return `<p class="muted small vtimpn">這一期 ${md(I.day)} 帶入 ${n} 檔真實持股：模擬成本用${I.items.some(x => x.pxFrom === 'mark') ? '帶入當下的價格' : `帶入那天（${md(I.day)}${I.early ? ' 開盤前，用前一個交易日' : ''}）的收盤價`}，起始資金 <b>${fmt(+A0.start_cash, 0)}</b> ＝ 帶入時現金 ${fmt(I.cash0, 0)} ＋ 持股市值 ${fmt(I.value0, 0)}；大盤比較也從那天起算。${rc != null ? `你在券商的真實成本合計 ${fmt(rc, 0)}（只當參考，不算進模擬成績）。` : ''}${A0.start_cash_real && Math.abs(A0.start_cash_real - A0.start_cash) >= 1 ? `<br>（舊算法把起始資金記成 ${fmt(A0.start_cash_real, 0)}、用真實成本算損益，已改成上面的算法；資料庫沒有改動，畫面讀取時換算。）` : ''}</p>`; }
+  function impRows(A0) { const I = A0.import; if (!I || I.error) return '';
+    return I.items.map(x => `<tr class="vtimprow"><td>${esc(md(I.day))}</td><td>${esc(x.name)} ${esc(x.code)}</td><td><b style="color:#0e7490">帶入</b></td><td>${fmt(x.shares, 0)}</td><td>${fmt(x.px)}</td><td>—</td><td></td><td><span class="tag" style="background:${SIG.real[1]};color:#fff">${SIG.real[0]}</span></td><td class="muted">模擬成本用${x.pxFrom === 'mark' ? '帶入當下的價格' : '帶入那天的收盤價'} ${fmt(x.px)}${x.realCost != null ? `｜你的真實成本 ${fmt(x.realCost, 0)}（均價 ${fmt(x.realCost / x.shares)}，只當參考）` : ''}</td></tr>`).join(''); }
 
   // ---- 主畫面 ----
   function render() {
@@ -107,7 +116,7 @@
         <div><span class="muted small">報酬</span><b class="${cls(ret)}">${pct(ret, 2)}</b><span class="muted small">同期加權 ${pct(ixRet, 2)}</span></div>
         <div><span class="muted small">現金</span><b>${fmt(+A0.cash, 0)}</b><span class="muted small">股票 ${fmt(val, 0)}</span></div>
         <div><span class="muted small">今天</span><b class="${cls(today)}">${Number.isFinite(today) ? fmt(today, 0) : '—'}</b><span class="muted small">已實現 ${fmt(sells.reduce((a, o) => a + +o.pnl, 0), 0)}</span></div>
-      </div>${eq.length >= 2 ? `<div id="eqc" class="eqc"></div><p class="muted small">紫線：模擬總資產；灰虛線：同樣的錢放加權指數（不含息）。</p>` : ''}</section>
+      </div>${impHtml(A0)}${eq.length >= 2 ? `<div id="eqc" class="eqc"></div><p class="muted small">紫線：模擬總資產；灰虛線：同樣的錢放加權指數（不含息）。</p>` : ''}</section>
 
       ${todayHtml(total)}
 
@@ -134,14 +143,14 @@
 
       <section class="block"><h2>成績分析：照系統買點 vs 自己判斷</h2>
         ${sells.length ? `<div class="scroll"><table class="tbl mct"><tr><th>買進時是</th><th>已賣出</th><th>賺錢比例</th><th>損益合計</th></tr>${Object.entries(SIG).filter(([k]) => bySig[k]).map(([k, s]) => `<tr><td><span class="tag" style="background:${s[1]};color:#fff">${s[0]}</span></td><td>${bySig[k].n} 筆</td><td>${Math.round(bySig[k].w / bySig[k].n * 100)}%</td><td class="${cls(bySig[k].pnl)}">${fmt(bySig[k].pnl, 0)}</td></tr>`).join('')}</table></div>
-          <p class="muted small">買進時系統有沒有出現買點，是下單當下自動記錄的。累積越多筆越準，可以看出自己的判斷和系統比起來如何。</p>` : '<p class="muted">賣出幾筆之後，這裡會比較「照系統買點買的」和「自己判斷買的」各自賺賠。</p>'}
+          <p class="muted small">買進時系統有沒有出現買點，是下單當下自動記錄的。累積越多筆越準，可以看出自己的判斷和系統比起來如何。${bySig.real && A0.import && !A0.import.error ? `<br>「帶入的真實持股」以帶入那天的價格當成本；同樣這幾筆用你的真實成本算是 ${fmt(sells.filter(o => o.imported).reduce((a, o) => a + +(o.pnl_real || 0), 0), 0)} 元（只當參考，不算進模擬成績）。` : ''}</p>` : '<p class="muted">賣出幾筆之後，這裡會比較「照系統買點買的」和「自己判斷買的」各自賺賠。</p>'}
       </section>
 
       <section class="block"><h2>交易紀錄</h2>${done.length || (S.orders || []).some(o => o.status === 'cancelled') ? `<div class="scroll"><table class="tbl mct"><tr><th>時間</th><th>股票</th><th>買賣</th><th>股數</th><th>成交價</th><th>費用</th><th>損益</th><th>當時</th><th>備註／說明</th></tr>${(S.orders || []).filter(o => o.status !== 'pending').map(o => { const s = o.side === 'buy' ? (SIG[o.signal || 'none'] || SIG.none) : null;
-        return `<tr class="${o.status === 'cancelled' ? 'dim' : ''}"><td>${esc(new Date(o.filled_at || o.created_at).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false }).slice(0, -3))}</td><td>${esc(o.name)} ${esc(o.code)}</td><td>${o.status === 'cancelled' ? '取消' : o.side === 'buy' ? '<b class="upc">買</b>' : o.side === 'short' ? '<b class="dnc">放空</b>' : o.side === 'cover' ? '<b class="upc">回補</b>' : '<b class="dnc">賣</b>'}</td><td>${fmt(+o.shares, 0)}</td><td>${o.price ? fmt(+o.price) : '—'}</td><td>${o.fee != null ? fmt(+o.fee + +(o.tax || 0), 0) : '—'}</td><td class="${cls(+o.pnl)}">${o.pnl != null ? fmt(+o.pnl, 0) : ''}</td><td>${s ? `<span class="tag" style="background:${s[1]};color:#fff">${s[0]}</span>` : ''}</td><td class="muted">${esc([o.note, o.reason].filter(Boolean).join('｜'))}</td></tr>`; }).join('')}</table></div>` : '<p class="muted">還沒有交易。</p>'}</section>
+        return `<tr class="${o.status === 'cancelled' ? 'dim' : ''}"><td>${esc(new Date(o.filled_at || o.created_at).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false }).slice(0, -3))}</td><td>${esc(o.name)} ${esc(o.code)}</td><td>${o.status === 'cancelled' ? '取消' : o.side === 'buy' ? '<b class="upc">買</b>' : o.side === 'short' ? '<b class="dnc">放空</b>' : o.side === 'cover' ? '<b class="upc">回補</b>' : '<b class="dnc">賣</b>'}</td><td>${fmt(+o.shares, 0)}</td><td>${o.price ? fmt(+o.price) : '—'}</td><td>${o.fee != null ? fmt(+o.fee + +(o.tax || 0), 0) : '—'}</td><td class="${cls(+o.pnl)}">${o.pnl != null ? fmt(+o.pnl, 0) : ''}${o.imported && o.pnl_real != null ? `<br><small class="muted" title="用你在券商的真實成本算的損益，只當參考">真實 ${fmt(+o.pnl_real, 0)}</small>` : ''}</td><td>${s ? `<span class="tag" style="background:${s[1]};color:#fff">${s[0]}</span>` : ''}</td><td class="muted">${esc([o.note, o.reason].filter(Boolean).join('｜'))}</td></tr>`; }).join('')}${impRows(A0)}</table></div>` : A0.import && A0.import.items ? `<div class="scroll"><table class="tbl mct"><tr><th>時間</th><th>股票</th><th>買賣</th><th>股數</th><th>成交價</th><th>費用</th><th>損益</th><th>當時</th><th>備註／說明</th></tr>${impRows(A0)}</table></div>` : '<p class="muted">還沒有交易。</p>'}</section>
 
       <section class="block"><h2>各期紀錄</h2><div class="scroll"><table class="tbl mct"><tr><th>期別</th><th>開始</th><th>結束</th><th>起始資金</th><th>結束資金</th><th>報酬</th>${S.admin ? '<th></th>' : ''}</tr>${(S.seasons || []).map(x => { const end = x.active ? total : x.end_total; const r = Number.isFinite(end) ? end / +x.start_cash - 1 : NaN;
-        return `<tr><td>第 ${x.season} 期</td><td>${esc(String(x.started_at).slice(0, 10))}</td><td>${x.ended_at ? esc(String(x.ended_at).slice(0, 10)) : '進行中'}</td><td>${fmt(+x.start_cash, 0)}</td><td>${Number.isFinite(end) ? fmt(end, 0) + (x.active ? '<span class="muted small">（目前）</span>' : '') : '—'}</td><td class="${cls(r)}">${pct(r, 2)}</td>${S.admin ? `<td><button class="ghost small dangerlink" data-delseason="${x.id}" data-label="自己的第 ${x.season} 期">刪除</button></td>` : ''}</tr>`; }).join('')}</table></div>
+        return `<tr><td>第 ${x.season} 期</td><td>${esc(String(x.started_at).slice(0, 10))}</td><td>${x.ended_at ? esc(String(x.ended_at).slice(0, 10)) : '進行中'}</td><td>${fmt(+x.start_cash, 0)}${x.imported && x.start_cash_real ? `<br><small class="muted" title="舊算法（帶入的持股用真實成本）">原本記 ${fmt(+x.start_cash_real, 0)}</small>` : ''}</td><td>${Number.isFinite(end) ? fmt(end, 0) + (x.active ? '<span class="muted small">（目前）</span>' : '') : '—'}</td><td class="${cls(r)}">${pct(r, 2)}</td>${S.admin ? `<td><button class="ghost small dangerlink" data-delseason="${x.id}" data-label="自己的第 ${x.season} 期">刪除</button></td>` : ''}</tr>`; }).join('')}</table></div>
         <button id="newseason" class="ghost small">開新的一期</button></section>
       ${adminHtml()}`;
     bind(); drawEq(); if (T.code) showInfo(); PaperHold.after(); PaperBuy.after();
@@ -383,7 +392,7 @@
   function acctSum() { const A0 = S && S.account; if (!A0) return null; const Q = S.quotes || {}, PA = S.positions || [];
     const short = PA.filter(p => +p.shares < 0).reduce((a, p) => a + pv(p, Q[p.code] && Q[p.code].price), 0), val = PA.reduce((a, p) => a + pv(p, Q[p.code] && Q[p.code].price), 0);
     const realized = (S.orders || []).filter(o => o.status === 'filled' && (o.side === 'sell' || o.side === 'cover')).reduce((a, o) => a + +o.pnl, 0);
-    return { cash: +A0.cash, start: +A0.start_cash, total: +A0.cash + val, short, realized }; }
+    return { cash: +A0.cash, start: +A0.start_cash, total: +A0.cash + val, short, realized, imp: A0.import || null }; }
   async function start() {
     try { const s = JSON.parse(sessionStorage.getItem('vtT')); if (s && !pre.get('buy') && !pre.get('sell')) T = { ...T, ...s }; } catch (e) {}
     STOCKS = await cachedStocks(() => all(() => sb.from('stocks').select('code,name,market').order('code'))).catch(() => []);

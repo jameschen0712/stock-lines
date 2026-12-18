@@ -13,6 +13,7 @@ import stats from '../../web/data/stats.json';
 import { PLAN_SEL } from '../../shared/order.js';
 import { loadPlanHist, tagOf, withTag } from '../../shared/advice.js';
 import '../../shared/livesig.js';
+import { loadImports } from '../../shared/vimport.js';
 
 const URL_ = 'https://diifvlgkysbikxqkvnxc.supabase.co';
 const json = (o, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });
@@ -33,10 +34,12 @@ export async function onRequestGet({ request, env, waitUntil }) {
       const adm = await D.get(`vt_admins?select=user_id&user_id=eq.${u.id}`); if (!adm.length) return json({ error: '只有管理者可以看' }, 403);
       const accts = await D.get('vt_accounts?select=*&order=started_at');
       const eq = accts.length ? await D.get(`vt_equity?select=account_id,d,total,ix&account_id=in.(${accts.map(a => a.id).join(',')})&order=d.desc`) : [];
-      const ords = accts.length ? await D.get(`vt_orders?select=account_id,status,side,signal,pnl&account_id=in.(${accts.map(a => a.id).join(',')})&status=eq.filled`) : [];
-      const T = await Y.quotes(['t00'], { keep: 300 });
-      return json({ rows: accts.map(a => { const e = eq.find(x => x.account_id === a.id); const O = ords.filter(o => o.account_id === a.id); const sells = O.filter(o => o.side === 'sell');
-        return { id: a.id, active: a.active, ended_at: a.ended_at, email: a.email, season: a.season, start_cash: +a.start_cash, started_at: a.started_at, total: e ? +e.total : +a.cash, asOf: e ? e.d : null, ret: (e ? +e.total : +a.cash) / +a.start_cash - 1, ixRet: a.start_ix && T.t00 ? T.t00.price / +a.start_ix - 1 : null, trades: O.length, closed: sells.length, wins: sells.filter(o => +o.pnl > 0).length, sys: O.filter(o => o.side === 'buy' && (o.signal === 'swing' || o.signal === 'short')).length }; }) });
+      const ords = accts.length ? await D.get(`vt_orders?select=id,account_id,status,side,signal&account_id=in.(${accts.map(a => a.id).join(',')})&status=eq.filled`) : [];
+      // 帶入真實持股的期別：起始資金、大盤起點、已實現損益換算成「帶入那天的價格」當成本（shared/vimport.js）
+      const [T, IM] = await Promise.all([Y.quotes(['t00'], { keep: 300 }), loadImports(D, Y, accts)]);
+      return json({ rows: accts.map(a0 => { const R = IM.get(a0.id), a = R.account; const e = eq.find(x => x.account_id === a.id); const pnlOf = new Map(R.orders.map(o => [o.id, +o.pnl]));
+        const O = ords.filter(o => o.account_id === a.id).map(o => ({ ...o, pnl: pnlOf.get(o.id) })); const sells = O.filter(o => o.side === 'sell');
+        return { imported: R.info && !R.info.error ? { day: R.info.day, start_cash_real: a.start_cash_real } : undefined, id: a.id, active: a.active, ended_at: a.ended_at, email: a.email, season: a.season, start_cash: +a.start_cash, started_at: a.started_at, total: e ? +e.total : +a.cash, asOf: e ? e.d : null, ret: (e ? +e.total : +a.cash) / +a.start_cash - 1, ixRet: a.start_ix && T.t00 ? T.t00.price / +a.start_ix - 1 : null, trades: O.length, closed: sells.length, wins: sells.filter(o => +o.pnl > 0).length, sys: O.filter(o => o.side === 'buy' && (o.signal === 'swing' || o.signal === 'short')).length }; }) });
     }
     // ---- 歷史練習 ----
     const isAdm = async () => (await D.get(`vt_admins?select=user_id&user_id=eq.${u.id}`).catch(() => [])).length > 0;
@@ -68,7 +71,7 @@ export async function onRequestGet({ request, env, waitUntil }) {
     const wantPulse = !!url.searchParams.get('pulse'); let planErr = null;
     const [acct, seasons, adm, planRow] = await Promise.all([
       activeAcct(D, u.id),
-      wantPulse ? [] : D.get(`vt_accounts?select=id,season,start_cash,cash,started_at,ended_at,active&user_id=eq.${u.id}&order=season`),
+      wantPulse ? [] : D.get(`vt_accounts?select=id,season,start_cash,start_ix,cash,started_at,ended_at,active&user_id=eq.${u.id}&order=season`),
       wantPulse ? [] : D.get(`vt_admins?select=user_id&user_id=eq.${u.id}`).catch(() => []),
       // 模擬持股的導師建議（?pulse=1）和「今日」頁的 /api/pulse 讀同一份計畫（伺服器金鑰沒有 view 的權限，直接讀 daily_plan 本表；要 strat：大盤濾網、急跌買進、突破新高名單）
       wantPulse ? D.get(`daily_plan?select=${PLAN_SEL},watch:data->watch&order=d.desc&limit=1`).then(r => r[0] || null).catch(e => { planErr = '讀取最新計畫失敗：' + String(e && e.message || e).slice(0, 300); return null; })
@@ -76,8 +79,10 @@ export async function onRequestGet({ request, env, waitUntil }) {
     ]);
     if (wantPulse) {
       if (!acct) return json({ pulse: null });
-      const [pos0, buys] = await Promise.all([D.get(`vt_positions?select=*&account_id=eq.${acct.id}`), D.get(`vt_orders?select=code,note,filled_d&account_id=eq.${acct.id}&side=eq.buy&status=eq.filled&order=created_at.desc&limit=500`).catch(() => [])]);
-      const pos = pos0.filter(p => +p.shares > 0); // 放空部位不做病歷卡
+      const [pos0, buys, IM] = await Promise.all([D.get(`vt_positions?select=*&account_id=eq.${acct.id}`), D.get(`vt_orders?select=code,note,filled_d&account_id=eq.${acct.id}&side=eq.buy&status=eq.filled&order=created_at.desc&limit=500`).catch(() => []), loadImports(D, Y, [acct]).catch(() => null)]);
+      // 帶入的真實持股：成本、買進日換成帶入那天（和模擬持股卡片同一個口徑）
+      const adj = IM && IM.get(acct.id); const imp = adj && adj.info && !adj.info.error ? new Map(adj.positions.filter(p => p.import_px).map(p => [p.code, p])) : new Map();
+      const pos = pos0.filter(p => +p.shares > 0).map(p => imp.has(p.code) ? { ...p, cost: imp.get(p.code).cost, first_buy: imp.get(p.code).first_buy } : p); // 放空部位不做病歷卡
       // 和「今日」頁一樣用備註分辨：這檔從第一次買進以來每一筆都是照導師／開盤的單買的 → 照規則買的；照「急跌買進」買的 → 急跌部位；
       //   手動分類〔分類:急跌／突破／自己判斷〕寫在這檔每一筆買單的備註（setclass），以最新一筆為準
       const noteOf = p => { const B = buys.filter(o => o.code === p.code && (!p.first_buy || !o.filled_d || o.filled_d >= p.first_buy)); const man = B.map(o => tagOf(o.note)).find(Boolean);
@@ -92,12 +97,20 @@ export async function onRequestGet({ request, env, waitUntil }) {
     // 各期結束時的資產：每一期最後一筆資產紀錄
     if (seasons.length) { const ids = seasons.filter(x => !x.active).map(x => x.id); if (ids.length) { const E = await D.get(`vt_equity?select=account_id,d,total&account_id=in.(${ids.join(',')})&order=d.desc`).catch(() => []); for (const x of seasons) { const e = E.find(y => y.account_id === x.id); if (e) { x.end_total = +e.total; x.end_d = e.d; } else if (!x.active) x.end_total = +x.cash; } } }
     if (!acct) return json({ account: null, seasons, now, admin: adm.length > 0 });
+    // 帶入真實持股的期別：讀取時把成本換成帶入那天的價格（不改資料庫；shared/vimport.js）
+    let IMP = loadImports(D, Y, seasons).catch(() => new Map());
     const [pos, orders, equity] = await Promise.all([
       D.get(`vt_positions?select=*&account_id=eq.${acct.id}&order=first_buy`),
       D.get(`vt_orders?select=*&account_id=eq.${acct.id}&order=created_at.desc&limit=200`),
       D.get(`vt_equity?select=d,cash,value,total,ix&account_id=eq.${acct.id}&order=d`),
     ]);
-    if (orders.some(o => o.status === 'pending')) await processPending(D, acct, now); // 舊的預約單（現在已改成立即成交）
+    if (orders.some(o => o.status === 'pending') && await processPending(D, acct, now)) { const A1 = await activeAcct(D, u.id); IMP = loadImports(D, Y, seasons.map(x => x.id === acct.id ? { ...x, cash: A1.cash } : x)).catch(() => new Map()); } // 舊的預約單（現在已改成立即成交）
+    { const M = await IMP; for (const x of seasons) { const r = M.get(x.id); if (r && r.info && !r.info.error) { x.start_cash = r.account.start_cash; x.start_cash_real = r.account.start_cash_real; x.imported = r.info.day; } }
+      const r = M.get(acct.id); if (r && r.info) { if (!r.info.error) { Object.assign(acct, { start_cash: r.account.start_cash, start_cash_real: r.account.start_cash_real, start_ix: r.account.start_ix, start_ix_real: r.account.start_ix_real }); }
+        acct.import = r.info; const PA = new Map(r.positions.map(p => [p.code, p])), OA = new Map(r.orders.map(o => [o.id, o]));
+        if (!r.info.error) { for (const p of pos) { const a = PA.get(p.code); if (a && a.import_px) Object.assign(p, { cost: a.cost, real_cost: a.real_cost, import_px: a.import_px, first_buy: a.first_buy, real_first_buy: a.real_first_buy }); }
+          for (const o of orders) { const a = OA.get(o.id); if (a && a.imported) Object.assign(o, { pnl: a.pnl, pnl_real: a.pnl_real, imported: true }); } } } }
+    for (let i = orders.length - 1; i >= 0; i--) if (orders[i].status === 'info') orders.splice(i, 1); // 帶入紀錄另外列（account.import）
     const plan = planRow;
     const today = plan ? { d: plan.d, bull: plan.market ? plan.market.close > plan.market.ma60 : null, swing: (plan.swing || []).slice(0, 12).map(x => ({ code: x.code, name: x.name, close: x.close, rules: x.rules, r20: x.r20 })), strong: (plan.strong || []).slice(0, 8).map(x => ({ code: x.code, name: x.name, close: x.close, r120: x.r120 })) } : null;
     const Q = await Y.quotes([...new Set(['t00', ...pos.map(p => p.code), ...(today ? today.swing.map(x => x.code) : [])])], { keep: 300 });
@@ -124,7 +137,8 @@ export async function onRequestPost({ request, env }) {
       const cur = await activeAcct(D, u.id);
       if (cur) { try { const P0 = await D.get(`vt_positions?select=code,shares,cost&account_id=eq.${cur.id}`); const Q0 = await Y.quotes(['t00', ...P0.map(p => p.code)], { keep: 300 }); const v = P0.reduce((a, p) => a + ((Q0[p.code] && Q0[p.code].price) || +p.cost / +p.shares) * +p.shares, 0); await D.upsert('vt_equity', [{ account_id: cur.id, user_id: u.id, d: now.date, cash: Math.round(+cur.cash), value: Math.round(v), total: Math.round(+cur.cash + v), ix: Q0.t00 && Q0.t00.price }], 'account_id,d'); } catch (e) {} } // 結束前記下最後的資產
       if (old.length) { await D.patch(`vt_accounts?user_id=eq.${u.id}&active=eq.true`, { active: false, ended_at: new Date().toISOString() }); await D.patch(`vt_orders?user_id=eq.${u.id}&status=eq.pending`, { status: 'cancelled', reason: '開新的一期，舊的預約單取消' }); }
-      // 帶入真實持股：把目前還沒賣的持股複製一份（成本照真實買價）
+      // 帶入真實持股：把目前還沒賣的持股複製一份。模擬成本＝帶入當下的最新成交價（2026-12-18 使用者決定；你的真實成本只當參考）
+      //   vt_positions 照舊存真實成本（signal='real'），另外每檔記一筆帶入紀錄（vt_orders side=import、status=info、price＝帶入價），讀取時由 shared/vimport.js 換算
       let held = [];
       if (b.import_real) {
         const R = await D.get(`positions?select=code,name,buy_date,buy_price,shares&user_id=eq.${u.id}&sell_date=is.null`);
@@ -132,12 +146,17 @@ export async function onRequestPost({ request, env }) {
         held = Object.values(g).filter(x => x.shares > 0);
       }
       const T = await Y.quotes(['t00', ...held.map(h => h.code)], { keep: 300 });
-      // 損益以原本的資產（真實買進成本）來算：起始資金＝模擬現金＋持股成本；大盤比較也從最早買進那天起算
-      const costSum = held.reduce((a, h) => a + h.cost, 0);
-      let startIx = T.t00 ? T.t00.price : null;
-      if (held.length) { const d0 = held.map(h => h.first_buy).sort()[0]; const ix = await D.get(`index_daily?select=d,c&d=lte.${d0}&order=d.desc&limit=1`).catch(() => []); if (ix[0]) startIx = +ix[0].c; }
-      const [a] = await D.insert('vt_accounts', [{ user_id: u.id, email: u.email, season: old.length ? old[0].season + 1 : 1, start_cash: Math.round(cash + costSum), cash, start_ix: startIx }]);
-      if (held.length) await D.insert('vt_positions', held.map(h => ({ account_id: a.id, user_id: u.id, code: h.code, name: (T[h.code] && T[h.code].name) || h.name, shares: h.shares, cost: Math.round(h.cost), first_buy: h.first_buy, signal: 'real' })));
+      for (const h of held) { const q = T[h.code] || {}; h.px = +q.price || +q.prev || 0; if (!(h.px > 0)) return json({ error: `查不到 ${h.name || h.code} ${h.code} 現在的價格，沒辦法算帶入的成本，請稍後再試` }, 503); }
+      // 起始資金＝模擬現金＋持股以帶入價計的市值；大盤比較從現在（帶入當下）起算
+      const value0 = held.reduce((a, h) => a + h.px * h.shares, 0);
+      const startIx = T.t00 ? T.t00.price : null;
+      const [a] = await D.insert('vt_accounts', [{ user_id: u.id, email: u.email, season: old.length ? old[0].season + 1 : 1, start_cash: Math.round(cash + value0), cash, start_ix: startIx }]);
+      if (held.length) {
+        await D.insert('vt_positions', held.map(h => ({ account_id: a.id, user_id: u.id, code: h.code, name: (T[h.code] && T[h.code].name) || h.name, shares: h.shares, cost: Math.round(h.cost), first_buy: h.first_buy, signal: 'real' })));
+        const at = new Date().toISOString();
+        await D.insert('vt_orders', held.map(h => ({ account_id: a.id, user_id: u.id, code: h.code, name: (T[h.code] && T[h.code].name) || h.name, side: 'import', shares: h.shares, status: 'info', price: h.px, fee: 0, tax: 0, signal: 'real',
+          reason: `帶入真實持股：模擬成本用帶入當下的價格 ${h.px}；你的真實成本 ${Math.round(h.cost)}（均價 ${+(h.cost / h.shares).toFixed(2)}，只當參考）`, filled_at: at, filled_d: now.date })));
+      }
       return json({ ok: true, account: a, imported: held.length });
     }
     const isAdm = async () => (await D.get(`vt_admins?select=user_id&user_id=eq.${u.id}`).catch(() => [])).length > 0;

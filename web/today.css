@@ -130,6 +130,7 @@ footer{padding:14px}
 tr.dim{opacity:.5}
 @media (max-width:700px){.vtsum{grid-template-columns:1fr 1fr}.tks{width:100%}.tk>*{flex:1 1 100%}.tq input{flex:1}}
 .btnlink.vtlink{background:#7c3aed;color:#fff}
+.vtimpn{margin:8px 0 0;line-height:1.6;color:#7dd3e0}.vtimprow td{background:rgba(14,116,144,.08)}
 .vtimp{margin-top:14px;padding-top:12px;border-top:1px dashed #4c1d95}.vtimp p{margin:4px 0 8px}.vtimp input{width:130px;padding:8px}#impgo{background:#0e7490;color:#fff}
 .vttoday h3{margin:12px 0 6px;font-size:15px;color:#c4b5fd}.vttoday{border-left:3px solid #7c3aed;padding-left:12px}
 .bltypes{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 8px}

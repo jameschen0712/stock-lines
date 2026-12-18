@@ -56,3 +56,4 @@
 .pbhas{color:#93c5fd}.pblu{color:#fca5a5}.pbw{color:#f59e0b;font-weight:600}
 .pbnote{margin-top:8px}
 @media (min-width:760px){.pbr{grid-template-columns:minmax(0,1fr) 110px 260px}.pbq{grid-column:auto;justify-content:flex-end}}
+.phreal{line-height:1.5;border-top:1px dashed var(--line);padding-top:6px;color:#7dd3e0}

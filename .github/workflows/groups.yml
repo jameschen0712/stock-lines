@@ -1,0 +1,61 @@
+name: 產業鏈族群資料（K 線圖族群標籤用，手動）
+# 從櫃買中心「產業價值鏈資訊平台」(https://ic.tpex.org.tw，官方、涵蓋上市櫃公司) 抓約 48 條產業鏈頁：
+#   產業鏈 → 上／中／下游子產業（例 IC設計、被動元件）→ 細項（例 ASIC、矽晶圓）→ 公司，一家公司可以在很多個子產業
+# 輸出：data/groups/chains.json、bycode.json（研究、人看）、raw/（原始網頁，解析程式改了可以不重抓直接重組）、check.txt
+#       web/data/groups/chain.json（網站用，K 線圖打開時才讀）
+# 先跑 probe（約 1 分鐘，只抓 3 條產業鏈＋2 家公司頁，原樣存到 data/groups/probe/），看 summary.txt 解析得對不對，再跑 fetch。不需要任何金鑰。
+# 可以重跑：7 天內抓過的產業鏈會略過，只補缺的（force=true 全部重抓）；rebuild 只用已存的 raw/ 重組＋檢查，不連網站。
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'probe（先試，約 1 分鐘）｜fetch（抓全部產業鏈＋組資料＋檢查）｜rebuild（不抓，只用已存的原始網頁重組）'
+        type: choice
+        options: [probe, fetch, rebuild]
+        default: probe
+      force:
+        description: '7 天內抓過的也重抓'
+        type: boolean
+        default: false
+      gap_ms:
+        description: '兩次請求最少間隔（毫秒，另加 0～2 秒隨機），被擋就調大'
+        default: '3000'
+permissions:
+  contents: write
+concurrency: { group: chain-groups, cancel-in-progress: false }
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - name: 解析程式離線測試
+        run: node tools/groups/test_parse.mjs
+      - name: probe：抓幾頁原樣存下來、印出解析結果
+        if: ${{ inputs.mode == 'probe' }}
+        env: { GROUPS_GAP_MS: '${{ inputs.gap_ms }}' }
+        run: node tools/groups/fetch.mjs probe --out data/groups
+      - name: 抓全部產業鏈頁（每條抓完就記，中斷了下次接著抓）
+        if: ${{ inputs.mode == 'fetch' }}
+        env: { GROUPS_GAP_MS: '${{ inputs.gap_ms }}' }
+        run: |
+          F=""; [ "${{ inputs.force }}" = true ] && F="--force"
+          node tools/groups/fetch.mjs fetch --out data/groups --budget 45 $F
+      - name: 組資料＋檢查（結果存成 data/groups/check.txt）
+        if: ${{ inputs.mode != 'probe' }}
+        run: |
+          node tools/groups/fetch.mjs build --out data/groups --web web/data/groups
+          set +e; node tools/groups/check.mjs data/groups web/data/groups > data/groups/check.txt 2>&1; RC=$?; set -e
+          cat data/groups/check.txt
+          if [ $RC -ne 0 ]; then
+            echo "::warning::檢查沒通過：網站用的檔先不更新（還原成上一版），原始網頁和檢查結果照樣存"
+            git checkout -- web/data/groups 2>/dev/null || rm -rf web/data/groups
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: 'groups-${{ inputs.mode }}', path: 'data/groups/', retention-days: 14, if-no-files-found: warn }
+      - name: commit 回 main（pull --rebase 重試）
+        if: always()
+        run: tools/groups/push.sh "產業鏈族群資料（${{ inputs.mode }}，櫃買中心產業價值鏈資訊平台）"

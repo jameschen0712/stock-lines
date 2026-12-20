@@ -36,6 +36,7 @@ async function page(WD) {
   const ctx = await b.newContext({ ignoreHTTPSErrors: true, viewport: { width: WD, height: WD < 600 ? 760 : 900 }, isMobile: WD < 600, hasTouch: WD < 600 });
   await ctx.addInitScript(SESSION_INIT); await ctx.addInitScript(() => { try { localStorage.setItem('tf', 'd'); localStorage.removeItem('waLast'); localStorage.removeItem('gpSort'); } catch (e) { } });
   const F = fakeDB(WATCH.slice(0, 3)); await ctx.route(/127\.0\.0\.1:8444\/rest\/v1\/(watchlist|settings)/, F.handler);
+  await ctx.route(/\/data\/groups\/chain\.json/, r => r.fulfill({ status: 404, body: 'nf' })); // 這裡只測官方產業別（產業鏈標籤見 chainpanel.mjs）
   const p = await ctx.newPage(); const errs = [];
   p.on('pageerror', e => errs.push('pageerror ' + e.message)); p.on('console', c => { if (c.type() === 'error' && !/favicon|Failed to load resource/.test(c.text())) errs.push(c.text()); });
   return { ctx, p, errs, DB: F.DB };

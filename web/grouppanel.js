@@ -1,9 +1,12 @@
 // K 線圖的族群標籤＋同族群名單（chart.html：單獨開、別頁的 K 線圖視窗〔StockViewer 的 iframe〕都有）
-//   標籤：股票名稱旁「半導體 ›」（官方產業別；上市、上櫃都有）。點一下在原畫面展開同族群名單（不換頁；手機是底部抽屜）
+//   標籤：股票名稱旁多個小標籤——產業鏈子產業（例「矽晶圓」「IC/晶圓製造」，櫃買中心產業價值鏈資訊平台，資料 web/data/groups/chain.json，
+//     tools/groups/ ＋ .github/workflows/groups.yml 產生；K 線圖打開時才讀一次），最多顯示 3 個，其餘收進「＋N」；官方產業別（例「半導體」）放最後或收進展開
+//     產業鏈資料還沒有（檔案不存在）時只顯示官方產業別。點一下在原畫面展開同族群名單（不換頁；手機是底部抽屜）
 //   名單每列：☆ 加入自選股（web/watchadd.js）、現價、今日漲跌、多空狀態（K 棒狀態）、日／週星星、買賣點標籤（web/brkpts.js 同一套判斷）、高檔買點（web/highbuy.js）
 //     可依成交值／漲跌／強度排序；點一列直接換到那檔（換 #代號，不重載），之後上一檔／下一檔照族群順序（在 K 線圖視窗裡由外層 viewer.js 換順序，面板上有「回到原名單順序」）
 //   資料：daily_plan_public 的 scan（雷達名單，產業別欄和雷達同一份）、strat.mkt、strat.near（只讀一次）＋ /api/livescan（全市場即時價，伺服器已快取；只有打開名單時才讀，盤中每分鐘更新）
-//     不逐檔打 /api/lines。範圍＝雷達範圍（成交值夠的上市櫃普通股），範圍外的股票沒有標籤
+//     不逐檔打 /api/lines。官方產業別的名單＝雷達範圍（成交值夠的上市櫃普通股）；產業鏈名單是平台列的全部上市櫃公司，
+//     不在雷達範圍（成交值小）的只列名稱代號、標「成交量小，不在雷達範圍」，點了一樣換 K 線圖
 //   族群資料結構預留「一檔可以屬於多個族群、族群來源可以不同」（之後加概念股）：族群 id＝「來源:代碼」，例如 ind:24；SRC 每個來源給 of(代號)→[代碼…]、members(代碼)→[代號…]、name(代碼)
 //   買賣點標籤（和雷達「選股篩選」名單同一套，見 web/radar.js 的 bsBuild；這裡不問 /api/brkbatch，所以今天剛突破、K 線圖上早就買了的那種，要等收盤更新後才會改成「還沒賣」）：
 //     上一個收盤的新買點（brkNew）→「今天開盤買」；還在持有期間（brkHold，舊資料退回 brkHeld）→「買點 M/D，還沒賣（現價比買進價 ±x%）」＋盤中低於賣點臨界價提醒；
@@ -29,17 +32,26 @@
 
   let SB = null, P = null, PL = null, BYC = new Map(), LIVE = null, LIVEAT = 0, LIVEBUSY = false, LIVET = null;
   let CODE = null, NAME = '', OPEN = false, GID = null, SORT = LS.get('gpSort', 'val');
+  let EXP = false; // 「＋N」展開了沒（換股就收起）
+  let CH = null, CHL = null; // 產業鏈資料：{ ch:[[代碼,名稱]], subs:[{chain,name,pos,parent,key,codes}], by: Map(代號→[子產業索引]), nm: Map(代號→名稱), otc: Set }
   let NAV = null; // 族群順序：{ gid, items: [{code,name}] }（在 K 線圖視窗裡：外層 viewer 確認換好順序後才有）
 
   // ---------- 族群來源（之後加概念股：在 SRC 加一個來源即可，id＝來源:代碼）----------
+  const POS = ['上游', '中游', '下游'];
+  const chOf = c => { if (!CH) return []; const L = (CH.by.get(c) || []).slice().sort((a, b) => (CH.subs[b].parent >= 0) - (CH.subs[a].parent >= 0) || CH.subs[a].codes.length - CH.subs[b].codes.length || a - b);
+    const seen = new Set(), out = []; for (const i of L) { const n = CH.subs[i].name; if (seen.has(n)) continue; seen.add(n); out.push(String(i)); } return out; };
+  const chInfo = k => { const s = CH && CH.subs[+k]; if (!s) return ''; const par = s.parent >= 0 ? CH.subs[s.parent].name : ''; return `${s.chain}產業鏈｜${POS[s.pos] || ''}${par ? `｜${par} › ${s.name}` : ''}`; };
   const SRC = {
-    ind: { label: '產業', of: c => { const r = BYC.get(c); return r && r[K.ind] ? [String(r[K.ind])] : []; }, name: k => IND[k] || `產業 ${k}`,
+    ch: { label: '產業鏈', of: chOf, name: k => (CH && CH.subs[+k] ? CH.subs[+k].name : k), info: chInfo, members: k => (CH && CH.subs[+k] ? CH.subs[+k].codes : []) },
+    ind: { label: '官方產業別', info: () => '官方產業別（證交所／櫃買中心）', of: c => { const r = BYC.get(c); return r && r[K.ind] ? [String(r[K.ind])] : []; }, name: k => IND[k] || `產業 ${k}`,
       members: k => P ? P.scan.filter(r => String(r[K.ind] || '') === k).map(r => r[K.code]) : [] },
   };
   const gidOf = (src, k) => src + ':' + k, parse = id => { const i = String(id).indexOf(':'); return { src: id.slice(0, i), key: id.slice(i + 1) }; };
   function groupsOf(code) { const out = []; for (const s in SRC) for (const k of SRC[s].of(code)) out.push({ id: gidOf(s, k), src: s, key: k, name: SRC[s].name(k) }); return out; }
   function members(id) { const { src, key } = parse(id); return SRC[src] ? SRC[src].members(key) : []; }
   const gname = id => { const { src, key } = parse(id); return SRC[src] ? SRC[src].name(key) : id; };
+  const ginfo = id => { const { src, key } = parse(id); return SRC[src] && SRC[src].info ? SRC[src].info(key) : ''; };
+  const nameOf = c => { const r = BYC.get(c); return r ? r[K.name] : CH && CH.nm.get(c) || c; };
 
   // ---------- 資料 ----------
   function load() {
@@ -50,6 +62,17 @@
       P = { d: p.d, scan: p.scan, mkt: p.mkt || null, near: p.near || null }; BYC = new Map(P.scan.map(r => [r[K.code], r])); return P;
     } catch (e) { PL = null; return null; } })();
     return PL;
+  }
+  // 產業鏈資料（web/data/groups/chain.json，格式見 tools/groups/lib.mjs build）：只讀一次；沒有這個檔就只用官方產業別
+  function loadChain() {
+    if (CHL) return CHL;
+    CHL = (async () => { try { const r = await fetch('data/groups/chain.json'); if (!r.ok) return null; const j = await r.json(); if (!j || j.v !== 1 || !Array.isArray(j.s)) return null;
+      const subs = j.s.map(x => ({ chain: (j.ch[x[0]] || [])[1] || '', name: x[1], pos: x[2], parent: x[3], key: x[4], codes: x[5] ? String(x[5]).split(',') : [] })), by = new Map();
+      subs.forEach((s, i) => { for (const c of s.codes) { const a = by.get(c); if (a) a.push(i); else by.set(c, [i]); } });
+      const nm = new Map(String(j.nm || '').split('|').filter(Boolean).map(x => [x.slice(0, 4), x.slice(4)]));
+      CH = { d: j.d, ch: j.ch, subs, by, nm, otc: new Set(String(j.otc || '').split(',').filter(Boolean)) }; return CH;
+    } catch (e) { return null; } })();
+    return CHL;
   }
   const liveOn = () => !!(P && LIVE && LIVE.q && LIVE.md && LIVE.md === tnow().date && LIVE.md > P.d && !LIVE.done);
   const lq = c => liveOn() ? LIVE.q[c] || null : null;
@@ -90,19 +113,31 @@
     return `<span class="rstar">${day}${wk}</span>`; }
 
   // ---------- 標籤（股票名稱旁）----------
+  const MAXTAG = 3;
   function tagsHtml() {
-    if (!P || !CODE) return ''; const gs = groupsOf(CODE); if (!gs.length) return '';
+    if (!CODE || (!P && !CH)) return ''; const gs = groupsOf(CODE); if (!gs.length) return '';
     const nav = NAV && NAV.items.length ? (() => { const i = NAV.items.findIndex(x => x.code === CODE); return i < 0 ? '' : EMBED
       ? `<span class="gpnav muted small">族群順序 ${i + 1}/${NAV.items.length}<button class="ghost small" data-gprestore>回到原名單順序</button></span>`
       : `<span class="gpnav"><button class="ghost small" data-gpstep="-1" title="族群裡的上一檔">◀</button><span class="muted small">${i + 1}/${NAV.items.length}</span><button class="ghost small" data-gpstep="1" title="族群裡的下一檔">▶</button><button class="ghost small" data-gprestore title="不照族群順序">✕</button></span>`; })() : '';
-    return gs.map(g => `<button class="gptag ${OPEN && GID === g.id ? 'on' : ''}" data-gp="${esc(g.id)}" title="看同族群的其他股票（${esc(SRC[g.src].label)}）">${esc(g.name)} <span aria-hidden="true">${OPEN && GID === g.id ? '▾' : '›'}</span></button>`).join('') + nav; }
+    const one = g => `<button class="gptag ${g.src === 'ind' ? 'gpind' : ''} ${OPEN && GID === g.id ? 'on' : ''}" data-gp="${esc(g.id)}" title="${esc(ginfo(g.id))}：點一下看同族群的其他股票">${esc(g.name)} <span aria-hidden="true">${OPEN && GID === g.id ? '▾' : '›'}</span></button>`;
+    // 產業鏈標籤最多顯示 3 個，其餘＋官方產業別收進「＋N」；產業鏈標籤不到 3 個時官方產業別直接放最後
+    const ch = gs.filter(g => g.src !== 'ind'), ind = gs.filter(g => g.src === 'ind');
+    let vis = ch.slice(0, MAXTAG), rest = ch.slice(MAXTAG).concat(ind);
+    if (ch.length < MAXTAG) { vis = ch.concat(ind); rest = []; }
+    const act = OPEN && rest.some(g => g.id === GID); // 打開的是收起來的那個：也要看得到
+    const shown = EXP || act ? vis.concat(rest) : vis;
+    const more = rest.length ? (EXP ? `<button class="gptag gpmore" data-gpmore title="收起">收起</button>` : act ? '' : `<button class="gptag gpmore" data-gpmore title="${esc(rest.map(g => g.name).join('、'))}">＋${rest.length}</button>`) : '';
+    return shown.map(one).join('') + more + nav; }
   function paintTags() { const el = document.getElementById('gptags'); if (el) el.innerHTML = tagsHtml(); }
 
   // ---------- 名單 ----------
   const SORTS = [['val', '成交值'], ['chg', '漲跌'], ['rk', '強度']];
-  function rowsOf(id) { const L = members(id).map(c => BYC.get(c)).filter(Boolean);
+  // 族群名單：雷達範圍裡的照排序，不在雷達範圍（成交值小、沒有即時資料）的放最後、照代號
+  function itemsOf(id) { const all = members(id), inR = [], out = [];
+    for (const c of all) { const r = BYC.get(c); if (r) inR.push(r); else out.push(c); }
     const by = { val: (a, b) => b[K.val] - a[K.val], chg: (a, b) => (chgOf(b) ?? -9) - (chgOf(a) ?? -9), rk: (a, b) => (a[K.rk60] ?? 9) - (b[K.rk60] ?? 9) }[SORT] || (() => 0);
-    return L.sort(by); }
+    return inR.sort(by).map(r => ({ c: r[K.code], r })).concat(out.sort().map(c => ({ c, r: null }))); }
+  const rowsOf = id => itemsOf(id).filter(x => x.r).map(x => x.r);
   const mobile = () => G.matchMedia && G.matchMedia('(max-width:640px)').matches;
   function box() { let el = document.getElementById('gpanel'); if (el) return el;
     el = document.createElement('section'); el.id = 'gpanel'; el.className = 'gpanel hidden'; el.setAttribute('aria-label', '同族群名單');
@@ -111,29 +146,35 @@
     el.addEventListener('click', onClick); return el; }
   function render() {
     const el = box(); if (!OPEN || !GID || !P) { el.classList.add('hidden'); $('#gpback').classList.add('hidden'); return; }
-    const L = rowsOf(GID), lv = liveOn(), N = L.length, up = L.filter(r => r[K.st] <= 1).length;
-    const inNav = NAV && NAV.gid === GID;
-    el.innerHTML = `<div class="gphead"><b>${esc(gname(GID))}</b><span class="muted small">${N} 檔｜多頭 ${N ? Math.round(up / N * 100) : 0}%｜${lv ? `即時價 ${esc(LIVE.qHm || '')}` : `${sd(P.d)} 收盤`}</span>
+    const IT = itemsOf(GID), L = IT.filter(x => x.r).map(x => x.r), lv = liveOn(), N = L.length, NO = IT.length - N, up = L.filter(r => r[K.st] <= 1).length;
+    const inNav = NAV && NAV.gid === GID, isCh = parse(GID).src !== 'ind';
+    const others = CODE ? groupsOf(CODE) : [], sw = others.length > 1 || (others.length && !others.some(g => g.id === GID))
+      ? `<div class="gpsw" role="tablist" aria-label="${esc(nameOf(CODE))} 的其他族群"><span class="muted small">${esc(nameOf(CODE))} 的族群：</span>${others.map(g => `<button class="ghost small ${g.id === GID ? 'on' : ''}" data-gpsw="${esc(g.id)}" title="${esc(ginfo(g.id))}">${esc(g.name)}</button>`).join('')}</div>` : '';
+    el.innerHTML = `${sw}<div class="gphead"><b>${esc(gname(GID))}</b><span class="muted small">${esc(ginfo(GID))}</span><span class="muted small">${N} 檔${NO ? `＋成交量小 ${NO} 檔` : ''}｜多頭 ${N ? Math.round(up / N * 100) : 0}%｜${lv ? `即時價 ${esc(LIVE.qHm || '')}` : `${sd(P.d)} 收盤`}</span>
         <span class="gpsort">${SORTS.map(([k, n]) => `<button class="ghost small ${SORT === k ? 'on' : ''}" data-gpsort="${k}">${n}</button>`).join('')}</span>
         ${inNav && EMBED ? '<button class="ghost small" data-gprestore>回到原名單順序</button>' : ''}<button class="ghost small gpx" data-gpclose title="收起">✕</button></div>
-      <p class="muted small gpnote">點一列換到那檔，上一檔／下一檔會照這個族群的順序${EMBED ? '（「回到原名單順序」換回原本的名單）' : ''}。範圍是雷達的股票（成交值夠的上市櫃普通股）。</p>
-      <div class="gplist">${L.map(r => { const c = r[K.code], s = ST[r[K.st]] || ['—', '#64748b'], ch = chgOf(r), rk = r[K.rk60], bs = bsOf(r);
+      <p class="muted small gpnote">點一列換到那檔，上一檔／下一檔會照這個族群的順序${EMBED ? '（「回到原名單順序」換回原本的名單）' : ''}。${isCh ? `分類來自櫃買中心產業價值鏈資訊平台${CH && CH.d ? `（${sd(CH.d)} 更新）` : ''}；成交值小、不在雷達範圍的只列名稱代號。` : '範圍是雷達的股票（成交值夠的上市櫃普通股）。'}</p>
+      <div class="gplist">${IT.map(({ c, r }) => { if (!r) { const nm = nameOf(c);
+          return `<div class="gprow gpout ${c === CODE ? 'on' : ''}" data-gpcode="${esc(c)}" role="button" tabindex="0">
+          <span class="gpnm">${G.WatchAdd ? WatchAdd.rowStar(c, nm) : ''}<b>${esc(nm)}</b> <span class="cd">${esc(c)}</span>${CH && CH.otc.has(c) ? '<span class="muted small">・上櫃</span>' : ''}</span>
+          <span class="gpoutnote muted small">成交量小，不在雷達範圍<a class="gpkl" href="chart.html#${esc(c)}" data-gpcode-link="${esc(c)}">看 K 線 ›</a></span></div>`; }
+        const s = ST[r[K.st]] || ['—', '#64748b'], ch = chgOf(r), rk = r[K.rk60], bs = bsOf(r);
         return `<div class="gprow ${c === CODE ? 'on' : ''}" data-gpcode="${esc(c)}" role="button" tabindex="0">
           <span class="gpnm">${G.WatchAdd ? WatchAdd.rowStar(c, r[K.name]) : ''}<b>${esc(r[K.name])}</b> <span class="cd">${esc(c)}</span>${r[K.tw] ? '' : '<span class="muted small">・上櫃</span>'}${starHtml(r)}${bs ? `<span class="rbs">${bs}</span>` : ''}</span>
           <span><span class="tag" style="background:${s[1]}">${s[0]}</span></span>
           <span class="rn">${fmt(pxOf(r))}</span><span class="rn ${cls(ch)}">${pct(ch, 2)}</span>
-          <span class="rn gpk">${rk != null ? `前 ${Math.max(1, Math.round(rk * 100))}%` : '—'}</span><span class="rn gpk">${r[K.val] >= 100 ? fmt(r[K.val] / 100, 1) + ' 億' : r[K.val] + ' 百萬'}</span></div>`; }).join('') || '<p class="muted">這個族群在雷達範圍裡沒有股票。</p>'}</div>`;
+          <span class="rn gpk">${rk != null ? `前 ${Math.max(1, Math.round(rk * 100))}%` : '—'}</span><span class="rn gpk">${r[K.val] >= 100 ? fmt(r[K.val] / 100, 1) + ' 億' : r[K.val] + ' 百萬'}</span></div>`; }).join('') || '<p class="muted">這個族群沒有上市櫃股票。</p>'}</div>`;
     el.classList.remove('hidden'); $('#gpback').classList.toggle('hidden', !mobile()); document.body.classList.toggle('gpopen', mobile());
     if (G.WatchAdd) WatchAdd.paint(el);
     // 目前這一檔不在看得到的範圍：名單自己捲過去（只捲名單，不捲整頁）
     const on = el.querySelector('.gprow.on'), l = el.querySelector('.gplist'); if (on && l) { const y = on.getBoundingClientRect().top - l.getBoundingClientRect().top + l.scrollTop;
       if (y < l.scrollTop || y > l.scrollTop + l.clientHeight - on.offsetHeight) l.scrollTop = Math.max(0, y - 40); } }
   function close() { OPEN = false; const el = document.getElementById('gpanel'); if (el) el.classList.add('hidden'); const bk = document.getElementById('gpback'); if (bk) bk.classList.add('hidden'); document.body.classList.remove('gpopen'); paintTags(); }
-  function openGroup(id) { if (OPEN && GID === id) { close(); return; } GID = id; OPEN = true; paintTags(); render(); liveStart(); }
+  function openGroup(id, keep) { if (OPEN && GID === id && !keep) { close(); return; } GID = id; OPEN = true; paintTags(); render(); liveStart(); }
 
   // ---------- 換股、族群順序 ----------
   function go(code) {
-    const items = rowsOf(GID).map(r => ({ code: r[K.code], name: r[K.name] }));
+    const items = itemsOf(GID).map(x => ({ code: x.c, name: x.r ? x.r[K.name] : nameOf(x.c) }));
     if (EMBED) { try { G.parent.postMessage({ __gp: 'set', code, items, gid: GID, label: gname(GID) }, location.origin); } catch (e) { location.hash = code; } } // 外層 viewer 換順序並換股票
     else { NAV = { gid: GID, items }; if (code !== CODE) location.hash = code; else paintTags(); }
     if (mobile()) close(); else render(); }
@@ -144,10 +185,13 @@
     const so = t.closest('[data-gpsort]'); if (so) { SORT = so.dataset.gpsort; LS.set('gpSort', SORT); render(); return; }
     if (t.closest('[data-gpclose]')) { close(); return; }
     if (t.closest('[data-gprestore]')) { restore(); return; }
+    const sw = t.closest('[data-gpsw]'); if (sw) { openGroup(sw.dataset.gpsw, true); return; }
+    const kl = t.closest('[data-gpcode-link]'); if (kl) { e.preventDefault(); go(kl.dataset.gpcodeLink); return; }
     if (t.closest('[data-wa], .hbw, [data-hbtip], a, input, select')) return; // ☆、高檔說明：各自處理，不換股
     const row = t.closest('[data-gpcode]'); if (row) go(row.dataset.gpcode); }
   document.addEventListener('click', e => { const t = e.target; if (!t || !t.closest) return; if (t.closest('#gpanel')) return;
     const g = t.closest('[data-gp]'); if (g) { e.preventDefault(); openGroup(g.dataset.gp); return; }
+    if (t.closest('#gptags [data-gpmore]')) { e.preventDefault(); EXP = !EXP; paintTags(); return; }
     const s = t.closest('[data-gpstep]'); if (s) { e.preventDefault(); step(+s.dataset.gpstep); return; }
     if (t.closest('#gptags [data-gprestore]')) { e.preventDefault(); restore(); } });
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && OPEN && mobile()) close();
@@ -160,15 +204,19 @@
 
   // K 線圖換到某一檔、標題畫好之後呼叫：標籤放進 #gptags（標題裡的空位），名單打開著就跟著標出目前這一檔
   function mount(code, name) {
-    CODE = code; NAME = name || ''; paintTags();
+    if (code !== CODE) EXP = false; CODE = code; NAME = name || ''; paintTags();
     if (NAV && !NAV.items.some(x => x.code === code) && !EMBED) NAV = null; // 單獨開：搜尋換到族群外的股票就不再照族群順序
-    load().then(p => { if (!p || CODE !== code) return; paintTags();
-      if (OPEN) { const gs = groupsOf(code); if (!(NAV && NAV.gid === GID) && gs.length && !gs.some(g => g.id === GID)) GID = gs[0].id; render(); } }); }
+    const after = () => { if (CODE !== code) return; paintTags();
+      if (OPEN && P) { const gs = groupsOf(code); if (!(NAV && NAV.gid === GID) && gs.length && !gs.some(g => g.id === GID)) GID = gs[0].id; render(); } };
+    loadChain().then(after); load().then(p => { if (p) after(); }); }
   function init(sb) { if (sb) SB = sb; style(); }
   const slot = () => '<span id="gptags" class="gptags"></span>';
   function style() { if (document.getElementById('gpstyle')) return; const s = document.createElement('style'); s.id = 'gpstyle'; s.textContent = `
 .gptags{display:inline-flex;flex-wrap:wrap;gap:6px;align-items:center}.gptags:empty{display:none}
-.gptag{background:#13212f;border:1px solid #2a3a4d;color:#93c5fd;border-radius:99px;padding:1px 10px;font-size:13px;line-height:1.6;cursor:pointer}.gptag:hover,.gptag.on{border-color:#60a5fa;background:#172a40}
+.gptag{background:#13212f;border:1px solid #2a3a4d;color:#93c5fd;border-radius:99px;padding:1px 10px;font-size:13px;line-height:1.6;cursor:pointer;white-space:nowrap;max-width:14em;overflow:hidden;text-overflow:ellipsis}.gptag:hover,.gptag.on{border-color:#60a5fa;background:#172a40}
+.gptag.gpind{color:#cbd5e1;border-style:dashed}.gptag.gpmore{color:#94a3b8;padding:1px 8px}
+.gpsw{display:flex;gap:4px;flex-wrap:nowrap;overflow-x:auto;align-items:center;margin:0 0 6px;padding-bottom:2px;scrollbar-width:thin}.gpsw button{white-space:nowrap;flex:none}.gpsw .on{border-color:#60a5fa;color:#93c5fd;background:#172a40}.gpsw>span{flex:none}
+.gprow.gpout{grid-template-columns:minmax(0,2.6fr) minmax(0,3.3fr)}.gpoutnote{display:flex;gap:10px;justify-content:flex-end;align-items:center;flex-wrap:wrap}.gpoutnote a{color:#93c5fd;white-space:nowrap}
 .gpnav{display:inline-flex;gap:4px;align-items:center}.gpnav button{padding:1px 8px}
 .gpanel{margin:6px 14px 4px;border:1px solid #22324a;border-radius:10px;background:#0f1824;padding:8px 10px}.gpanel.hidden,.gpback.hidden{display:none}
 .gphead{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center}.gphead .gpsort{display:inline-flex;gap:4px;margin-left:auto}.gphead .gpsort .on{border-color:#60a5fa;color:#93c5fd}.gphead .gpx{padding:1px 8px}
@@ -183,8 +231,9 @@
   .gpanel::before{content:"";display:block;width:40px;height:4px;border-radius:2px;background:#334155;margin:-4px auto 6px}
   .gplist{max-height:none;flex:1;min-height:0}
   .gpback{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:240}
-  .gprow{grid-template-columns:minmax(0,2fr) minmax(0,.9fr) minmax(0,.8fr) minmax(0,.8fr)}.gprow .gpk{display:none}
+  .gprow{grid-template-columns:minmax(0,2fr) minmax(0,.9fr) minmax(0,.8fr) minmax(0,.8fr)}.gprow .rn.gpk{display:none}
+  .gprow.gpout{grid-template-columns:minmax(0,1.6fr) minmax(0,1.9fr)}
   body.gpopen{overflow:hidden}
 }`; document.head.appendChild(s); }
-  G.GroupPanel = { init, mount, slot, load, groupsOf, members, close, open: openGroup, SRC, IND, _state: () => ({ OPEN, GID, NAV, CODE, P: !!P }) };
+  G.GroupPanel = { init, mount, slot, load, loadChain, groupsOf, members, close, open: openGroup, SRC, IND, _state: () => ({ OPEN, GID, NAV, CODE, P: !!P }) };
 })(window);

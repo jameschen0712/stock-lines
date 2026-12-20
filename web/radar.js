@@ -238,8 +238,9 @@
   //   資料：brkNew（上一個收盤的新買點）、brkAll（還差一點的基準表）＋即時價（/api/livescan，和名單的現價同一份，每分鐘更新）、brkHeld（買點已過、還沒出現賣點）
   //   今天剛突破的那幾檔要問 K 線圖的持有狀態（是不是早就買了）：和今日買點那一區共用同一份 /api/brkbatch 結果（WK3／HOLD），只問突破的那幾檔，不是整份名單逐檔問
   //   分類：new＝有新買點（上一個收盤確認、今天照規則開盤買，或今天盤中／收盤突破）｜near＝買點已過、離買進價 5% 以內、還沒出現賣點｜hold＝還在持有期間（買點後、賣點前）
-  //   「還在持有期間」只看得到 brkHeld 名單裡的股票（離買進價 ±12% 內、日均成交值 5,000 萬以上，每日更新算好的）和今天又創新高的那幾檔
-  let BSM = new Map();
+  //   「還在持有期間」：brkHeld（離買進價 ±12% 內、日均成交值 5,000 萬以上）＋ brkHold（每日更新記下的全部持有中股票；舊資料沒有這份時只看得到 brkHeld）＋今天又創新高的那幾檔
+  //   「離買進價 5% 以內」照舊只看 brkHeld 和今天又創新高的那幾檔
+  let BSM = new Map(), SBYC = new Map();
   const BSLIVE = () => liveOn() && LIVE.q;
   const bsPx = c => { const z = BSLIVE() ? LIVE.q[c] : null; return z && z[0] ? z[0] : null; };
   function bsBuild() { const M = new Map(); if (!NEAR || !D) { BSM = M; return M; }
@@ -271,6 +272,14 @@
       if (H && H.b && H.s && H.s > H.b && H.s > D) { put(c, { t: sold(H, H.b) }); continue; } // K 線圖今天（盤中）出現賣點
       let b = z[2], bp = z[3]; if (H && H.b && H.b !== z[2]) { if (!H.bp || (H.s && H.s > H.b)) continue; b = H.b; bp = H.bp; } else if (H && H.bp) bp = H.bp; // 和今日買點那一區一樣，以 K 線圖為準
       const x = held(b, bp, p), thr = z[7]; x.t += hc(b === z[2] ? BP.hiHeld(z) : H && H.hi);
+      if (lv && Number.isFinite(thr) && thr > 0 && p < thr) x.t += ` <span class="dnc small">${open ? '盤中' : '今天收盤'}低於 ${fmt(thr)}，${open ? '收盤還在下面就出現賣點' : '每日更新後確認賣點'}</span>`;
+      put(c, x); }
+    // 4. 其他還在持有期間的（brkHold：每日更新記下的「全部」持有中股票，不限離買進價多遠、成交值多少）：標籤和上面相同；
+    //    只算「還在持有期間」，不算「離買進價 5% 以內」（那個篩選照舊只看 brkHeld 名單，行為不變）
+    for (const y of BP.holdAll(NEAR) || []) { const c = y[0]; if (M.has(c)) continue; const H = HOLD[c], b = BP.ymd6(y[1]), r = SBYC.get(c), p = (lv ? bsPx(c) : null) ?? (r ? r[K.close] : null);
+      if (H && H.b && H.s && H.s > H.b && H.s > D) { put(c, { t: sold(H, H.b) }); continue; }
+      if (H && H.b && H.b !== b) continue; // K 線圖的買點和名單不同（下次收盤更新後才對得上）：先不標
+      if (p == null) continue; const x = held(b, y[2], p); x.near = false; x.t += hc(y[4] || null); const thr = y[3];
       if (lv && Number.isFinite(thr) && thr > 0 && p < thr) x.t += ` <span class="dnc small">${open ? '盤中' : '今天收盤'}低於 ${fmt(thr)}，${open ? '收盤還在下面就出現賣點' : '每日更新後確認賣點'}</span>`;
       put(c, x); }
     if (ask.length) loadWk(ask); BSM = M; return M; }
@@ -410,7 +419,7 @@
       if (error) throw error; const p = data && data[0];
       WL = new Set((wl.data || []).map(x => x.code));
       if (!p || !p.scan) { $('#status').innerHTML = '<span class="muted">雷達資料會在下一次收盤更新（約 17:00）後出現。</span>'; return; }
-      S = p.scan; B = p.breadth || []; D = p.d; MK = p.mkt || null; NEAR = p.near || null;
+      S = p.scan; SBYC = new Map(S.map(r => [r[K.code], r])); B = p.breadth || []; D = p.d; MK = p.mkt || null; NEAR = p.near || null;
       $('#status').innerHTML = `<span><b>${D.slice(5).replace('-', '/')} 收盤後的狀態</b></span><span class="muted small">共 ${S.length} 檔｜每個交易日收盤後更新</span>`;
       const inds = [...new Set(S.map(r => r[K.ind] || ''))].sort((a, b) => indName(a).localeCompare(indName(b), 'zh-Hant'));
       $('#find').innerHTML = '<option value="">全部產業</option>' + inds.map(k => `<option value="${esc(k)}">${esc(indName(k))}</option>`).join('');

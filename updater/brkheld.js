@@ -80,12 +80,14 @@ async function build({ plan, win, loadOlder, histDir = path.join(__dirname, '..'
   for (const r of plan.scan || []) { const code = r[0], w = (win[code] || []).map(norm); if (!w.length) continue; let held = false, val20 = 0;
     if (w[w.length - 1].d === plan.d && w.length >= 20) { val20 = w.slice(-20).reduce((a, x) => a + x.c * x.v, 0) / 20; held = val20 >= MIN_VALUE && maybe(w, L_, adjOpt(code, r[2] === 1 ? 'TWSE' : r[2] === 0 ? 'TPEx' : null)); }
     all.push({ code, name: r[1], w, val20, held, mk: r[2] === 1 ? 'TWSE' : r[2] === 0 ? 'TPEx' : null }); } // 雷達範圍內每一檔都補讀完整歷史（多空星星要用）；「買點已過」名單只算 held 的
-  const list = [], fresh = [], stars = {}, carry = {}; let nFull = 0, nOlderRows = 0;
+  const list = [], fresh = [], hold = [], stars = {}, carry = {}; let nFull = 0, nOlderRows = 0;
   for (let i = 0; i < all.length; i += 40) { const part = all.slice(i, i + 40); const older = await loadOlder(part.map(x => x.code));
     for (const x of part) { const od = (older[x.code] || []).filter(r => r.d < x.w[0].d); nOlderRows += od.length; const raw = fullRaw(readHist(x.code, histDir), od.map(norm).concat(x.w));
       const opt = adjOpt(x.code, x.mk);
       try { const z = starsCarry(raw, L_, opt); stars[x.code] = z.s; if (z.cy) carry[x.code] = z.cy; } catch (e) { stars[x.code] = null; }
-      if (!x.held) continue; const h = heldOf(raw, L_, opt); nFull++;
+      let h; try { h = heldOf(raw, L_, opt); } catch (e) { h = null; if (x.held) throw e; } if (x.held) nFull++;
+      if (h && h.bp != null) hold.push([x.code, +h.d.slice(2).replace(/-/g, ''), h.bp, h.thr, Number.isFinite(h.hi) && h.hi >= 0.3 - 1e-9 ? h.hi : 0]); // 完整的「還在持有期間」（不限離買進價多遠、成交值多少）
+      if (!x.held) continue;
       if (h && h.bp == null && h.d === plan.d) fresh.push([x.code, x.name, h.close, Math.round(x.val20), h.nw, h.lu, h.wk, h.hi]); // 今天收盤才出現的新買點（還沒有隔天開盤價）
       if (!h || h.bp == null || !(Math.abs(h.close / h.bp - 1) <= BAND)) continue;
       list.push([x.code, x.name, h.d, h.bp, h.close, Math.round(x.val20), h.nw, h.thr, h.k, h.ab, h.st, h.mx, h.hi]); } }
@@ -96,6 +98,10 @@ async function build({ plan, win, loadOlder, histDir = path.join(__dirname, '..'
   //   只看個股自己的 K 線、不含大盤濾網（和 K 線圖一樣）；大盤濾網由用的地方另外判斷（shared/order.js）
   // stars：{代號: 多空星星整數（見 starsOf）}，由 signals.js 接到 scan 每列最後一欄（第 27 欄），用完就從這份拿掉
   // carry：{代號: [...]}，盤中即時星星用（見 starsCarry、shared/livestar.js），由 signals.js 放到 daily_plan.data.scarry，用完就從這份拿掉
-  return { d: plan.d, band: BAND, scanned: (plan.scan || []).length, checked: nFull, full: all.length, olderRows: nOlderRows, list, fresh, stars, carry }; }
+  // hold：雷達範圍內「所有」還在持有期間（買點後、還沒出現賣點，買進價已知＝買點不是最後一根）的股票，不限離買進價 ±12%、不限成交值（雷達選股篩選「還在持有期間」用）。
+  //   list 照舊只放 ±12%、成交值 5,000 萬以上的（「買點已過、離買進價 5% 以內」等功能用，行為不變）。為了資料小，欄位壓縮：
+  //   每列 [代號, 買點日 YYMMDD 整數（例 251218）, 買進價（原始價）, 明天收盤低於這個價就出現賣點, 買點那天收盤離季線（比例；< 0.3 一律記 0，只有高檔買點才記）]，照代號排序
+  hold.sort((a, b) => a[0] < b[0] ? -1 : 1);
+  return { d: plan.d, band: BAND, scanned: (plan.scan || []).length, checked: nFull, full: all.length, olderRows: nOlderRows, list, fresh, hold: { d: plan.d, v: 1, list: hold }, stars, carry }; }
 
 module.exports = { build, starsOf, starsCarry, heldOf, lateOf, maybe, fullRaw, readHist, norm, BAND, MIN_VALUE };

@@ -56,6 +56,14 @@ for (const [WD, badMk] of [[375, false], [1280, false], [375, true]]) {
   const n2 = parseInt(await p.textContent('#lcnt')); await p.selectOption('#cbs', 'hold'); await p.waitForTimeout(500); const n3 = parseInt(await p.textContent('#lcnt'));
   const L3 = await p.$$eval('#rlist .rrow.tap', a => a.map(x => ({ c: x.dataset.code, t: (x.querySelector('.rbs') || {}).textContent || '' })));
   ok(n3 >= n2 && L3.every(x => /還沒賣/.test(x.t)), `還在持有期間：${n3} 檔（5% 以內 ${n2} 檔），每一列都寫買點日、比買進價`);
+  { while (await p.$eval('#rmore', e => !e.classList.contains('hidden')).catch(() => false)) { await p.click('#rmore'); await p.waitForTimeout(150); } // 全部列出來再比
+    const L3 = await p.$$eval('#rlist .rrow.tap', a => a.map(x => ({ c: x.dataset.code, t: (x.querySelector('.rbs') || {}).textContent || '' })));
+    const HA = m.plan.strat.near.brkHold.list, far = HA.filter(y => !m.plan.strat.near.brkHeld.list.some(z => z[0] === y[0])), got = new Set(L3.map(x => x.c)); // 完整名單（brkHold）：離買進價超過 12% 的也要列出
+    const farIn = far.filter(y => got.has(y[0])), y0 = far[0], x0 = L3.find(x => x.c === y0[0]), want = (m.plan.scan.find(r => r[0] === y0[0]) || [])[4];
+    ok(far.length > 0 && farIn.length === far.length, `還在持有期間改讀完整名單：brkHeld 沒有（離買進價超過 12%）的 ${far.length} 檔全部列出（${farIn.length} 檔）`);
+    ok(!!x0 && new RegExp(`買點 ${+String(y0[1]).slice(2, 4)}/${+String(y0[1]).slice(4)}，還沒賣`).test(x0.t), `完整名單的標籤照舊：${x0 && x0.t}`);
+    ok(far.filter(y => y[4] >= 0.3).every(y => /高檔/.test((L3.find(x => x.c === y[0]) || {}).t || '')), '完整名單裡的高檔買點也標「高檔」'); }
+  await p.selectOption('#cbs', 'near'); await p.waitForTimeout(400); { const L2b = await p.$$eval('#rlist .rrow.tap', a => a.map(x => x.dataset.code)); ok(JSON.stringify(L2b) === JSON.stringify(L2.map(x => x.c)), `「離買進價 5% 以內」行為不變（${L2b.length} 檔，和切換前相同）`); } await p.selectOption('#cbs', 'hold'); await p.waitForTimeout(400);
   ok(L2.every(x => !/出現賣點/.test(x.t)), '5% 以內的不含已出現賣點的');
   ok(/目前：還在持有期間/.test(await p.textContent('#fsum')), `摘要：${await p.textContent('#fsum')}`);
   // 不限：沒有買賣點的列不顯示標籤

@@ -48,7 +48,11 @@ function plan() {
   const held = ranked.slice(0, 400).filter((_, i) => i % 5 === 1).slice(0, 70).map(([c, v], i) => { const R = series(c), n = R.length, b = n - 10 - (i % 15), L = R.at(-1);
     return [c, NAME(c), R[b].d, r2(L.c * (1 + ((i % 9) - 4) / 100)), L.c, Math.round(v), i % 6 === 0 ? 1 : 0, r2(L.c * 0.92), 10 + (i % 15), i % 3 ? 1 : 0, i % 4 === 0 ? 1 : 0, 0.03]; });
   const mkt = { dipList: [], above60: true, close: IDX.at(-1).c, ma60: r2(IDX.at(-1).c * 0.97), exit: false, ma120: r2(IDX.at(-1).c * 0.95), stop120: false, dipBuy: false, dipExit: true, dipLine: 0, etf: null };
-  return { d: D, scan, breadth, strat: { mkt, near: { brkAll, brkHeld: { list: held } } }, buys: [] };
+  // brkHold：全部還在持有期間（brkHeld 那些＋離買進價超過 12% 的 40 檔，其中幾檔是高檔買點），欄位見 web/brkpts.js 的 holdAll
+  const y6 = d => +d.slice(2).replace(/-/g, ''), inAll = new Set(brkAll.map(z => z[0])), inHeld = new Set(held.map(z => z[0]));
+  const far = ranked.filter(([c]) => !inAll.has(c) && !inHeld.has(c)).filter((_, i) => i % 7 === 3).slice(0, 40).map(([c], i) => { const R = series(c), L = R.at(-1); return [c, y6(R[R.length - 30 - i].d), r2(L.c / (1.2 + (i % 5) * 0.1)), r2(L.c * 0.9), i % 4 === 0 ? 0.36 : 0]; });
+  const brkHold = { d: D, v: 1, list: held.map(z => [z[0], y6(z[2]), z[3], z[7], 0]).concat(far).sort((a, b) => a[0] < b[0] ? -1 : 1) };
+  return { d: D, scan, breadth, strat: { mkt, near: { brkAll, brkHeld: { list: held }, brkHold } }, buys: [] };
 }
 const PLAN = plan();
 export const WATCH = PLAN.strat.near.brkAll.slice(0, 24).map(z => z[0]);

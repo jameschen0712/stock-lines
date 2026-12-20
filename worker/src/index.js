@@ -62,7 +62,7 @@ async function quotes(codes) {
 
 // ---------- 共用資料 ----------
 async function loadUsers(D) {
-  const users = await D.get('settings?select=user_id,tg_chat_id,capital,notify&tg_chat_id=not.is.null&notify=eq.true');
+  const users = await D.get('settings?select=user_id,tg_chat_id,cash,notify&tg_chat_id=not.is.null&notify=eq.true');
   const pos = users.length ? await D.get(`positions?select=*&sell_date=is.null&user_id=in.(${users.map(u => u.user_id).join(',')})`) : [];
   return users.map(u => ({ ...u, pos: pos.filter(p => p.user_id === u.user_id) }));
 }
@@ -91,8 +91,8 @@ function evalWatch(plan, Q) {
 const LIGHT = { green: '🟢', yellow: '🟡', red: '🔴' };
 // 把脈＋導師建議（shared/advice.js，和網站同一份）。D 有給才讀歷史計畫（急跌期間買的持股分類用）
 async function pulseFor(u, plan, opts = {}, D) {
-  const planHist = D && u.pos.length ? await loadPlanHist(D.get, u.pos.map(p => p.buy_date), tpe().date).catch(() => null) : null;
-  const funds = u.cash != null ? { cash: +u.cash } : +u.capital > 0 ? { capital: +u.capital } : null;
+  const planHist = D ? await loadPlanHist(D.get, u.pos.map(p => p.buy_date), tpe().date).catch(() => null) : null; // 空手也讀：急跌買進要知道觸發日
+  const funds = u.cash != null ? { cash: +u.cash } : null; // 帳戶現金（settings.cash）；沒填就不算股數（不再用 capital 推算）
   return checkup(u.pos, [], { stats, plan, planHist, funds, ...opts }); }
 // 導師對這一檔的結論（每檔只有一個；燈號也用這個，不用病歷卡的走勢燈）
 const rowOf = (P, c) => (P && P.mentor && P.mentor.rows.find(r => r.code === c.code)) || null;
@@ -212,9 +212,9 @@ async function intraday(env) {
 
 // ---------- 導師模式（突破新高＋大盤濾網）----------
 async function loadMentors(D, onlyUser) {
-  const users = await D.get(`settings?select=user_id,tg_chat_id,cash,capital,notify,mentor&mentor=eq.true&tg_chat_id=not.is.null${onlyUser ? `&user_id=eq.${onlyUser}` : ''}`);
+  const users = await D.get(`settings?select=user_id,tg_chat_id,cash,notify,mentor&mentor=eq.true&tg_chat_id=not.is.null${onlyUser ? `&user_id=eq.${onlyUser}` : ''}`);
   const pos = users.length ? await D.get(`positions?select=*&sell_date=is.null&user_id=in.(${users.map(u => u.user_id).join(',')})`) : [];
-  return users.map(u => ({ ...u, cash: u.cash == null ? +u.capital || 0 : +u.cash, pos: pos.filter(p => p.user_id === u.user_id) }));
+  return users.map(u => ({ ...u, cash: u.cash == null ? null : +u.cash, pos: pos.filter(p => p.user_id === u.user_id) })); // 帳戶現金沒填＝null（開盤的單不寫股數、提醒去填）
 }
 const btn = a => [[{ text: a.kind === 'buy' ? '✅ 買到了（開盤價）' : '✅ 賣掉了（開盤價）', callback_data: `m:${a.id}:y` }], [{ text: '✏️ 成交在別的價格', callback_data: `m:${a.id}:p` }, { text: a.kind === 'buy' ? '❌ 沒買到' : '❌ 沒賣', callback_data: `m:${a.id}:n` }]];
 // 收盤後：「明天開盤的單」（shared/order.js，和網站今日操作頁最上面那張同一份）：開盤賣什麼、開盤買什麼；每份計畫只送一次（alerts_sent 的 mentor-計畫日）
@@ -267,11 +267,11 @@ async function mentorApply(env, onlyId) {
   const A = await D.get(`mentor_actions?select=*&status=eq.done&applied=eq.false&or=(opened.eq.true,fill_price.not.is.null)&plan_d=lt.${now.date}${onlyId ? `&id=eq.${onlyId}` : ''}`); if (!A.length) return 'nothing';
   if (A.every(a => a.fill_price)) { /* 學員自己填了成交價，不用等行情 */ }
   const Q = await quotes(['t00', ...new Set(A.map(a => a.code))]); if (!A.every(a => a.fill_price) && (!Q.t00 || Q.t00.ymd !== now.ymd)) return 'market closed';
-  for (const a of A) { const q = Q[a.code]; const px = a.fill_price ? +a.fill_price : q && q.open; if (!px) continue; const st = (await D.get(`settings?select=cash,capital&user_id=eq.${a.user_id}`))[0] || {}; let cash = st.cash == null ? +st.capital || 0 : +st.cash;
+  for (const a of A) { const q = Q[a.code]; const px = a.fill_price ? +a.fill_price : q && q.open; if (!px) continue; const st = (await D.get(`settings?select=cash&user_id=eq.${a.user_id}`))[0] || {}; const noCash = st.cash == null; let cash = noCash ? 0 : +st.cash; // 帳戶現金沒填：只登記持股，不替他算現金
     if (a.kind === 'buy') { const cost = px * a.shares; cash -= cost + Math.max(1, Math.round(cost * 0.001425));
       await D.insert('positions', [{ user_id: a.user_id, code: a.code, name: a.name, rule: 'X', buy_date: now.date, buy_price: px, shares: a.shares, note: /^急跌/.test(a.why || '') ? '導師（急跌買進）' : '導師（突破新高）' }]); }
     else { const amt = px * a.shares; cash += amt - Math.max(1, Math.round(amt * 0.001425)) - Math.round(amt * 0.003); if (a.pos_id) await D.patch(`positions?id=eq.${a.pos_id}`, { sell_date: now.date, sell_price: px }); }
-    await D.patch(`settings?user_id=eq.${a.user_id}`, { cash: Math.round(cash) }); await D.patch(`mentor_actions?id=eq.${a.id}`, { applied: true, price: px }); }
+    if (!noCash) await D.patch(`settings?user_id=eq.${a.user_id}`, { cash: Math.round(cash) }); await D.patch(`mentor_actions?id=eq.${a.id}`, { applied: true, price: px }); }
   return `applied ${A.length}`;
 }
 // 開盤後（09:01～09:30 跑一次）：買的看開盤價有沒有超過上限；超過就不追、換下一檔

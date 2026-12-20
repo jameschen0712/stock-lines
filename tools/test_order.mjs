@@ -15,7 +15,8 @@ const NEW = [['3481', '群創', 17.05, 2513462025, 0, 0, 0], ['3363', '上詮', 
 const plan = (m = {}, list = NEW) => ({ d: D, strat: { brk: (m.above60 === false || m.stop120) ? [] : [{ code: '8299', name: '群聯', close: 1450, chg: 0.099, val20: 9e15, new: false }, ...(list || NEW).map(z => ({ code: z[0], name: z[1], close: z[2], chg: z[5] ? 0.099 : 0.03, val20: z[3], new: true }))].sort((x, y) => y.val20 - x.val20), /* 回測用的名單＝新買點＋更早就出現買點、今天又創新高的（群聯）；大盤濾網沒過時是空的 */ mkt: mkt(m), near: list ? { brkNew: { d: D, list } } : {} }, port: {} });
 const eve = { date: D, hm: '17:40', dow: 2 };
 const card = (code, name, price, shares, o = {}) => ({ code, name, price, sells: [], levels: [], ind: { sp: { unclosed: false, hasToday: true, lastD: D, today: D, dow: 2, hm: '17:40', on: { m2060: o.sell ? { i: 0, d: D, known: true, fresh: true } : null, weak2: null, weakma: null }, live: null }, brkEp: [] }, hold: { shares, value: price * shares, buy_date: '2026-11-01', note: '導師（突破新高）', byRule: true, peakPct: 0.1 } });
-const M = (cards, p, funds = { cash: 600000 }, now = eve) => mentor({ cards, plan: p, funds, now });
+const TRIG = [{ d: '2026-12-14', dipBuy: false, dipExit: false, stop120: false, above60: false, dipList: [] }]; // 前一天還沒觸發 → 12/15 是急跌觸發日（隔天開盤是第一天）
+const M = (cards, p, funds = { cash: 600000 }, now = eve) => mentor({ cards, plan: p, funds, now, planHist: TRIG });
 const show = (t, m) => { const s = tgText(m); console.log(`\n──────── ${t} ────────\n` + s.replace(/<a href="[^"]*">([^<]*)<\/a>/g, '[$1]').replace(/<\/?[biu]>/g, '')); return s; };
 
 console.log('一、Telegram（worker 的 mentorPlan：checkup → shared/advice.js mentor → tgText，和網站同一份）');
@@ -31,7 +32,8 @@ const CARDS = [card('2303', '聯電', 44.3, 3000, { sell: true }), card('2337', 
 { const m = M([], plan({}, null)), s = show('舊的計畫資料（還沒有新買點名單）', m); ok(!m.order.exact && /還沒有週三線、新股/.test(s) && m.order.stars[0].lu === 1, '退回 strat.brk 並說明；漲停用漲幅 ≥ 9.5% 近似'); }
 { const m = M(Array.from({ length: 10 }, (_, i) => card(String(9900 + i), '持股' + i, 100, 1000)), plan(), { cash: 500000 }), s = show('10 檔名額滿了', m); ok(m.order.stars.length === 0 && /名額已經滿了/.test(s), '名額滿了不買'); }
 { const m = M([], plan(), null); ok(m.order.per == null && m.order.stars.length === 7 && m.order.stars.every(b => b.shares == null), '沒設定資金：照樣標 ★，不寫股數'); }
-{ const m = M([], plan(), { capital: 1000000, cash: null }); ok(m.order.per === 100000 && m.order.stars[0].shares === Math.floor(100000 / (1450 * 1.001425)), `只有總資金：每檔 10 萬，群聯 ${m.order.stars[0].shares} 股`); }
+{ const m = M([], plan(), { capital: 1000000, cash: null }); ok(m.order.per == null && m.order.equity == null && m.order.stars.every(b => b.shares == null) && !m.order.cashSet, '只有舊的總資金（capital）、沒填帳戶現金：不再用 capital 算股數（每檔金額、股數都不寫）'); }
+{ const m = M([], plan(), { cash: 1000000 }); ok(m.order.per === 100000 && m.order.stars[0].shares === Math.floor(100000 / (1450 * 1.001425)), `帳戶現金 100 萬、空手：每檔 10 萬，群聯 ${m.order.stars[0].shares} 股`); }
 
 console.log('\n二、標題（三種時段＋其他）');
 const T = (now, d = D, closed) => titleOf(d, nextOpen(d), now, closed);

@@ -179,7 +179,7 @@
     const px = q.price || +p.cost / +p.shares, g = px * +p.shares / +p.cost - 1;
     const tot = +S.account.cash + (S.positions || []).reduce((a, y) => a + pv(y, (Q[y.code] || {}).price), 0);
     const c = ((S.pulse && S.pulse.cards) || []).find(x => x.code === code);
-    const weak = c && (c.sells || []).length && window.SellSig && !SellSig.good(c.sells).length ? `｜有${c.sells.map(t => (SellSig.TYPES[t] || { name: t }).name).join('、')}（回測沒用，不用理）` : '';
+    const weak = ''; // 過熱／過熱後轉弱已不是有效訊號（回測不是賣點），副標不再顯示；有效的風險提醒由導師建議的 notes 顯示
     return `<div class="small muted">模擬持有 ${fmt(+p.shares, 0)} 股｜損益 <b class="${cls(g)}">${pct(g)}</b>｜占總資產 ${Math.round(px * +p.shares / tot * 100)}%${c && c.ind ? `｜K 棒 ${esc(c.ind.stateName)}` : ''}${weak}</div>`;
   }
   function todayHtml(total) {
@@ -196,7 +196,7 @@
       body = OrdUI.topHtml(P, hl, 'vtPRefresh', '重新計算') + oneClickHtml(P) + OrdUI.watchHtml(P) +
         OrdUI.ordHtml(P, { fill: true, noHold: '（還沒有模擬持股）', noPer: '模擬帳戶的現金和持股都是 0，所以沒寫股數。', noCash: O => `模擬帳戶的現金${O.avail0 != null ? `（先賣出後可用約 ${Math.max(0, O.avail0).toLocaleString('zh-TW')} 元）` : ''}不夠買，股數算不出來。` }) +
         OrdUI.mentorHtml(P, { info: holdInfo, cls: true, noHold: '還沒有模擬持股' }) +
-        `<p class="muted small">「帶入下單」只會把股票、買賣和股數填進下面的下單區，不會自動成交；確認後按下單才算。模擬帳戶沒有預約單，下單一律用最新成交價馬上成交（規則是開盤成交，時間不同價格會有差）。</p>`;
+        `<p class="muted small">「帶入下單」只會把股票、買賣和股數填進下面的下單區，不會自動成交；確認後按下單才算。收盤後到開盤前，帶入下單／一鍵照做預設是開盤預約單（隔天開盤價成交，照規則）；盤中則用即時價成交。</p>`;
     }
     return `<section class="block vttoday" id="vttoday"><h2>開盤的單＋導師建議 <span class="muted small">模擬帳戶</span></h2>
       ${body}${dueH}</section>`;

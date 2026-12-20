@@ -26,6 +26,8 @@ globalThis.fetch = async (u, init = {}) => {
     if (M === 'GET') return J(filt(DB[t], qs));
     if (M === 'POST') { const rows = [].concat(JSON.parse(init.body)), out = []; for (const r of rows) { if (t === 'alerts_sent' && DB[t].some(x => x.user_id === r.user_id && x.key === r.key)) continue; const n = { id: ID++, status: 'pending', applied: false, opened: false, ...r }; DB[t].push(n); out.push(n); } return J(out); }
     if (M === 'PATCH') { const b = JSON.parse(init.body); for (const r of filt(DB[t], qs)) Object.assign(r, b); return J([]); } }
+  // 歷史計畫（急跌觸發日、買進那天的大盤濾網）：前一天還沒觸發 → 計畫日 dipBuy 就是觸發日（隔天開盤照單買）
+  if (mm && mm[1] === 'daily_plan' && /select=d,dipBuy/.test(mm[2])) return new Response(JSON.stringify([{ d: new Date(Date.parse(m.plan.d + 'T00:00:00Z') - 864e5).toISOString().slice(0, 10), dipBuy: false, dipExit: false, stop120: false, above60: true, dipList: [] }]), { headers: { 'Content-Type': 'application/json' } });
   if (mm && mm[1] === 'daily_plan' && /select=d,data/.test(mm[2])) return new Response(JSON.stringify([{ d: m.plan.d, data: { ...m.plan, d: m.plan.d, buys: [], watch: [], strong: [] } }]), { headers: { 'Content-Type': 'application/json' } });
   if (process.env.DBG) console.log('fetch', href.slice(0, 160));
   const res = await INNER(u, init);

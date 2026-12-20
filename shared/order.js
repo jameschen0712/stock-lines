@@ -39,8 +39,8 @@ export function titleOf(d, next, now, closed) {
 
 export const PLAN_SEL = 'd,buys:data->buys,rules:data->rules,market:data->market,strong:data->strong,strat:data->strat';
 // 急跌買進股數算不出來的原因（網頁 ordui.js 有同一段文字；網頁讀不到 shared/）
-export const DIP_NOCASH = O => O.dip && O.dip.noCash === 'unset' ? '⚠️ 你的導師模式還沒設定現金，股數算不出來：到網站「今日」頁的「導師模式設定」填現金。'
-  : `⚠️ 導師模式設定的現金${O.avail0 != null ? `（先賣出後可用約 ${Math.max(0, O.avail0).toLocaleString('zh-TW')} 元）` : ''}不夠買，股數算不出來：如果現金不對，到網站「今日」頁的「導師模式設定」更新。`;
+export const DIP_NOCASH = O => O.dip && O.dip.noCash === 'unset' ? '⚠️ 你還沒填帳戶現金，股數算不出來：到網站「今日」頁最上面的「總資產」填帳戶現金。'
+  : `⚠️ 帳戶現金${O.avail0 != null ? `（先賣出後可用約 ${Math.max(0, O.avail0).toLocaleString('zh-TW')} 元）` : ''}不夠買，股數算不出來：如果現金不對，到網站「今日」頁最上面的「總資產」更新。`;
 
 // 每一列後面的小標籤（網站和 Telegram 同一套字）
 export const sinceTxt = x => x.since ? (x.since === 'earlier' ? '買點更早就出現，今天又創新高' : `買點在 ${+x.since.slice(5, 7)}/${+x.since.slice(8, 10)}，今天又創新高`) : '';
@@ -71,6 +71,7 @@ export function tgText(M) {
       if (V.nRest) L.push(`其他符合買進條件的 ${V.nRest} 檔（名額滿了，不買）：${names(V.rest, V.nRest)}`); }
     else L.push(V.nNew ? `這次收盤有符合買進條件的股票，但${V.full ? `你的 ${SLOTS} 檔名額已經滿了` : '現金不夠再買一檔'}，不買${V.nRest ? '：' + names(V.rest, V.nRest) : '。'}` : '這次收盤沒有符合買進條件的股票。');
     if (V.dip) L.push('<u>急跌買進</u>' + `（${V.dip.items.length} 檔）`, ...(V.dip.fill ? [`急跌買進第一天：補滿名單，已持有 ${V.dip.nHeld} 檔${V.dip.start ? `（${md(V.dip.start)} 收盤觸發）` : ''}，第一天之後不再加買。`] : []), `大盤比季線低 10% 以上：空手的錢平均買成交值前 10 大${V.dip.nToDip ? `（其中 ${V.dip.nToDip} 檔已持有、轉成急跌持股，不重買）` : ''}，大盤站回季線再全部賣（2015 年以來只觸發過 8 次，次數很少，跌不回頭會虧更多）：`, ...(V.dip.noCash ? [DIP_NOCASH(V)] : []), V.dip.items.map(b => `🔺 ${a(b)}${b.shares ? `　${lot(b.shares)}` : ''}｜收盤 ${fmt(b.close)}`).join('\n')); }
+    if (V.dipRef) L.push('<u>急跌買進（只供參考，不買）</u>', `${esc(V.dipRef.txt)}${V.dipRef.items.length ? `：${names(V.dipRef.items, V.dipRef.items.length)}` : '。'}`);
   if ([...V.stars, ...V.rest, ...V.refOnly].some(x => x.lu)) L.push(`<i>${LU_NOTE}</i>`);
   if (HB && V.mk.ok && V.stars.some(x => HB.is(x.hi))) L.push(`<i>「高檔 +X%」＝高檔買點：收盤已高於季線 30% 以上。${esc(HB.TXT)}</i>`); // 只是提醒，買不買照規則；Telegram 只有要買的那幾檔有標籤，說明也只在那時候寫
   if (!V.exact && V.nNew) L.push(`<i>${INEXACT}</i>`);

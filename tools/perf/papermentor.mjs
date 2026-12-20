@@ -60,6 +60,10 @@ const callPaper = async (method, qs = '', body) => { const req = new Request('ht
 
 // ---------- 情境 ----------
 const plan = m.plan, MK0 = JSON.parse(JSON.stringify(plan.strat.mkt));
+// 歷史計畫（shared/advice.js loadPlanHist）：預設前一天還沒急跌觸發 → 計畫日如果 dipBuy 就是觸發日（隔天開盤是急跌買進唯一會買的那天）
+const dayBefore = (d, n = 1) => new Date(Date.parse(d + 'T00:00:00Z') - n * 864e5).toISOString().slice(0, 10);
+const HIST0 = [{ d: dayBefore(plan.d), dipBuy: false, dipExit: false, stop120: false, above60: true, dipList: [] }]; SC.hist = HIST0;
+let SETCASH = 300000; // 瀏覽器讀到的帳戶現金（settings.cash）；頁首「總資產」存的時候改這個
 // 假計畫沒有 strat.brk（買的候選名單）：補 15 檔（第 3 檔收盤漲停）
 plan.strat.brk = CODES.slice(200, 215).map((c, i) => ({ code: c, name: '測試' + c, close: series(c).at(-1).c, val20: 1e9 - i, chg: i === 2 ? 0.099 : 0.03 }));
 const today = new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
@@ -92,8 +96,8 @@ async function page(WD) {
     if (t === 'watchlist') { if (M === 'GET') { const g = u.searchParams.get('grp'); let R = WL.rows; if (g && g.startsWith('eq.')) R = R.filter(x => x.grp === g.slice(3)); return r.fulfill({ status: 200, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify(R) }); }
       if (M === 'POST') { const b = JSON.parse(q.postData()); for (const x of [].concat(b)) { if (WL.rows.some(y => y.grp === (x.grp || '自選股1') && y.code === x.code)) return r.fulfill({ status: 409, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify({ code: '23505', message: 'duplicate key' }) }); }
         for (const x of [].concat(b)) WL.rows.push({ id: ++ID, grp: '自選股1', note: null, created_at: new Date().toISOString(), ...x }); WL.writes++; return r.fulfill({ status: 201, headers: CORS, body: '' }); } }
-    if (t === 'settings') { if (M === 'GET') return r.fulfill({ status: 200, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify([{ user_id: 'u1', watch_groups: WL.groups, capital: 1000000, cash: 300000 }]) });
-      if (M === 'POST') { const b = JSON.parse(q.postData()); if (b.watch_groups) WL.groups = b.watch_groups; WL.writes++; return r.fulfill({ status: 201, headers: CORS, body: '' }); } }
+    if (t === 'settings') { if (M === 'GET') return r.fulfill({ status: 200, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify([{ user_id: 'u1', watch_groups: WL.groups, capital: 1000000, cash: SETCASH, mentor: false }]) });
+      if (M === 'POST') { const b = JSON.parse(q.postData()); if (b.watch_groups) WL.groups = b.watch_groups; if ('cash' in b) { SETCASH = b.cash; DB.settings[0].cash = b.cash; } WL.writes++; return r.fulfill({ status: 201, headers: CORS, body: '' }); } }
     return r.fulfill({ status: 200, headers: { ...CORS, 'content-type': 'application/json' }, body: '[]' }); });
   const p = await ctx.newPage(); p.on('pageerror', e => errs.push(`[${WD}] pageerror ${e.message}`)); p.on('console', c => { if (c.type() === 'error' && !/favicon|Failed to load resource/.test(c.text())) errs.push(`[${WD}] ${c.text()}`); });
   return { p, ctx };
@@ -202,7 +206,39 @@ console.log('急跌買進第一天補滿');
       const { p: q, ctx: c2 } = await page(WD); await q.goto('https://localhost:8443/'); await q.waitForFunction(() => !!document.querySelector('#brief .mentor'), null, { timeout: 60000 }); await q.waitForTimeout(500);
       const bt = await q.$eval('#brief', e => e.innerText); if (k === 'day1') ok(/急跌買進第一天：補滿名單，已持有 1 檔/.test(bt), `[今日頁 ${WD}] 第一天：補滿名單`);
       await (await q.$('#brief')).screenshot({ path: `${OUT}/dipfill_${k}_today_${WD}.png` }); await c2.close(); } }
-  SC.hist = null; plan.strat.mkt = { ...MK0 }; DB.positions = POS0; }
+  SC.hist = HIST0; plan.strat.mkt = { ...MK0 }; DB.positions = POS0; }
+
+// ---------- 急跌期間第 2 天之後、空手：名單只供參考（模擬頁、今日頁；不能帶入下單、不在一鍵照做） ----------
+console.log('急跌第 2 天之後（只供參考）');
+{ const DL = CODES.slice(100, 110).map(c => ({ code: c, name: '測試' + c, close: series(c).at(-1).c })), d0 = plan.d, POS0 = DB.positions;
+  SC.hist = [{ d: dayBefore(d0, 3), dipBuy: false, dipExit: false, stop120: false, above60: false, dipList: DL }, { d: dayBefore(d0, 2), dipBuy: true, dipExit: false, stop120: false, above60: false, dipList: DL }, { d: dayBefore(d0, 1), dipBuy: true, dipExit: false, stop120: false, above60: false, dipList: DL }];
+  plan.strat.mkt = { ...MK0, above60: false, dipBuy: true, dipExit: false, dipLine: 8000, dipList: DL }; resetAcct(1000000, []); DB.positions = [];
+  const want = `急跌買進只在 ${+dayBefore(d0, 1).slice(5, 7)}/${+dayBefore(d0, 1).slice(8, 10)}（觸發後第一天）開盤買；之後照回測不追買，名單只供參考`;
+  for (const WD of [375, 1280]) { const { p, ctx } = await page(WD); await waitPaper(p); await p.waitForTimeout(600);
+    const t = await p.$eval('#vttoday', e => e.innerText); if (WD === 375) fs.writeFileSync(`${OUT}/dipref_paper.txt`, t);
+    ok(t.includes(want) && (await p.$$('#vttoday .ord [data-act=buy]')).length === 0 && (await p.$$('#vttoday .ord [data-fill][data-fs=buy]')).length === 0, `[模擬頁 ${WD}] 第 2 天之後：寫「${want}」，沒有買單、沒有帶入下單`);
+    await (await p.$('#vttoday')).screenshot({ path: `${OUT}/dipref_paper_${WD}.png` }); await ctx.close();
+    const { p: q, ctx: c2 } = await page(WD); await q.goto('https://localhost:8443/'); await q.waitForFunction(() => !!document.querySelector('#brief .mentor'), null, { timeout: 60000 }); await q.waitForTimeout(500);
+    const bt = await q.$eval('#brief', e => e.innerText); if (WD === 375) fs.writeFileSync(`${OUT}/dipref_today.txt`, bt);
+    ok(bt.includes(want) && (await q.$$('#brief .ord [data-act=buy]')).length === 0, `[今日頁 ${WD}] 第 2 天之後：同一句，沒有買單`);
+    await (await q.$('#brief')).screenshot({ path: `${OUT}/dipref_today_${WD}.png` }); await c2.close(); }
+  SC.hist = HIST0; plan.strat.mkt = { ...MK0 }; DB.positions = POS0; }
+
+// ---------- 頁首「總資產」：帳戶現金沒填 → 「請填帳戶現金」＋快速輸入；填了 → 總資產（現金＋持股）、開盤的單股數跟著算 ----------
+console.log('頁首總資產／帳戶現金');
+for (const WD of [375, 1280]) { const keep = DB.settings[0].cash; SETCASH = null; DB.settings[0].cash = null; plan.strat.mkt = { ...MK0 };
+  const { p, ctx } = await page(WD); await p.goto('https://localhost:8443/'); await p.waitForFunction(() => { const e = document.querySelector('#brief'); return e && /開盤的單|導師建議/.test(e.textContent); }, null, { timeout: 60000 }); await p.waitForTimeout(600);
+  const h0 = await p.$eval('#capTxt', e => e.innerText), bar = await p.$('#cashBar'), b0 = await p.$eval('#brief', e => e.innerText);
+  ok(/請填帳戶現金/.test(h0) && !!bar && /還沒填帳戶現金/.test(b0) && !/每檔約/.test(b0), `[${WD}] 沒填帳戶現金：頁首「${h0}」＋快速輸入、開盤的單不寫每檔金額`);
+  await p.screenshot({ path: `${OUT}/cash_unset_${WD}.png`, clip: { x: 0, y: 0, width: WD, height: 420 } });
+  await p.fill('#cashIn', '500000'); await p.click('#cashOk'); await p.waitForFunction(() => /總資產|萬/.test(document.querySelector('#capTxt').innerText) && !document.querySelector('#cashBar'), null, { timeout: 20000 });
+  await p.waitForFunction(() => /每檔約/.test(document.querySelector('#brief').innerText), null, { timeout: 60000 }).catch(() => {}); await p.waitForTimeout(500);
+  const h1 = await p.$eval('#capTxt', e => e.innerText), b1 = await p.$eval('#brief', e => e.innerText), hv = DB.positions.filter(x => !x.sell_date).length;
+  ok(SETCASH === 500000 && /現金 50 萬＋持股/.test(h1) && /每檔約 [\d,]+ 元（現金＋持股 [\d,]+ 的 1\/10）/.test(b1), `[${WD}] 存了帳戶現金：寫進 settings.cash（${SETCASH}），頁首「${h1.replace(/\n/g, ' ')}」，開盤的單照（現金＋持股）÷ 10`);
+  await p.screenshot({ path: `${OUT}/cash_set_${WD}.png`, clip: { x: 0, y: 0, width: WD, height: 420 } });
+  await p.click('#capBtn'); await p.waitForSelector('#cashBar #cashIn'); const v = await p.$eval('#cashIn', e => e.value); ok(v === '500000', `[${WD}] 點頁首「總資產」就地打開帳戶現金（${v}），不換頁`);
+  await p.screenshot({ path: `${OUT}/cash_edit_${WD}.png`, clip: { x: 0, y: 0, width: WD, height: 420 } }); await ctx.close(); SETCASH = 300000; DB.settings[0].cash = keep; }
+ok(!errs.length, `到這裡（今日頁、模擬頁、急跌、頁首帳戶現金）沒有 JS 錯誤${errs.length ? '：' + errs.slice(0, 6).join(' / ') : ''}`);
 
 // ---------- 帶入下單 ----------
 console.log('帶入下單');

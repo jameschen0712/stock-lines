@@ -33,11 +33,19 @@ const codeOf = x => typeof x === 'string' ? x : x && x.code;
 // planHist：[{ d, dipBuy, dipExit, stop120, dipList:[{code}] }]（舊到新，伺服器金鑰讀 daily_plan 本表）；最新計畫也併進來
 function dipEpisodes(planHist, plan) {
   const P = [...(planHist || [])]; const mk = plan && plan.strat && plan.strat.mkt;
-  if (plan && plan.d && mk && !P.some(p => p.d === plan.d)) P.push({ d: plan.d, dipBuy: mk.dipBuy, dipExit: mk.dipExit, stop120: mk.stop120, dipList: mk.dipList });
+  if (plan && plan.d && mk && !P.some(p => p.d === plan.d)) P.push({ d: plan.d, dipBuy: mk.dipBuy, dipExit: mk.dipExit, stop120: mk.stop120, above60: mk.above60 == null ? null : !!mk.above60, dipList: mk.dipList });
   P.sort((a, b) => a.d < b.d ? -1 : 1); let on = null; const day = new Map(); // d → { on: 這一天是不是急跌期間, S: 這段的開始那天計畫 }
   for (const p of P) { if (!on && p.dipBuy) on = p; else if (on && p.dipExit) on = null; day.set(p.d, { p, S: on }); }
   return { P, day, cur: on };
 }
+
+// 買進那天照哪一份計畫：開盤買進照「前一個交易日收盤」的計畫（ep.P 裡比買進日早的最後一份；隔太久＝中間的計畫沒讀到，不判斷）。
+//   回傳 { p, bad: 濾網沒過的原因 }；讀不到、或那份計畫沒有濾網資料就回傳 null（照舊分類，不猜）
+function buyFilter(bd, ep) {
+  if (!bd || !ep || !ep.P.length) return null; const p = ep.P.filter(x => x.d < bd).pop(); if (!p || Date.parse(bd) - Date.parse(p.d) > 6 * 864e5) return null;
+  if (p.stop120) return { p, bad: '加權跌破 120 日線 3%' }; if (p.above60 === false) return { p, bad: '加權在季線下' }; return p.above60 === true ? { p, bad: null } : null;
+}
+export const FILTER_OWN = '買進時大盤濾網沒過（照規則不買），歸為自己判斷';
 
 // ---------- 分類 ----------
 // c：shared/doctor.js diagnose 的結果（c.hold 有 buy_date、note、byRule；c.ind.brkEp 是日線跑突破狀態機的持有區間）
@@ -53,6 +61,9 @@ export function classify(c, { plan, ep } = {}) {
     const S = ep.cur; if (S && S.d < (plan && plan.d || '9') && S.stop120 && bd <= S.d && (S.dipList || []).some(z => codeOf(z) === c.code))
       return { cls: 'dip', src: 'auto', why: `${md(S.d)} 急跌買進開始時已持有、在名單內（照回測是賣掉又買回），已轉成急跌持股` };
   }
+  // 大盤濾網沒過時買的：照規則那天不買突破買點 → 就算在買點持有期間也不算突破持股（賣點只當參考）
+  const F = buyFilter(bd, ep);
+  if (F && F.bad) return { cls: 'own', src: 'auto', filt: true, why: `${FILTER_OWN}（${md(bd)} 買進，照 ${md(F.p.d)} 收盤的計畫：${F.bad}）` };
   if (bd) {
     const HL = plan && plan.strat && plan.strat.near && plan.strat.near.brkHeld && Array.isArray(plan.strat.near.brkHeld.list) ? plan.strat.near.brkHeld.list : [];
     const z = HL.find(z => z[0] === c.code); if (z && z[2] && z[2] <= bd) return { cls: 'brk', src: 'auto', why: `${md(z[2])} 出現買點後買進（${md(bd)}），照突破新高的賣法`, hi: z[12] ?? null, hiD: z[2] };
@@ -86,7 +97,8 @@ function stockSell(c) {
 }
 
 // ---------- 主程式 ----------
-// cards：checkup 的病歷卡（含沒持有的）；plan：最新 daily_plan.data（含 d、strat）；planHist：見 dipEpisodes；funds：{ capital, cash }（null＝沒設定）
+// cards：checkup 的病歷卡（含沒持有的）；plan：最新 daily_plan.data（含 d、strat）；planHist：見 dipEpisodes；funds：{ cash }（帳戶現金＝settings.cash；null＝沒設定）
+//   股數一律用「現金＋持股市值」的 1/10，而且不超過可用現金；settings.capital 已不再用於計算（2026-12-21 合併成單一「帳戶現金」）
 // now：{ date, hm, dow }（台北）；closed：今天是平日但休市；market：checkup 的 market（t00 大盤）；planErr：計畫讀不到的原因
 export function mentor({ cards, plan, planHist, funds, now, closed, market, planErr, cap = MENTOR_CAP }) {
   now = now || { date: '', hm: '' };
@@ -110,7 +122,12 @@ export function mentor({ cards, plan, planHist, funds, now, closed, market, plan
   const dipHeldIn = rows.filter(r => r.cls === 'dip' && inDip(r.code));
   // 觸發後第一個交易日（回測的開盤買進日＝照觸發日那份計畫下單）：已經有急跌持股但還沒滿名單 → 把名單裡還沒持有的補上
   const dipFill = !!(mk && mk.dipBuy && hasDip && hasPlan && dipStart && dipStart === plan.d && dipList.length && dipHeldIn.length < dipList.length);
-  const dipToday = !!(mk && mk.dipBuy && dipList.length && (!hasDip || dipFill)); // 今天會照「急跌買進」買（手上沒有急跌部位，或觸發後第一天補滿）
+  // 回測只在「觸發後第一個交易日」開盤買一次（照觸發日那份計畫下單）：最新計畫就是觸發日才列成要買的單；之後的日子（或確認不了觸發日）名單只供參考
+  const dipFirst = !!(hasPlan && dipStart && dipStart === plan.d);
+  const dipBuyD = dipStart ? ((ep.P.find(p => p.d > dipStart) || {}).d || nextOpen(dipStart).d) : null; // 觸發後第一個交易日（有下一份計畫就用它的日子，不然用下一個平日）
+  const dipToday = !!(mk && mk.dipBuy && dipList.length && ((!hasDip && dipFirst) || dipFill)); // 今天會照「急跌買進」買（空手且是觸發後第一天，或觸發後第一天補滿）
+  const dipLate = !!(mk && mk.dipBuy && dipList.length && !hasDip && !dipFirst); // 急跌期間、空手，但已經不是第一天：只供參考
+  const DIPREF_TXT = dipStart ? `急跌買進只在 ${md(dipBuyD)}（觸發後第一天）開盤買；之後照回測不追買，名單只供參考` : '急跌買進只在觸發後第一天開盤買；這次讀不到之前的計畫，確認不了今天是不是第一天，照回測不追買，名單只供參考';
   const stop120 = !!(mk && mk.stop120), dipExit = !!(mk && mk.dipExit);
   const ma120 = mk && mk.ma120 ? fmt(Math.round(mk.ma120)) : '', ma60 = mk && mk.ma60 ? fmt(Math.round(mk.ma60)) : '';
   for (const r of rows) {
@@ -172,8 +189,8 @@ export function mentor({ cards, plan, planHist, funds, now, closed, market, plan
   // ---------- 單子 ----------
   const sells = rows.filter(r => r.action === 'sell'), toDip = rows.filter(r => r.action === 'toDip'), refs = rows.filter(r => r.action === 'refSell');
   const sold = new Set(sells.map(r => r.code)), heldAfter = new Set(rows.filter(r => !sold.has(r.code)).map(r => r.code)), heldAll = new Set(rows.map(r => r.code));
-  const cash = funds && funds.cash != null ? +funds.cash : null, capital = funds && funds.capital != null && +funds.capital > 0 ? +funds.capital : null;
-  const equity = cash != null ? cash + total : capital, per = equity != null && equity > 0 ? equity / SLOTS : null;
+  const cash = funds && funds.cash != null && Number.isFinite(+funds.cash) ? +funds.cash : null;
+  const equity = cash != null ? cash + total : null, per = equity != null && equity > 0 ? equity / SLOTS : null;
   const net = r => { const g = (r.price || 0) * r.sh; return g - g * (FEE + TAX); };
   let avail = cash != null ? cash + sells.reduce((a, r) => a + net(r), 0) : null;
   const srow = r => ({ code: r.code, name: r.name, shares: r.sh, ref: r.price, why: r.reason, late: r.late || undefined, afterPlan: r.afterPlan || undefined, day: r.sellDay || day });
@@ -199,6 +216,8 @@ export function mentor({ cards, plan, planHist, funds, now, closed, market, plan
       // 股數算不出來（現金沒設定，或設定了但賣完之後可用現金連一股都買不到）：名單照列、不寫股數，並說清楚原因（不默默不給股數，也不默默整段不見）
       let noCash = null; if (each == null || !items.length) { noCash = cash == null ? 'unset' : 'low'; left = avail; items = buyL.map(z => ({ dip: true, code: z.code, name: z.name, close: z.close, shares: null, limit: Math.round(z.close * 1.1 * 100) / 100 })); }
       if (items.length) order.dip = { items, each: noCash ? null : each && Math.round(each), nSlots: slots.length, nToDip: toDip.length, fill: dipFill || undefined, nHeld: dipHeldIn.length, start: dipStart, noCash: noCash || undefined }; }
+    // 急跌期間第 2 天之後（空手）：名單只供參考，不寫股數、不進一鍵照做／Telegram 的買單
+    if (dipLate) { const L = dipList.filter(z => !heldAll.has(codeOf(z))); order.dipRef = { items: L.map(z => ({ code: z.code, name: z.name, close: z.close })), start: dipStart, buyD: dipBuyD, txt: DIPREF_TXT }; }
   }
   const nB = order.stars.length + (order.dip ? order.dip.items.length : 0);
   // ---------- 頂端一句話（檔數＝單子檔數） ----------
@@ -212,6 +231,7 @@ export function mentor({ cards, plan, planHist, funds, now, closed, market, plan
   if (order.pend.length) parts.push(`${names(order.pend.map(x => x.name))} 盤中暫時碰到賣點，收盤還成立才算數。`);
   const m = market && market.t00, mood = m ? `加權${m.mood}（${pct(m.chg, 2)}）` : '';
   if (!parts.length) parts.push(`${day}開盤不用動：${rows.length ? '持股沒有照規則的賣點' : '沒有持股'}，也沒有要買的。${mood ? mood + '。' : ''}`);
+  if (order.dipRef) parts.push(`${DIPREF_TXT}。`);
   if (!hasPlan) parts.push('最新收盤計畫讀不到，大盤濾網和買進名單先不列。');
   const headline = { level: S0.length || S1.length || nB ? 'red' : toDip.length || refs.length || order.pend.length || rows.some(r => r.level === 'yellow') ? 'yellow' : 'green', text: parts.join(''), nSell: order.sells.length, nBuy: nB };
   // ---------- 大盤層級的說明（沒有個股、不帶燈號） ----------
@@ -219,7 +239,8 @@ export function mentor({ cards, plan, planHist, funds, now, closed, market, plan
   if (stop120 && rows.some(r => r.cls !== 'dip')) mkt.push({ kind: 'mkstop', short: '大盤跌破 120 日線 3%：突破持股全部出場、先不買', title: `大盤跌破 120 日線${ma120 ? `（約 ${ma120}）` : ''} 3%`, how: '照「突破新高」的大盤濾網：突破持股全部出場、先不買，等大盤站回 120 日線再開始。急跌持股不受影響。', why: '大盤濾網是這套規則裡唯一能明顯降低回檔的部分。' });
   if (dipExit && rows.some(r => r.cls === 'dip')) mkt.push({ kind: 'dipsell', short: '大盤站回季線：急跌持股全部賣', title: '大盤已站回季線', how: `照「急跌買進」：急跌持股${day}開盤全部賣出，資金回到突破新高。`, why: '急跌買進只抓大跌後的反彈那段，站回季線就收手。' });
   if (dipFill) mkt.push({ kind: 'dipfill', short: `急跌買進第一天：補滿名單，已持有 ${dipHeldIn.length} 檔${toDip.length ? `（另有 ${toDip.length} 檔轉成急跌持股）` : ''}`, title: `急跌買進在 ${md(dipStart)} 收盤觸發，${day}開盤是照規則買進的那一天`, how: `照「急跌買進」：名單成交值前 10 大裡還沒持有的，${day}開盤補上（每份照回測算：可用現金加上已持有的急跌持股市值，平均分給名單）。第一天之後就不再加買。`, why: '回測裡急跌觸發後只在第一個交易日買一次、買滿名單；你已經先買了幾檔，剩下的份額在這一天補上，之後不再加買。', history: DIP_HIST });
-  else if (dipToday) mkt.push({ kind: 'dipbuy', short: `大盤急跌：空手的錢平均買成交值前 10 大${toDip.length ? `（其中 ${toDip.length} 檔已持有，轉成急跌持股）` : ''}`, title: `大盤比季線低 10% 以上（約 ${fmt(mk.dipLine)} 以下）`, how: `照「急跌買進」：空手的錢平均分給成交值前 10 大，${day}開盤買；等大盤站回季線再全部賣。`, why: '大跌後的反彈常常很快，成交值最大的股票反彈通常比大盤多。', history: DIP_HIST });
+  else if (dipToday) mkt.push({ kind: 'dipbuy', short: `大盤急跌：空手的錢平均買成交值前 10 大${toDip.length ? `（其中 ${toDip.length} 檔已持有，轉成急跌持股）` : ''}`, title: `大盤比季線低 10% 以上（約 ${fmt(mk.dipLine)} 以下）${dipStart ? `，${md(dipStart)} 收盤觸發` : ''}`, how: `照「急跌買進」：空手的錢平均分給成交值前 10 大，${day}開盤買（只有觸發後第一天這一次）；等大盤站回季線再全部賣。`, why: '大跌後的反彈常常很快，成交值最大的股票反彈通常比大盤多。回測裡一段急跌期間只在觸發後第一個交易日買一次。', history: DIP_HIST });
+  else if (dipLate) mkt.push({ kind: 'dipref', short: `急跌期間${dipStart ? `（${md(dipStart)} 觸發）` : ''}：${DIPREF_TXT}`, title: '大盤還在季線下 10% 以上', how: `${day}開盤不用照急跌買進買。名單只供參考；等下一次急跌觸發（大盤先站回季線、之後再跌到季線下 10%）才會再列成要買的單。`, why: '回測裡一段急跌期間只在觸發後第一個交易日開盤買一次；之後每天追買沒有回測過，不照做。', history: DIP_HIST });
   else if (mk && mk.dipBuy && hasDip) mkt.push({ kind: 'dipon', short: `急跌期間${dipStart ? `（${md(dipStart)} 觸發）` : ''}：已經有急跌持股，不再加買`, title: '大盤還在季線下 10% 以上', how: '急跌持股抱到大盤站回季線；這段期間不再另外買急跌名單。', why: '回測裡一段急跌期間只買一次。' });
   return { v: 2, d: order.d, T, day, rows, order, headline, market: mkt, bull: market && market.t00 ? market.t00.above60 : null, note: NOTE };
 }
@@ -241,13 +262,15 @@ export function check(M) {
   return bad;
 }
 
-// 分類要用的歷史計畫（急跌期間、急跌名單）：一次用日期範圍讀 daily_plan 本表（需要伺服器金鑰；一般使用者權杖只能讀 view）。
-//   get(path) → JSON；buyDates 持股的買進日；today 台北今天。從最早買進日再往前 60 天（找出急跌期間從哪天開始），最多 400 天。
-export const PLANHIST_SEL = 'd,dipBuy:data->strat->mkt->dipBuy,dipExit:data->strat->mkt->dipExit,stop120:data->strat->mkt->stop120,dipList:data->strat->mkt->dipList';
-export async function loadPlanHist(get, buyDates, today) {
-  const ds = (buyDates || []).filter(d => /^\d{4}-\d{2}-\d{2}$/.test(String(d || '').slice(0, 10))).map(d => String(d).slice(0, 10)).sort(); if (!ds.length) return [];
-  const day = 864e5, t0 = Math.max(Date.parse(ds[0] + 'T00:00:00Z') - 60 * day, Date.parse((today || ds.at(-1)) + 'T00:00:00Z') - 400 * day);
+// 分類要用的歷史計畫（急跌期間、急跌名單、買進那天的大盤濾網、急跌觸發日）：一次用日期範圍讀 daily_plan 本表（需要伺服器金鑰；一般使用者權杖只能讀 view，table 傳 'daily_plan_public'）。
+//   get(path) → JSON；buyDates 持股的買進日（空手也要讀：急跌買進要知道觸發日）；today 台北今天。
+//   從「最早買進日再往前 60 天」和「今天往前 200 天」比較早的那天開始（找得到急跌期間從哪天開始），最多 400 天。
+export const PLANHIST_SEL = 'd,dipBuy:data->strat->mkt->dipBuy,dipExit:data->strat->mkt->dipExit,stop120:data->strat->mkt->stop120,above60:data->strat->mkt->above60,dipList:data->strat->mkt->dipList';
+export async function loadPlanHist(get, buyDates, today, table = 'daily_plan') {
+  const ds = (buyDates || []).filter(d => /^\d{4}-\d{2}-\d{2}$/.test(String(d || '').slice(0, 10))).map(d => String(d).slice(0, 10)).sort();
+  const day = 864e5, t1 = Date.parse((today || new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10)) + 'T00:00:00Z');
+  const t0 = Math.max(Math.min(ds.length ? Date.parse(ds[0] + 'T00:00:00Z') - 60 * day : t1, t1 - 200 * day), t1 - 400 * day);
   const from = new Date(t0).toISOString().slice(0, 10);
-  const R = await get(`daily_plan?select=${PLANHIST_SEL}&d=gte.${from}&order=d&limit=1000`);
-  return (R || []).map(r => ({ d: r.d, dipBuy: !!r.dipBuy, dipExit: !!r.dipExit, stop120: !!r.stop120, dipList: Array.isArray(r.dipList) ? r.dipList.map(z => ({ code: z.code, name: z.name, close: z.close })) : [] }));
+  const R = await get(`${table}?select=${PLANHIST_SEL}&d=gte.${from}&order=d&limit=1000`);
+  return (R || []).map(r => ({ d: r.d, dipBuy: !!r.dipBuy, dipExit: !!r.dipExit, stop120: !!r.stop120, above60: r.above60 == null ? null : !!r.above60, dipList: Array.isArray(r.dipList) ? r.dipList.map(z => ({ code: z.code, name: z.name, close: z.close })) : [] }));
 }

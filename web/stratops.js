@@ -10,7 +10,7 @@
   const LS = { get: (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } }, set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
   const NAME = { brk: '突破新高' }; // 其他策略重測沒有穩定贏大盤，已拿掉
   const WHY = { ma60: '收盤跌破季線', mk: '大盤跌破季線 3%', m2060: '月線跌破季線', big1020: '賺過 50% 後 10 日線跌破月線', weak3: '賺過 30% 後 K 棒連 3 天多頭整理（舊版）', weak2: '賺過 30% 後 K 棒連 2 天多頭整理', weakma: '賺過 50% 後連 2 天收盤低於 20 日線、K 棒不是多頭強', mk120: '大盤跌破 120 日線 3%', hold40: '抱滿 40 個交易日' };
-  let SK = LS.get('opsStrat', 'brk'); if (!NAME[SK]) SK = 'brk'; let CAP = LS.get('opsCap', 1000000); let P = null, Q = {}, QAT = '', sb = null, timer = null;
+  let SK = LS.get('opsStrat', 'brk'); if (!NAME[SK]) SK = 'brk'; let EQ = null; /* 你的總資產（帳戶現金＋持股市值，今日頁頁首算好用 setEquity 給；沒填帳戶現金＝null）。以前這裡另外有一個「我的資金」，已合併 */ let P = null, Q = {}, QAT = '', sb = null, timer = null;
   const lot = sh => sh >= 1000 ? `${Math.floor(sh / 1000)} 張${sh % 1000 ? ` ${sh % 1000} 股` : ''}` : `${sh} 股（零股）`;
   const now = () => { const t = new Date(Date.now() + 8 * 3600e3); return { hm: t.toISOString().slice(11, 16), wd: t.getUTCDay(), date: t.toISOString().slice(0, 10) }; };
   const open = () => { const t = now(); return t.wd >= 1 && t.wd <= 5 && t.hm >= '08:55' && t.hm <= '13:35'; };
@@ -36,7 +36,7 @@
     const p = P.port, st = p[SK]; const ix = live('t00');
     const tabs = Object.entries(NAME).map(([k, n]) => `<label class="tchip ${k === SK ? 'on' : ''}" style="--c:${(window.STRATS && STRATS[k] || {}).color || '#888'}"><input type="radio" name="ops" data-ops="${k}" ${k === SK ? 'checked' : ''}>${n}</label>`).join('');
     if (!st) { box.innerHTML = `<div class="fl">${tabs}</div><p class="muted">這個策略的模擬持股從下一次收盤更新後開始。</p>`; bind(); return; }
-    const eq0 = st.eq[0][1], eq = st.eq.at(-1)[1], per = CAP / 10, liveOn = open() && Object.keys(Q).length;
+    const eq0 = st.eq[0][1], eq = st.eq.at(-1)[1], per = EQ != null && EQ > 0 ? EQ / 10 : null, liveOn = open() && Object.keys(Q).length;
     // 盤中大盤狀態
     let mk = '';
     if (SK !== 'safe') { const x = ix || p.ix; const tag = ix ? `盤中 ${fmt(ix, 0)}` : `昨收 ${fmt(p.ix, 0)}`;
@@ -44,8 +44,8 @@
     // 今天開盤要做的事
     const A = st.act || { sell: [], buy: [], slots: 0 };
     const sells = A.sell.map(s => `<li><b>${esc(s.name)} ${esc(s.code)}</b>：${esc(WHY[s.why] || s.why)} → <b class="dnc">開盤賣</b>（系統持有 ${fmt(s.sh, 0)} 股）</li>`).join('');
-    const buys = SK === 'safe' ? '' : A.buy.slice(0, A.slots).map((b, i) => { const px = live(b.code) || b.close; const sh = Math.floor(per / (px * 1.001425));
-      return `<li><b>${esc(b.name)} ${esc(b.code)}</b>（${esc(b.why)}）昨收 ${fmt(b.close)}${live(b.code) ? `，現價 <b>${fmt(live(b.code))}</b> <span class="${cls(live(b.code) / b.close - 1)}">${pct(live(b.code) / b.close - 1)}</span>` : ''} → 你的資金每檔 ${fmt(per, 0)} 元，約 <b>${lot(sh)}</b>${SK === 'gm' ? `，<b>限價 ${fmt(b.close * 1.06)}</b>（超過就不追、換下一檔）` : ''}${SK === 'gm' && live(b.code) > b.close * 1.06 ? ' <b class="dnc">⚠ 現價已超過上限，不追</b>' : ''}</li>`; }).join('');
+    const buys = SK === 'safe' ? '' : A.buy.slice(0, A.slots).map((b, i) => { const px = live(b.code) || b.close; const sh = per ? Math.floor(per / (px * 1.001425)) : 0;
+      return `<li><b>${esc(b.name)} ${esc(b.code)}</b>（${esc(b.why)}）昨收 ${fmt(b.close)}${live(b.code) ? `，現價 <b>${fmt(live(b.code))}</b> <span class="${cls(live(b.code) / b.close - 1)}">${pct(live(b.code) / b.close - 1)}</span>` : ''} → ${per ? `你的總資產每檔 ${fmt(per, 0)} 元，約 <b>${lot(sh)}</b>` : '股數：先在最上面填帳戶現金'}${SK === 'gm' ? `，<b>限價 ${fmt(b.close * 1.06)}</b>（超過就不追、換下一檔）` : ''}${SK === 'gm' && live(b.code) > b.close * 1.06 ? ' <b class="dnc">⚠ 現價已超過上限，不追</b>' : ''}</li>`; }).join('');
     const spare = SK === 'safe' ? '' : A.buy.slice(A.slots, A.slots + 5).map(b => `${esc(b.name)}`).join('、');
     const todo = SK === 'safe' ? `<p>撿便宜是 <b>13:00 看波段買點，尾盤買</b>，買點在下面的「13:00 波段買點」。${A.sell.length ? '' : '今天沒有要賣的。'}</p>${sells ? `<ul>${sells}</ul>` : ''}`
       : (sells || buys ? `${sells ? `<ul>${sells}</ul>` : ''}${buys ? `<p class="small">空出 ${A.slots} 個名額，照順序買：</p><ol>${buys}</ol>${spare ? `<p class="muted small">前面有一字漲停買不到的，依序遞補：${spare}</p>` : ''}` : (A.slots ? `<p class="muted">有 ${A.slots} 個空名額，但${p.mkUp ? '今天沒有符合的股票' : '大盤在季線下，不買'}。</p>` : '')}` : `<p class="muted">今天開盤不用動作。</p>`);
@@ -65,19 +65,19 @@
     box.innerHTML = `<div class="fl">${tabs}</div>
       <div class="vtsum"><div><span class="muted small">系統模擬（${esc(st.start)} 起 100 萬）</span><b class="${cls(eq - eq0)}">${fmt(eq, 0)}</b><span class="small ${cls(eq - eq0)}">${pct(eq / eq0 - 1, 2)}</span></div>
         <div><span class="muted small">持股</span><b>${st.hold.length}／10 檔</b><span class="small">現金 ${fmt(st.cash, 0)}${st.park ? `、0050 ${fmt(st.park, 0)}` : ''}</span></div>
-        <div><span class="muted small">我的資金</span><b><input id="opsCap" type="number" min="10000" step="10000" value="${CAP}" style="width:9em"></b><span class="small">每檔 ${fmt(CAP / 10, 0)} 元</span></div>
+        <div><span class="muted small">你的總資產</span><b>${EQ != null ? fmt(EQ, 0) : '—'}</b><span class="small">${EQ != null ? `每檔 ${fmt(EQ / 10, 0)} 元` : '請在最上面填帳戶現金'}</span></div>
         <div><span class="muted small">更新</span><b>${esc(P.d)} 收盤</b><span class="small">${QAT ? `即時價 ${QAT}` : '盤中每分鐘更新'}</span></div></div>
       ${mk}
       <h4>系統模擬帳戶開盤的動作（${esc(P.d)} 收盤算好的；不是你的單）</h4>${todo}
       ${pre}
       <h4>系統的模擬持股</h4>${rows ? `<div class="scroll"><table class="tbl mct"><tr><th>股票</th><th>買進</th><th>成本</th><th>現價</th><th>損益</th><th>賣點</th></tr>${rows}</table></div>` : '<p class="muted">目前空手。</p>'}
       ${done ? `<details><summary class="small">最近賣出的</summary><div class="scroll"><table class="tbl mct"><tr><th>股票</th><th>期間</th><th>報酬</th><th>原因</th></tr>${done}</table></div></details>` : ''}
-      <p class="muted small">系統照規則自己操作 100 萬，你可以跟著做；股數依你輸入的資金換算（每檔 1/10）。開盤價和昨收可能差很多，實際以成交為準。<a href="buy.html">看策略說明</a>｜<a href="playback.html#:${SK}">看歷史回放</a></p>`;
+      <p class="muted small">系統照規則自己操作 100 萬，你可以跟著做；股數依你的總資產（帳戶現金＋持股市值，最上面「總資產」）換算（每檔 1/10）。開盤價和昨收可能差很多，實際以成交為準。<a href="buy.html">看策略說明</a>｜<a href="playback.html#:${SK}">看歷史回放</a></p>`;
     bind();
   }
   function bind() {
     document.querySelectorAll('[data-ops]').forEach(r => r.onchange = () => { SK = r.dataset.ops; LS.set('opsStrat', SK); render(); quotes(); });
-    const c = $('#opsCap'); if (c) c.onchange = () => { const v = Math.max(10000, +c.value || 1000000); CAP = v; LS.set('opsCap', v); render(); };
   }
-  window.StratOps = { init };
+  const setEquity = v => { const n = v != null && Number.isFinite(+v) ? Math.round(+v) : null; if (n === EQ) return; EQ = n; render(); };
+  window.StratOps = { init, setEquity };
 })();

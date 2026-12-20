@@ -40,8 +40,8 @@
     pulse: () => fetch('demo/pulse.json').then(r => r.ok ? r.json() : null).catch(() => null), // 示範模式平常沒有這個檔（＝沒有把脈）；畫面測試時放假資料
     history: code => fetch(`demo/${code}.json`).then(r => r.ok ? r.json() : []).catch(() => []),
     recentPlans: () => fetch('demo/plan.json').then(r => r.json()).then(p => [{ d: p.d, buys: p.buys }]),
-    capital: async () => LS.get('demo_capital', 1000000),
-    setCapital: async v => LS.set('demo_capital', v),
+    cash: async () => LS.get('demo_cash', 300000), // 帳戶現金（示範）
+    setCash: async v => LS.set('demo_cash', v),
     tgStatus: async () => LS.get('demo_tg', { linked: false }),
     tgCode: async code => LS.set('demo_tg', { linked: false, code }),
   } : {
@@ -68,10 +68,11 @@
       return days.reverse().map(d => ({ d, buys: byDay[d].map(b => { const P = px[b.code] || []; const k = P.findIndex(x => x.d === d); const nx = k >= 0 ? P.slice(k + 1) : [];
         return { ...b, close: b.close ?? (k >= 0 ? P[k].c : null), entry: nx[0] ? nx[0].o : null, entryD: nx[0] ? nx[0].d : null, after: nx }; }) }));
     },
-    capital: async () => { const { data } = await sb.from('settings').select('capital').limit(1); return data && data[0] ? +data[0].capital : 1000000; },
+    // 帳戶現金（settings.cash；和導師模式設定的現金同一個值）。沒填＝null（不用 capital 推算）
+    cash: async () => { const { data } = await sb.from('settings').select('cash').limit(1); return data && data[0] && data[0].cash != null ? +data[0].cash : null; },
     tgStatus: async () => { const { data } = await sb.from('settings').select('tg_chat_id,tg_link_code,notify').limit(1); const r = data && data[0]; return { linked: !!(r && r.tg_chat_id), code: r && r.tg_link_code, notify: r ? r.notify : true }; },
     tgCode: async code => { const { data: u } = await sb.auth.getUser(); const { error } = await sb.from('settings').upsert({ user_id: u.user.id, tg_link_code: code }); if (error) throw error; },
-    setCapital: async v => { const { data: u } = await sb.auth.getUser(); const { error } = await sb.from('settings').upsert({ user_id: u.user.id, capital: v }); if (error) throw error; },
+    setCash: async v => { const { data: u } = await sb.auth.getUser(); const { error } = await sb.from('settings').upsert({ user_id: u.user.id, cash: v }, { onConflict: 'user_id' }); if (error) throw error; },
   };
   function demoPositions() {
     const a = [
@@ -108,7 +109,7 @@
   });
 
   // ---------- 狀態 ----------
-  let PULSE = null, PERR = '', PAT = 0, PLAN = null, DATES = [], NAMES = {}, POS = [], CAP = 1000000, Q = {}, QAT = null, QERR = '', QLOAD = true, IXC = [], timer = null, HIST = {}, RECENT = [], LIVEW = null, LIVEN = 0;
+  let PULSE = null, PERR = '', PAT = 0, PLAN = null, DATES = [], NAMES = {}, POS = [], CASH = null, Q = {}, QAT = null, QERR = '', QLOAD = true, IXC = [], timer = null, HIST = {}, RECENT = [], LIVEW = null, LIVEN = 0;
   const RULE = r => (PLAN && PLAN.rules[r]) || { name: '自己買的', tp: null, maxDays: null };
 
   function phase(now) {
@@ -131,8 +132,32 @@
     if (isWeekday(now.date) && !DATES.includes(now.date) && now.date > buyDate && ph.k !== 'pre' && ph.k !== 'closed') n++;
     return n;
   }
-  const lotsFor = price => { const amt = CAP / SLOTS; const lots = Math.floor(amt / (price * 1000)); return lots >= 1 ? { lots, odd: 0, cost: lots * 1000 * price } : { lots: 0, odd: Math.floor(amt / price), cost: Math.floor(amt / price) * price }; };
-  const qtyText = q => q.lots ? `${q.lots} 張` : `${q.odd} 股（零股）`;
+  // 資金：只有一個「帳戶現金」（CASH＝settings.cash）。總資產＝現金＋持股市值；每檔＝總資產 1/10，而且不超過可用現金（left）
+  const pxOf = code => { const q = Q[code]; if (q && q.price) return q.price; const c = PULSE && (PULSE.cards || []).find(x => x.code === code); return c && c.price || null; };
+  const holdVal = () => POS.filter(p => !p.sell_date).reduce((a, p) => a + p.shares * (pxOf(p.code) || p.buy_price || 0), 0);
+  const equity = () => CASH == null ? null : CASH + holdVal();
+  const lotsFor = (price, left = CASH) => { const eq = equity(); if (eq == null || !(price > 0)) return { none: true, lots: 0, odd: 0, cost: NaN };
+    const amt = Math.max(0, Math.min(eq / SLOTS, left ?? 0)); const lots = Math.floor(amt / (price * 1000)); return lots >= 1 ? { lots, odd: 0, cost: lots * 1000 * price } : { lots: 0, odd: Math.floor(amt / price), cost: Math.floor(amt / price) * price }; };
+  const qtyText = q => q.none ? '（股數：先在最上面填帳戶現金）' : q.lots ? `${q.lots} 張` : `${q.odd} 股（零股）`;
+  const wan = v => Math.abs(v) >= 1e4 ? (+(v / 1e4).toFixed(1)).toLocaleString() + ' 萬' : fmt(v, 0);
+  // 頁首「總資產 X（現金 Y＋持股 Z）」；帳戶現金沒填 → 「請填帳戶現金」＋快速輸入（就地編輯，不換頁）
+  function renderCap() {
+    const t = $('#capTxt'); if (!t) return; const eq = equity();
+    t.innerHTML = CASH == null ? '<span class="capneed">請填帳戶現金</span>' : `${wan(eq)}<span class="capsub">（現金 ${wan(CASH)}＋持股 ${wan(holdVal())}）</span>`;
+    if (CASH == null && !$('#cashBar')) cashBar();
+    if (window.StratOps && StratOps.setEquity) StratOps.setEquity(eq);
+  }
+  function cashBar() {
+    let el = $('#cashBar'); if (!el) { $('header').insertAdjacentHTML('afterend', '<div id="cashBar" class="cashbar"></div>'); el = $('#cashBar'); }
+    el.innerHTML = `<label>帳戶現金 <input id="cashIn" type="number" inputmode="numeric" min="0" step="1000" value="${CASH == null ? '' : CASH}" placeholder="證券戶裡的現金"> 元</label><button id="cashOk" class="small">儲存</button>${CASH == null ? '' : '<button id="cashNo" class="ghost small">取消</button>'}
+      <span id="cashMsg" class="small muted">${CASH == null ? '<b class="capneed">請填帳戶現金</b>：開盤的單、急跌買進的股數都照「現金＋持股市值」的 1/10 算，而且不超過可用現金。' : `持股市值 ${fmt(holdVal(), 0)} 元會自動算（照登記的持股和現價）。`}和導師模式設定的現金是同一個。</span>`;
+    const go = async () => { const raw = $('#cashIn').value.trim(); const v = raw === '' ? NaN : +raw; if (!(v >= 0)) { $('#cashMsg').textContent = '請填 0 以上的金額（沒有現金就填 0）'; return; }
+      try { await api.setCash(Math.round(v)); } catch (e) { $('#cashMsg').innerHTML = `<span class="err">儲存失敗：${esc(e.message || e)}</span>`; return; }
+      CASH = Math.round(v); el.remove(); window.dispatchEvent(new CustomEvent('mentorcash', { detail: { cash: CASH, src: 'head' } })); };
+    $('#cashOk').onclick = go; $('#cashIn').onkeydown = e => { if (e.key === 'Enter') go(); };
+    const no = $('#cashNo'); if (no) no.onclick = () => el.remove();
+    return el;
+  }
 
   // 指數報價（頁首、今日盤勢）：即時報價有價格就用；收盤後 Yahoo 即時報價有時讀不到指數 → 改用把脈結果裡的指數（伺服器另外抓的報價、日線收盤）
   //   → 再不行用收盤資料（index_daily 最後兩天，只有加權）→ 計畫資料的加權收盤。盤中照舊用即時報價
@@ -160,7 +185,7 @@
       <span class="muted small">計畫資料 ${PLAN ? PLAN.d : '—'}｜行情 ${QAT ? QAT : QLOAD ? '讀取中…' : '—'}${ix && ix.src === 'close' && ix.date ? `｜指數用 ${+ix.date.slice(4, 6)}/${+ix.date.slice(6, 8)} 收盤` : ''}${QERR ? `｜<span class="err">${esc(QERR)}</span>` : ''}</span>
       <button id="refresh" class="ghost small">更新</button>`;
     $('#refresh').onclick = () => load(true);
-    $('#capTxt').textContent = CAP >= 1e4 ? (+(CAP / 1e4).toFixed(1)).toLocaleString() + ' 萬' : fmt(CAP, 0);
+    renderCap();
     const n = $('#notice');
     if (role === 'stale') { n.textContent = `操作計畫停在 ${PLAN.d}。如果中間不是連假，代表收盤資料沒有更新（每天 16:40、19:20 自動更新），下面的買進名單可能已過期。`; n.classList.remove('hidden'); }
     else if (role === 'none') { n.textContent = '還沒有操作計畫：收盤更新程式第一次執行後就會出現。'; n.classList.remove('hidden'); }
@@ -357,13 +382,13 @@
     if (!PLAN || role === 'none') { $('#buys').innerHTML = ''; $('#buyCount').textContent = ''; $('#buySub').textContent = ''; return; }
     const held = new Set(POS.filter(p => !p.sell_date).map(p => p.code));
     const free = Math.max(0, SLOTS - POS.filter(p => !p.sell_date).length);
-    const list = buyList(); let used = 0;
+    const list = buyList(); let used = 0, left = CASH;
     $('#buyCount').textContent = list.length ? `${list.length} 檔` : '';
-    $('#buySub').textContent = list.length ? `訊號來自 ${PLAN.d} 收盤。每筆用總資金的十分之一（${fmt(CAP / SLOTS, 0)} 元），目前還有 ${free} 個名額；同時太多檔時，回測是先買成交值大的。` : '';
+    $('#buySub').textContent = list.length ? `訊號來自 ${PLAN.d} 收盤。每筆用總資產（現金＋持股市值）的十分之一${equity() != null ? `（${fmt(equity() / SLOTS, 0)} 元，不超過可用現金）` : '（請先在最上面填帳戶現金）'}，目前還有 ${free} 個名額；同時太多檔時，回測是先買成交值大的。` : '';
     $('#buys').innerHTML = list.length ? list.map(b => {
       const q = Q[b.code] || {}; const rule = RULE(b.rule); const isHeld = held.has(b.code);
       const ok = !isHeld && used < free; if (ok) used++;
-      const ref = role !== 'tomorrow' && ph.k !== 'pre' && q.open ? q.open : b.close; const qty = lotsFor(ref); const target = roundUp(ref * (1 + rule.tp));
+      const ref = role !== 'tomorrow' && ph.k !== 'pre' && q.open ? q.open : b.close; const qty = lotsFor(ref, left); if (ok && !qty.none) left -= qty.cost; const target = roundUp(ref * (1 + rule.tp));
       let act;
       if (isHeld) act = '已登記持有，不重複買。';
       else if (!ok) act = '名額已滿，這檔略過。';
@@ -441,11 +466,8 @@
       $('#posMsg').textContent = '已登記'; e.target.reset(); $('#pDate').value = taipeiNow().date; await reloadPos(); load(true); loadPulse(true);
     } catch (err) { $('#posMsg').textContent = '登記失敗：' + (err.message || err); }
   });
-  $('#capBtn').addEventListener('click', () => {
-    const s = $('#status'); if ($('#capEdit')) return;
-    s.insertAdjacentHTML('beforeend', `<span id="capEdit">總資金 <input type="number" step="10000" min="0" value="${CAP}" style="width:130px"> 元 <button class="small" id="capOk">儲存</button></span>`);
-    $('#capOk').onclick = async () => { const v = +$('#capEdit input').value; if (v > 0) { CAP = v; await api.setCapital(v); loadPulse(true); /* 「開盤的單」的參考股數跟著資金重算 */ } render(); };
-  });
+  // 點頁首「總資產」：就地打開帳戶現金輸入（再點一次收起；沒填現金時一直顯示）
+  $('#capBtn').addEventListener('click', () => { const el = $('#cashBar'); if (el && CASH != null) { el.remove(); return; } const b = el || cashBar(); const i = b.querySelector('#cashIn'); if (i) { i.focus(); i.select && i.select(); } });
 
 
   // ---------- 截圖匯入持股（瀏覽器內 OCR，不上傳） ----------
@@ -517,10 +539,11 @@
     OrdUI.pxBind({ get: codes => api.quotes(codes), auto: false }); // 開盤的單的現價：今日頁每 60 秒的行情更新會順便帶（load），不另外開計時器
     if (window.StratOps) StratOps.init(sb);
     if (window.MentorUI && sb) MentorUI.init(sb);
-    window.addEventListener('mentorcash', () => loadPulse(true)); // 導師模式設定存了現金：開盤的單馬上重算股數
+    // 帳戶現金改了（頁首或導師模式設定）：頁首總資產、開盤的單的股數馬上重算
+    window.addEventListener('mentorcash', e => { if (e.detail && 'cash' in e.detail) CASH = e.detail.cash; const b = $('#cashBar'); if (b && CASH != null) b.remove(); render(); loadPulse(true); });
     try {
-      const [plan, dates, stocks, cap] = await Promise.all([api.plan(), api.dates(), api.stocks().catch(() => []), api.capital()]);
-      PLAN = plan; DATES = dates; CAP = cap; stocks.forEach(s => NAMES[s.code] = s.name);
+      const [plan, dates, stocks, cash] = await Promise.all([api.plan(), api.dates(), api.stocks().catch(() => []), api.cash().catch(() => null)]);
+      PLAN = plan; DATES = dates; CASH = cash; stocks.forEach(s => NAMES[s.code] = s.name);
       if (PLAN) [...PLAN.buys, ...(PLAN.watch || [])].forEach(s => NAMES[s.code] = NAMES[s.code] || s.name);
       RECENT = await api.recentPlans().catch(() => []);
       await reloadPos(); loadPulse(); await load(); renderTg();

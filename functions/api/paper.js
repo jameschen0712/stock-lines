@@ -90,7 +90,7 @@ export async function onRequestGet({ request, env, waitUntil }) {
       const noteOf = p => { const B = buys.filter(o => o.code === p.code && (!p.first_buy || !o.filled_d || o.filled_d >= p.first_buy)); const man = B.map(o => tagOf(o.note)).find(Boolean);
         return [B.length && B.every(o => /導師|開盤的單/.test(o.note || '')) ? '導師' : '', B.some(o => /急跌/.test((o.note || '').replace(/〔分類:[^〕]*〕/g, ''))) ? '急跌' : '', man ? withTag('', man) : ''].filter(Boolean).join(' '); };
       try {
-        const planHist = pos.length ? await loadPlanHist(D.get, pos.map(p => p.first_buy), now.date).catch(() => null) : null;
+        const planHist = await loadPlanHist(D.get, pos.map(p => p.first_buy), now.date).catch(() => null); // 空手也讀：急跌買進只在觸發後第一天列成要買的單
         // 沒有持股也照算：大盤濾網、急跌買進、要買哪幾檔（用模擬現金；每檔＝（現金＋持股市值）÷ 10）。導師建議和「今日」頁同一份 shared/advice.js
         const r = await checkup(pos.map(p => ({ code: p.code, shares: +p.shares, buy_price: +p.cost / +p.shares, buy_date: p.first_buy, note: noteOf(p) })), [], { stats, plan: planRow, planHist, planErr: planErr || (planRow ? null : '找不到最新的收盤計畫（daily_plan 沒有資料）'), funds: { cash: +acct.cash }, chips: false, peers: false });
         return json({ pulse: r, acct: acct.id });

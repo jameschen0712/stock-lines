@@ -164,7 +164,7 @@
       <div><small>總成本</small><b>${fmt(cost, 0)}</b></div>
       <div class="phsu"><small>未實現損益</small><b class="${cls(un)}">${sgn(un)}</b><span class="${cls(un)}">${pct(unp, 2)}</span></div>
       <div><small>${tdLab}</small><b class="${cls(td)}">${tdN ? sgn(td) : '—'}</b><span class="${cls(td)}">${tdN ? pct(tdp, 2) : ''}</span></div>
-    </div><p class="muted small phsumn">總成本＝買進金額＋買進手續費（和每張卡片的「目前損益」同一個口徑）；未實現損益＝持股市值 − 總成本，還沒扣賣出時的手續費和證交稅。${tdLab}＝每檔（最新價 − 前一天收盤）× 股數，當天才買的用（最新價 × 股數 − 成本）。${miss ? `有 ${miss} 檔查不到現價，先用成本價算。` : ''}${rel}</p>`;
+    </div>${miss ? `<p class="muted small">有 ${miss} 檔查不到現價，先用成本價算。</p>` : ''}<details class="why small muted phsumn"><summary>未實現損益還沒扣賣出的手續費和證交稅。<span class="whyq">怎麼算？</span></summary><p>總成本＝買進金額＋買進手續費（和每張卡片的「目前損益」同一個口徑）；未實現損益＝持股市值 − 總成本，還沒扣賣出時的手續費和證交稅。${tdLab}＝每檔（最新價 − 前一天收盤）× 股數，當天才買的用（最新價 × 股數 − 成本）。${rel}</p></details>`;
   }
   function html(mid = '') { return `<div id="phsumw">${sumHtml()}</div>${mid}<div id="phold" class="phl">${inner()}</div>
     <p class="muted small phnote">規則狀態標籤、日／週三線星星（紅＝翻多、綠＝翻空）、K 棒狀態和自選股同一套；點股票名稱在這頁開 K 線圖，點標籤看說明。<br>「持有」從第一次模擬買進的下一個交易日算起（今天有開盤就算一天），另外寫日曆天。「持有期間最高曾賺」＝持有期間最高價（已收盤的日 K 取收盤價；今天還沒收盤就和現價比，取高的，寫「今天盤中（還沒收盤）」）÷ <b>你的模擬平均成本（含手續費）</b>，照規則「賺過 30%／50% 後」的賣法看這個；但規則本身是用<b>照規則的買進價</b>（買點隔天開盤價，標籤「買點在 M/D，還沒賣」寫的那個價）算，兩者不一定一樣。<br>名稱旁的「買進時：…」是下單當下系統記錄的（那時有沒有買點），和卡片下面導師的持股分類（突破持股／急跌持股／自己判斷）不同。</p>`; }

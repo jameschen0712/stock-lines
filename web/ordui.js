@@ -78,7 +78,7 @@
       <h4>開盤賣${O.sells.length ? ` <span class="count">${O.sells.length} 檔</span>` : ''}</h4>${sell}${toDip}${ref}
       <h4>開盤買${nBuy ? ` <span class="count">${nBuy} 檔</span>` : ''}</h4>${buy}
       ${!O.exact && O.nNew ? `<p class="muted small">${esc(O.txt.inexact)}</p>` : ''}
-      <p class="muted small ordfoot">點任何一檔可以直接看 K 線圖。${esc(O.txt.foot)}</p></div>`;
+      ${O.txt.foot ? `<details class="why small muted ordfoot"><summary>點任何一檔可以直接看 K 線圖；照規則都是隔天開盤成交。<span class="whyq">為什麼？</span></summary><p>${esc(O.txt.foot)}</p></details>` : '<p class="muted small ordfoot">點任何一檔可以直接看 K 線圖。</p>'}</div>`; /* 長說明收起來（2026-12-21 頁面整併），內容不刪 */
   }
 
   // ---------- 每一筆買賣的現價（今日頁、模擬頁共用一份報價快取；一鍵照做的確認視窗也從這裡拿，不重複打 /api/quotes） ----------
@@ -140,7 +140,7 @@
         <p><b>白話：</b>${esc(x.why)}</p>${x.history ? `<p><b>歷史上：</b>${esc(x.history)}</p>` : ''}${x.ifWrong ? `<p><b>如果判斷錯：</b>${esc(x.ifWrong)}</p>` : ''}
       </details></div>`).join('');
     const foot = `<p class="muted small advfoot">${esc(M.note || '以上是照規則算出來的提示，不是針對你個人的投資建議。')}</p>`;
-    return `<div class="mentor"><h3>導師建議${M.bull == null ? '' : ` <span class="muted small">大盤${M.bull ? '在季線上（多頭）' : '在季線下（空頭）'}</span>`}</h3><p class="muted small advlegend">每一檔持股只有一個結論，和上面開盤的單、頂端那一句同一份：🔴 <b>紅燈</b>＝照規則開盤賣（就是單子裡的「開盤賣」）；🟡 <b>黃燈</b>＝轉成急跌持股、只當參考、盤中暫時碰到賣點（還沒收盤）或有提醒（偏集中、風險提醒），都不用賣；🟢 <b>綠燈</b>＝今天不用動。每檔下面寫它是哪一類持股（突破持股照突破新高的賣法、急跌持股抱到大盤站回季線、自己判斷的只當參考）和原因，可以按「改」。</p>${mk}${it || `<p class="muted small">${esc(opt.noHold || '還沒有登記持股')}。</p>`}${foot}</div>`;
+    return `<div class="mentor"><h3>導師建議${M.bull == null ? '' : ` <span class="muted small">大盤${M.bull ? '在季線上（多頭）' : '在季線下（空頭）'}</span>`}</h3><details class="why small muted advlegend"><summary>🔴 開盤賣｜🟡 不用賣（參考、提醒）｜🟢 今天不用動<span class="whyq">為什麼？</span></summary><p>每一檔持股只有一個結論，和上面開盤的單、頂端那一句同一份：🔴 <b>紅燈</b>＝照規則開盤賣（就是單子裡的「開盤賣」）；🟡 <b>黃燈</b>＝轉成急跌持股、只當參考、盤中暫時碰到賣點（還沒收盤）或有提醒（偏集中、風險提醒），都不用賣；🟢 <b>綠燈</b>＝今天不用動。每檔下面寫它是哪一類持股（突破持股照突破新高的賣法、急跌持股抱到大盤站回季線、自己判斷的只當參考）和原因，可以按「改」。<a class="helpref" href="help.html#lights">名詞說明 ›</a></p></details>${mk}${it || `<p class="muted small">${esc(opt.noHold || '還沒有登記持股')}。</p>`}${foot}</div>`;
   }
   // 「一鍵照導師建議做」要做的每一筆（模擬頁用）：先賣後買。賣＝開盤的單的賣（和紅燈相同）；參考（不是照規則買的）預設不做，refOn 裡有勾的才加；買＝★ 和急跌買進（有股數的）
   //   轉成急跌持股、盤中還沒收盤確認的賣點、偏集中、風險提醒都不做。

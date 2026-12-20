@@ -138,7 +138,7 @@
       ${groupHtml('A', '收盤已確認的買點', `收盤才確認的新買點（和 K 線圖、雷達「今日買點」同一套），照規則開盤買${R.bToday ? '；開盤沒買到的話，中午前買也是可接受的替代做法' : ''}。成交值大的排前面。`, R.A, R)}
       ${groupHtml('B', '盤中暫時的買點（要看收盤）', '現在的價格符合條件（創 20 日新高、站上季線、月線在季線上、K 棒不是空頭反彈），收盤還成立才算，照規則下個交易日開盤買；接近收盤（13:20 後）再看最準。', R.B, R)}
       ${groupHtml('C', '買點已過、離買進價 5% 以內（①類）', '不是新買點：照規則的買點已經過了、還沒出現賣點；雷達「歷史成績和準時買差不多」那一類（買點後 20 個交易日內、收盤在月線上、K 棒多頭強、沒有漲過 10% 又跌回）。回測只驗證過「買點隔天開盤買」。', R.C, R, true)}
-      <p class="muted small pbnote">建議股數＝模擬總資產（${fmt(O.total(), 0)}）的 1/10 ÷ 現價，整張用張、不足一張用零股。「帶入下單」只把代號、買進、股數填進上面的下單區，不會成交。完整說明和 K 線在「多空雷達 → 今日買點」。</p>`;
+      <details class="why small muted pbnote"><summary>「帶入下單」只填進上面的下單區，不會成交。<span class="whyq">為什麼？</span></summary><p>建議股數＝模擬總資產（${fmt(O.total(), 0)}）的 1/10 ÷ 現價，整張用張、不足一張用零股。「帶入下單」只把代號、買進、股數填進上面的下單區，不會成交。完整說明和 K 線在「雷達 → 今日買點」。</p></details>`;
   }
   function paint() { const el = document.getElementById('pbuy'); if (!el || !O) return; const h = html(); if (h !== HTML || !el.childElementCount) { HTML = h; el.innerHTML = h; } }
   function bind(el) {

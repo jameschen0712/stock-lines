@@ -26,7 +26,8 @@ edit = '<script src="paper.js?v=新的"></script>'; const v2 = await VER.version
 ok(/^[0-9a-f]{16}$/.test(v1) && v1 === v1b && v2 !== v1, `同樣的 HTML 版本相同（${v1}），改了 ?v= 就變（${v2}）`);
 ok(await VER.version({}, 'https://x.test/') === null && await VER.version({ ASSETS: { fetch: async () => new Response('', { status: 404 }) } }, 'https://x.test/') === null, '拿不到 HTML 回 null（前端就不提醒）');
 const R = await (await VER.onRequestGet({ request: new Request('https://x.test/api/ver'), env: { ASSETS } })).json(); ok(R.v && 'sha' in R, `GET /api/ver → ${JSON.stringify(R)}`);
-ok(PAGES.every(f => /<script src="verwatch\.js\?v=[^"]+"><\/script>/.test(fs.readFileSync(path.join(root, 'web', f), 'utf8'))), `每一頁都有載入 verwatch.js（${PAGES.length} 頁）`);
+const REDIR = PAGES.filter(f => /location\.replace\(/.test(fs.readFileSync(path.join(root, 'web', f), 'utf8'))); // 只負責轉址的舊網址（buy.html → 雷達今日買點）不用載入
+ok(PAGES.filter(f => !REDIR.includes(f)).every(f => /<script src="verwatch\.js\?v=[^"]+"><\/script>/.test(fs.readFileSync(path.join(root, 'web', f), 'utf8'))), `每一頁都有載入 verwatch.js（${PAGES.length - REDIR.length} 頁${REDIR.length ? `；${REDIR.join('、')} 只負責轉址，不用` : ''}）`);
 
 const m = await startMock({ root, net: { rtt: 2, bw: 1e9, lines: { cold: 5, hot: 2 }, sb: 2, sbBig: 2, stat: 1, api: 2 } });
 const b = await chromium.launch({ args: ['--ignore-certificate-errors'] }); const errs = [];

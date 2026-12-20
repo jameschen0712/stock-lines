@@ -443,3 +443,15 @@ details.block.fold{padding-top:12px;padding-bottom:12px}details.fold[open]>summa
 .hbw{color:#fbbf24;font-weight:600;white-space:nowrap;cursor:help;border-bottom:1px dotted #fbbf2499}
 .mhi{margin:2px 0}.mhi .hbw{white-space:normal;font-weight:500}
 .hbpop{position:absolute;z-index:9999;background:#111827;color:#e5e7eb;border:1px solid #fbbf24;border-radius:8px;padding:8px 10px;font-size:13px;line-height:1.55;box-shadow:0 6px 20px #0009}
+/* ---------- 全站導覽：「更多」下拉（web/mnav.js 畫） ---------- */
+.nav{align-items:center}.navmore{position:relative;display:inline-flex}
+.nav .navmb{background:none;border:0;color:var(--muted);padding:6px 10px;border-radius:8px;font:inherit;cursor:pointer}.nav .navmb:hover{color:var(--text)}.nav .navmb.on{color:var(--text);background:#1e2b3b}
+.navdd{position:absolute;top:calc(100% + 4px);left:0;z-index:80;min-width:150px;background:#0f1b27;border:1px solid #1f3b50;border-radius:10px;padding:4px;display:flex;flex-direction:column;box-shadow:0 8px 24px #0008}
+.navdd.hidden{display:none}.navdd a{display:flex;gap:8px;align-items:center;padding:8px 10px!important;white-space:nowrap}
+/* ---------- 長說明收合：一行重點＋「為什麼？」點開看完整內容（2026-12-21 頁面整併） ---------- */
+details.why{margin:6px 0}details.why>summary{cursor:pointer;list-style:none;line-height:1.6}details.why>summary::-webkit-details-marker{display:none}
+.whyq{color:var(--accent);margin-left:6px;white-space:nowrap;cursor:pointer}details.why[open]>summary .whyq{opacity:.7}details.why>p,details.why>div,details.why>ul{margin:6px 0 0;line-height:1.7}
+a.helpref{color:var(--accent);white-space:nowrap}
+.foldhd{margin:18px 14px 6px;font-weight:600;letter-spacing:.05em}
+@media (max-width:700px){.ixbar{gap:6px;margin:2px 10px 8px;flex-wrap:nowrap}.ixi{padding:4px 6px;font-size:12.5px;flex:1 1 0;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ixi b{font-size:13.5px;margin:0 2px}} /* 手機：加權、櫃買擠成一列，頂端一句話往上移 */
+details.why.muted>summary{color:var(--muted)}

@@ -7,7 +7,7 @@
 <title>股脈｜自選股</title>
 <meta name="claude:search" content="股脈自選股：使用者自己記錄想追蹤的台股清單，顯示即時股價、漲跌、多空狀態與是否出現波段或短線買點，可寫備註，點開直接看 K 線走勢。深色看盤風格。">
 <link rel="stylesheet" href="style.css">
-<link rel="stylesheet" href="today.css?v=20261218hw">
+<link rel="stylesheet" href="today.css?v=20261221ia">
 </head>
 <body>
 <div id="login" class="screen hidden">
@@ -23,7 +23,7 @@
 <div id="app" class="today hidden">
   <header>
     <a class="brand" href="./" title="回首頁"></a>
-    <nav class="nav"><a href="./" data-keep>今日操作</a><a href="buy.html">今日買點</a><a href="radar.html">多空雷達</a><a class="on" href="watch.html">自選股</a><a href="paper.html">模擬投資</a><a href="replay.html">歷史練習</a><a href="playback.html">操作回放</a><a href="chart.html" data-keep>個股走勢</a><a href="pulse.html" data-keep>個股把脈</a><a href="help.html">教學</a></nav>
+    <nav class="nav" aria-label="主選單"></nav>
     <span class="grow"></span>
     <button id="logout" class="ghost" title="登出">登出</button>
   </header>
@@ -39,8 +39,8 @@
     </div>
     <div class="wtools konly"><span class="muted small">排序：</span><button class="ghost small" data-sort="add">加入順序</button><button class="ghost small" data-sort="chg">今日漲跌</button><button class="ghost small" data-sort="bs" title="今天開盤賣 → 今天開盤買 → 盤中賣點 → 盤中買點 → 買點後還沒賣">有買賣點的優先</button><button class="ghost small" data-sort="sig" title="最近 10 天進過今日買點名單（波段／短線）的排前面">進過買點名單的優先</button><button class="ghost small" data-sort="stars">紅星多的優先</button><span class="wsp"></span><button id="wopenall" class="ghost small">全部展開</button><button id="wcloseall" class="ghost small">全部收起</button></div>
     <div id="wtfall" class="tfbar konly"></div>
-    <p class="muted small konly">點股票名稱就能展開／收起 K 線圖，可以同時打開很多檔；右邊 ✕ 可以移除。名稱旁的三顆星依序是趨勢線、資金線、動能線：紅星＝翻多、綠星＝翻空（盤中用即時價格算）。停在這頁，盤中每秒自動更新價格、三顆星和 K 線圖。</p>
-    <p class="muted small wbsnote">名稱下面的標籤是今天的買賣點，點標籤看說明。買賣點和 K 線圖同一套規則。盤中出現的要收盤還成立才算，照規則隔天開盤買賣；盤中訊號約一半到收盤會翻掉（2016–2026 回測）。這不是投資建議。</p>
+    <details class="why small muted konly"><summary>點名稱展開／收起 K 線圖；三顆星＝趨勢線、資金線、動能線（紅＝翻多）。<span class="whyq">為什麼？</span></summary><p>點股票名稱就能展開／收起 K 線圖，可以同時打開很多檔；右邊 ✕ 可以移除。名稱旁的三顆星依序是趨勢線、資金線、動能線：紅星＝翻多、綠星＝翻空（盤中用即時價格算）。停在這頁，盤中每秒自動更新價格、三顆星和 K 線圖。<a class="helpref" href="help.html#stars">名詞說明 ›</a></p></details>
+    <details class="why small muted wbsnote"><summary>名稱下面是今天的買賣點標籤（和 K 線圖同一套），點標籤看說明。<span class="whyq">為什麼？</span></summary><p>名稱下面的標籤是今天的買賣點，點標籤看說明。買賣點和 K 線圖同一套規則。盤中出現的要收盤還成立才算，照規則隔天開盤買賣；盤中訊號約一半到收盤會翻掉（2016–2026 回測）。這不是投資建議。<a class="helpref" href="help.html#brkbox">名詞說明 ›</a></p></details>
     <p id="wmsg" class="muted small"></p>
     <div id="wview" class="wview konly hidden">
       <div class="wvhead"><span id="wvname"></span><span class="knav"><button id="wvprev" class="ghost small">◀ 上一檔</button><span id="wvpos" class="muted small"></span><button id="wvnext" class="small">下一檔 ▶</button><button id="wvclose" class="ghost small">收起</button></span></div>
@@ -54,7 +54,7 @@
     <p class="muted small lonly ledhint">按 ▲▼ 調整順序（順序記在這台裝置）；「移除」要按兩次才會刪，刪了 5 秒內可以復原。改好按上面的「完成」。</p>
     <div id="lhead" class="lhead lonly"><button data-lsort="name" title="照自訂順序">股票<i></i></button><button data-lsort="chg">漲跌幅<i></i></button><span class="lh3">今日走勢</span><button data-lsort="str">即時強弱<i></i></button><button data-lsort="st">狀態<i></i></button><button data-lsort="bs" class="lhbs" title="今天開盤賣 → 今天開盤買 → 盤中賣點 → 盤中買點 → 買點後還沒賣">有買賣點的優先<i></i></button></div>
     <div id="ll" class="ll lonly"></div>
-    <p class="muted small lonly ltip">點任何一檔，就在這頁打開完整走勢（可以上一檔／下一檔）。每一檔右邊的 <b>⋯</b>（或長按、按右鍵）可以移除、移到其他組、上移／下移；移除後 5 秒內可以按「復原」。點欄位標題排序，再點一次反過來。名稱前面是今天的 K 棒（一般畫法：現價高於開盤紅 K、低於開盤綠 K）；走勢小圖的虛線是昨天收盤；代號旁的 <span style="color:#ff1f1f">▲</span>／<span style="color:#fb923c">△</span> 是最近出現過波段／短線買點。三顆星依序是趨勢線、資金線、動能線（紅＝翻多、綠＝翻空）。盤中每秒自動更新。要寫備註、同時攤開多張 K 線圖，請切到「K 線」。</p>
+    <details class="why small muted lonly ltip"><summary>點任何一檔在這頁打開走勢；右邊 ⋯（或長按）可以移除、移到其他組、排序。<span class="whyq">為什麼？</span></summary><p>點任何一檔，就在這頁打開完整走勢（可以上一檔／下一檔）。每一檔右邊的 <b>⋯</b>（或長按、按右鍵）可以移除、移到其他組、上移／下移；移除後 5 秒內可以按「復原」。點欄位標題排序，再點一次反過來。名稱前面是今天的 K 棒（一般畫法：現價高於開盤紅 K、低於開盤綠 K）；走勢小圖的虛線是昨天收盤；代號旁的 <span style="color:#ff1f1f">▲</span>／<span style="color:#fb923c">△</span> 是最近出現過波段／短線買點。三顆星依序是趨勢線、資金線、動能線（紅＝翻多、綠＝翻空）。盤中每秒自動更新。要寫備註、同時攤開多張 K 線圖，請切到「K 線」。</p></details>
   </section>
   <div id="wvbar" class="navbar konly hidden"><button id="wvbp" class="ghost">◀ 上一檔</button><span><b id="wvbname"></b><br><span id="wvbpos" class="muted small"></span></span><button id="wvbn">下一檔 ▶</button></div>
   <footer class="konly"><p class="muted small">點股票名稱那一列會在上方打開 K 線，可以上一檔／下一檔切換。</p></footer>
@@ -74,6 +74,6 @@
 <script src="quickorder.js?v=20261221pd"></script>
 <script src="watchadd.js?v=20261218wa"></script>
 <script src="watch.js?v=20261218hw"></script>
-<script src="mnav.js"></script>
+<script src="mnav.js?v=20261221ia"></script>
 </body>
 </html>

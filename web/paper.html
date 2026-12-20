@@ -7,7 +7,7 @@
 <title>股脈｜模擬投資</title>
 <meta name="claude:search" content="股脈模擬投資：用虛擬資金練習買賣台股，和真實庫存完全分開。盤中用即時價成交、盤後為預約單隔天開盤成交，含手續費與證交稅；顯示持股病歷卡、資產曲線與加權指數比較、照系統買點與自己判斷的成績統計。紫色主題。">
 <link rel="stylesheet" href="style.css">
-<link rel="stylesheet" href="today.css?v=20261218hw">
+<link rel="stylesheet" href="today.css?v=20261221ia">
 <link rel="stylesheet" href="paperhold.css?v=20261218if">
 </head>
 <body>
@@ -24,14 +24,14 @@
 <div id="app" class="today hidden">
   <header>
     <a class="brand" href="./" title="回首頁"></a>
-    <nav class="nav"><a href="./" data-keep>今日操作</a><a href="buy.html">今日買點</a><a href="radar.html">多空雷達</a><a href="watch.html">自選股</a><a class="on" href="paper.html">模擬投資</a><a href="replay.html">歷史練習</a><a href="playback.html">操作回放</a><a href="chart.html" data-keep>個股走勢</a><a href="pulse.html" data-keep>個股把脈</a><a href="help.html">教學</a></nav>
+    <nav class="nav" aria-label="主選單"></nav>
     <span class="grow"></span>
     <button id="logout" class="ghost" title="登出">登出</button>
   </header>
   <div class="vtbar">🧪 模擬投資｜虛擬資金，不是真的錢，和你的真實持股完全分開 <span id="vtSeason"></span></div>
   <section id="status" class="status"></section>
   <div id="vt"><p class="muted block">讀取中…</p></div>
-  <footer><p class="muted small">24 小時都能下單，一律用最新成交價馬上成交（盤中是即時價，收盤後是當天最後一筆成交價）。漲停買不到、跌停賣不掉。手續費 0.1425%（最低 20 元）、賣出證交稅 0.3%。即時價來自 Yahoo 奇摩股市，可能延遲數秒。模擬成績不代表真實交易結果。</p></footer>
+  <footer><p class="muted small">盤中用即時價馬上成交；收盤後到下個交易日開盤前下的單，預設是開盤預約單（下個交易日用開盤價成交），也可以改選用最新成交價馬上成交。漲停買不到、跌停賣不掉。手續費 0.1425%（最低 20 元）、賣出證交稅 0.3%。即時價來自 Yahoo 奇摩股市，可能延遲數秒。模擬成績不代表真實交易結果。</p></footer>
 </div>
 <script src="verwatch.js?v=20261221pd"></script>
 <script src="vendor/supabase.js"></script>
@@ -41,18 +41,18 @@
 <script src="highbuy.js?v=20261218hw"></script>
 <script src="chart.js?v=20261218hw"></script>
 <script src="sellsig.js?v=20261217ss"></script>
-<script src="forecast.js?v=20261216fc"></script>
+<script src="forecast.js?v=20261221ia"></script>
 <script src="pulsecard.js?v=20261217ss"></script>
 <script src="minichart.js"></script>
 <script src="viewer.js?v=20261221gp"></script>
 <script src="watchbs.js?v=20261218hw"></script>
-<script src="paperhold.js?v=20261218hw"></script>
+<script src="paperhold.js?v=20261221ia"></script>
 <script src="watchgroups.js?v=20261217ux"></script>
-<script src="ordui.js?v=20261221m4"></script>
+<script src="ordui.js?v=20261221ia"></script>
 <script src="brkpts.js?v=20261221gp"></script>
 <script src="watchadd.js?v=20261218wa"></script>
-<script src="paperbuy.js?v=20261218hw"></script>
-<script src="paper.js?v=20261221m4"></script>
-<script src="mnav.js"></script>
+<script src="paperbuy.js?v=20261221ia"></script>
+<script src="paper.js?v=20261221ia"></script>
+<script src="mnav.js?v=20261221ia"></script>
 </body>
 </html>

@@ -265,7 +265,7 @@
         <table class="tbl vtconf occsum"><tr><td>賣出收回</td><td><b>${fmt(A.inS, 0)}</b> 元（已扣手續費、證交稅）</td></tr><tr><td>買進花費</td><td><b>${fmt(A.outB, 0)}</b> 元（含手續費）</td></tr>
           <tr><td>現金</td><td>${fmt(A.cash0, 0)} → <b>${fmt(A.cash, 0)}</b> 元</td></tr><tr><td>持股檔數</td><td>${A.n0} → <b>${A.n1}</b> 檔</td></tr></table>
         ${A.rows.some(r => r.skip) ? `<p class="small">標「會跳過」的 ${A.rows.filter(r => r.skip).length} 筆不會送出。</p>` : ''}
-        <p class="muted small">轉成急跌持股的不賣也不重買；「參考（不是照規則買的持股）」只有你勾的才列進來；「偏集中」「風險提醒」、盤中還沒收盤確認的賣點只是提醒，沒有列進來。這是模擬投資（虛擬資金），不會動到真的錢和真實持股。照規則算出來的提示，不是針對你個人的投資建議。</p>`;
+        <details class="why small muted"><summary>轉成急跌持股的不賣也不重買；只是提醒的沒有列進來。<span class="whyq">為什麼？</span></summary><p>轉成急跌持股的不賣也不重買；「參考（不是照規則買的持股）」只有你勾的才列進來；「偏集中」「風險提醒」、盤中還沒收盤確認的賣點只是提醒，沒有列進來。這是模擬投資（虛擬資金），不會動到真的錢和真實持股。照規則算出來的提示，不是針對你個人的投資建議。</p></details>`;
       if (!A.go.length) { await ask('一鍵照導師建議做', mk(A, W0) + '<p><b>這次沒有可以送出的單。</b></p>', '知道了', false, { wide: true, single: true }); return; }
       // 收盤後在視窗裡改「成交方式」：用同一份報價重算、就地重畫清單（現在成交才看得到現在的漲跌停）
       OCRE = w => { A = ocPlan(L, Q0, w); const bd = document.querySelector('.vtmodal .vtbody'); if (bd) bd.innerHTML = mk(A, w); const h = document.querySelector('.vtmodal h3'); if (h) h.textContent = `確認送出 ${A.go.length} 筆模擬單？`; };

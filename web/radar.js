@@ -12,7 +12,7 @@
   const IND = { '01': '水泥', '02': '食品', '03': '塑膠', '04': '紡織纖維', '05': '電機機械', '06': '電器電纜', '08': '玻璃陶瓷', '09': '造紙', '10': '鋼鐵', '11': '橡膠', '12': '汽車', '14': '建材營造', '15': '航運', '16': '觀光餐旅', '17': '金融保險', '18': '貿易百貨', '19': '綜合', '20': '其他', '21': '化學', '22': '生技醫療', '23': '油電燃氣', '24': '半導體', '25': '電腦及週邊', '26': '光電', '27': '通信網路', '28': '電子零組件', '29': '電子通路', '30': '資訊服務', '31': '其他電子', '32': '文化創意', '33': '農業科技', '34': '電子商務', '35': '綠能環保', '36': '數位雲端', '37': '運動休閒', '38': '居家生活' };
   const indName = c => c ? (IND[c] || `產業 ${c}`) : '未分類';
 
-  async function boot() { const { data } = await sb.auth.getSession(); if (!data.session) { $('#login').classList.remove('hidden'); return; } $('#login').classList.add('hidden'); $('#app').classList.remove('hidden'); if (window.WatchAdd) WatchAdd.init(sb); start(); }
+  async function boot() { const { data } = await sb.auth.getSession(); if (!data.session) { $('#login').classList.remove('hidden'); return; } $('#login').classList.add('hidden'); $('#app').classList.remove('hidden'); if (window.WatchAdd) WatchAdd.init(sb); if (window.BuyExtra) BuyExtra.init(); start(); }
   $('#loginForm').addEventListener('submit', async e => { e.preventDefault(); const { error } = await sb.auth.signInWithPassword({ email: (v => v.includes('@') ? v : v + '@gumai.tw')($('#email').value.trim()), password: $('#password').value }); if (error) { $('#loginErr').textContent = '帳號或密碼不正確'; return; } boot(); });
   $('#logout').addEventListener('click', async () => { await sb.auth.signOut(); location.reload(); });
 
@@ -49,7 +49,7 @@
   function heldView(skip, vv, anyLive) {
     const title = '買點已過、現價離買進價 5% 以內';
     const src = heldList(), late = !!src && src.some(hasLate);
-    const note = `<p class="muted small">這些股票照規則的買點已經過了、還沒出現賣點。規則是「買點隔天開盤買」；回測（2016–2026）比較過晚幾天才進場的成績，${late ? '分成下面兩類' : '分類會在下一次收盤更新後（約 17:00）出現'}。這些統計的樣本彼此重疊很多，只能看方向，1 個百分點以內的差別不要當真。這不是買進建議。買進價是買點隔天的實際開盤價，中間有除權息的沒有還原。</p>`;
+    const note = `<details class="why small muted"><summary>買點已經過了、還沒出現賣點的股票；晚幾天才進場沒有驗證過，不是買進建議。<span class="whyq">為什麼？</span></summary><p>這些股票照規則的買點已經過了、還沒出現賣點。規則是「買點隔天開盤買」；回測（2016–2026）比較過晚幾天才進場的成績，${late ? '分成下面兩類' : '分類會在下一次收盤更新後（約 17:00）出現'}。這些統計的樣本彼此重疊很多，只能看方向，1 個百分點以內的差別不要當真。這不是買進建議。買進價是買點隔天的實際開盤價，中間有除權息的沒有還原。</p></details>`;
     HORDER = []; if (!src) return `<h3>${title}</h3>${note}<p class="muted small">這份名單會在下一次收盤更新後（約 17:00）出現。</p>`;
     const A = []; for (const z of src) { const c = z[0]; if (skip.has(c)) continue; /* 上面幾區已經列的不重複 */ const p = lp(c) ?? z[4];
       /* 顯示出來的會再向 K 線圖確認一次（有今天盤中那一根）：今天出現賣點的標出來；對不上的不列。分類用的四欄是照名單上那個買點算的；買點日對不上（很少見）或這一列沒有四欄，就放第二類並說明 */
@@ -120,10 +120,10 @@
     const heldSec = heldView(new Set([...hitNew, ...hitWait, ...hitY, ...hitHold].map(x => x.z[0]).concat([...BNS])), vv, anyLive || (heldList() || []).some(z => lp(z[0])));
     return `<div class="bhead small"><span>${anyLive ? `即時價 ${esc(BQAT)}｜每分鐘更新` : BLOAD ? '讀取即時價中…' : '用最近收盤價'}</span></div>
       <div class="adv ${MK && !/dnc/.test(mk) ? 'a-green' : 'a-yellow'}">${mk || '大盤資料讀取中'}</div>
-      <details class="small"><summary class="muted">怎麼看？</summary><p class="muted">條件：價格高過前 20 天最高收盤（突破價）、站上季線、月線在季線上，而且 K 棒不是空頭反彈（紫色）。<b>以收盤為準</b>，盤中成立的收盤前可能掉下去，接近收盤（13:20 後）再看最準。成交值大的先買，最多 10 檔（★）；大盤濾網沒過就不買。<b>週三線✓</b>＝上週收完的週 K 三線都翻多（回測：突破新高＋週三線翻多，變成大波段的機率是隨便一天的 1.36 倍，單獨突破是 1.25 倍；週線還沒翻多時日線翻多反而比隨便一天差），排在前面。<b>持有中</b>＝照規則之前就買了、還沒出現賣點，今天再創新高也不是新買點，不標 ★（和 K 線圖的買賣點一致）。<b class="hbw">高檔 +X%</b>＝高檔買點，買點那天收盤已高於季線 X%（30% 以上；盤中用現價算，收盤才確認）。${esc(window.HighBuy ? HighBuy.TXT : '')}只是提醒，買賣規則不變。點股票可以看 K 線。不是投資建議；回測賺不代表以後一定賺。</p></details>
+      <details class="small"><summary class="muted">怎麼看？</summary><p class="muted">條件：價格高過前 20 天最高收盤（突破價）、站上季線、月線在季線上，而且 K 棒不是空頭反彈（紫色）。<b>以收盤為準</b>，盤中成立的收盤前可能掉下去，接近收盤（13:20 後）再看最準。成交值大的先買，最多 10 檔（★）；大盤濾網沒過就不買。<b>週三線✓</b>＝上週收完的週 K 三線都翻多（回測：突破新高＋週三線翻多，變成大波段的機率是隨便一天的 1.36 倍，單獨突破是 1.25 倍；週線還沒翻多時日線翻多反而比隨便一天差），排在前面。<b>持有中</b>＝照規則之前就買了、還沒出現賣點，今天再創新高也不是新買點，不標 ★（和 K 線圖的買賣點一致）。<b class="hbw">高檔 +X%</b>＝高檔買點，買點那天收盤已高於季線 X%（30% 以上；盤中用現價算，收盤才確認）。${esc(window.HighBuy ? HighBuy.TXT : '')}只是提醒，買賣規則不變。點股票可以看 K 線。不是投資建議；回測賺不代表以後一定賺。<a class="helpref" href="help.html#glossary">名詞說明 ›</a></p></details>
       <h3>今天的新買點 <span class="count">${hitNew.length} 檔</span>${nPend || hitWait.length ? ` <span class="muted small">（還在檢查 ${nPend + hitWait.length} 檔）</span>` : ''}</h3>${hitNew.length || hitWait.length ? head + hitNew.map((x, i) => row(x, i, top10.has(x.z[0]))).join('') + hitWait.map((x, i) => row(x, i, false)).join('') : `<p class="muted small">目前沒有新買點。${hitHold.length ? '下面的股票今天也創新高，但照規則早就買了、還在持有中，不是新的買點。' : ''}</p>`}
       ${ySec}
-      ${hitHold.length ? `<h3>買點早就過了、今天又創新高 <span class="count">${hitHold.length} 檔</span></h3><p class="muted small">這裡說的不是你的持股。意思是：照規則，這些股票的買點在更早的那一天（寫在每一列），之後一直沒出現賣點，所以今天再創新高不算新的買點。K 線圖上淡紅底色就是「買點之後、賣點之前」這段期間。每一列寫了當時的買進價（買點隔天的實際開盤價，中間如果有除權息沒有還原）和現價差多少，離買進價最近的排前面。當初有照買點買的，照規則續抱到賣點。沒買的要注意：回測只驗證過「買點隔天開盤買」，晚幾天才追進去沒有驗證過，差距小不代表風險一樣。</p>${head + hitHold.map((x, i) => row(x, i, false)).join('')}` : ''}
+      ${hitHold.length ? `<h3>買點早就過了、今天又創新高 <span class="count">${hitHold.length} 檔</span></h3><details class="why small muted"><summary>不是你的持股，是照規則早就買了、還沒出現賣點的股票；不是新的買點。<span class="whyq">為什麼？</span></summary><p>這裡說的不是你的持股。意思是：照規則，這些股票的買點在更早的那一天（寫在每一列），之後一直沒出現賣點，所以今天再創新高不算新的買點。K 線圖上淡紅底色就是「買點之後、賣點之前」這段期間。每一列寫了當時的買進價（買點隔天的實際開盤價，中間如果有除權息沒有還原）和現價差多少，離買進價最近的排前面。當初有照買點買的，照規則續抱到賣點。沒買的要注意：回測只驗證過「買點隔天開盤買」，晚幾天才追進去沒有驗證過，差距小不代表風險一樣。</p></details>${head + hitHold.map((x, i) => row(x, i, false)).join('')}` : ''}
       ${heldSec}
 `;
   }
@@ -370,7 +370,7 @@
   $('#rvprev').onclick = () => step(-1); $('#rvnext').onclick = () => step(1); $('#rvbp').onclick = () => step(-1); $('#rvbn').onclick = () => step(1);
   $('#rvclose').onclick = () => { VIEW = null; $('#rview').classList.add('hidden'); $('#rvbar').classList.add('hidden'); renderList(); };
 
-  let TAB = LS.get('radarTab', 'buy');
+  let TAB = LS.get('radarTab', 'buy'); { const t = new URLSearchParams(location.search).get('tab'); if (['buy', 'list', 'mkt'].includes(t)) TAB = t; } /* radar.html?tab=buy：舊「今日買點」頁 buy.html 轉過來、導覽直接到某一分頁 */
   const OPENB = new Set();
   // 週線三線（上週收完的週 K）：從 K 線 API 讀，同一檔一天只讀一次
   const WK3 = {}, T2060 = {}, STL = {}, HOLD = {}; let PENDC = [];
@@ -425,7 +425,7 @@
       $('#find').innerHTML = '<option value="">全部產業</option>' + inds.map(k => `<option value="${esc(k)}">${esc(indName(k))}</option>`).join('');
       renderBreadth(); syncUI(); renderInds(); renderList(); showTab(TAB);
       new ResizeObserver(() => drawBreadth()).observe($('#bchart'));
-      const h = location.hash.slice(1); if (h && S.some(r => r[K.code] === h)) view(h);
+      const h = location.hash.slice(1); if (h && S.some(r => r[K.code] === h)) view(h); else if (h && window.BuyExtra) BuyExtra.openFromHash(h);
     } catch (e) { $('#status').innerHTML = `<span class="err">讀取失敗：${esc(e.message || e)}</span>`; }
   }
   boot();

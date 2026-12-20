@@ -7,7 +7,7 @@
 <title>股脈｜多空雷達</title>
 <meta name="claude:search" content="股脈多空雷達：一次掃描上市櫃全部股票的多空狀態，看大盤體質（多頭強、多頭整理、空頭反彈、空頭各幾檔與歷史走勢）、各產業族群多空比例，並用狀態、轉換天數、強度、成交值篩選排序全市場名單，逐檔翻看 K 線、一鍵加入自選股。深色看盤風格。">
 <link rel="stylesheet" href="style.css">
-<link rel="stylesheet" href="today.css?v=20261218hw">
+<link rel="stylesheet" href="today.css?v=20261221ia">
 </head>
 <body>
 <div id="login" class="screen hidden">
@@ -23,7 +23,7 @@
 <div id="app" class="today hidden">
   <header>
     <a class="brand" href="./" title="回首頁"></a>
-    <nav class="nav"><a href="./" data-keep>今日操作</a><a href="buy.html">今日買點</a><a class="on" href="radar.html">多空雷達</a><a href="watch.html">自選股</a><a href="paper.html">模擬投資</a><a href="replay.html">歷史練習</a><a href="playback.html">操作回放</a><a href="chart.html" data-keep>個股走勢</a><a href="pulse.html" data-keep>個股把脈</a><a href="help.html">教學</a></nav>
+    <nav class="nav" aria-label="主選單"></nav>
     <span class="grow"></span>
     <button id="logout" class="ghost" title="登出">登出</button>
   </header>
@@ -31,14 +31,41 @@
 
   <div class="rtabs" id="rtabs"><button data-tab="buy">今日買點</button><button data-tab="list">選股篩選</button><button data-tab="mkt">大盤體質</button></div>
 
-  <section class="block rtab" id="tabBuy">
+  <div class="rtab" id="tabBuy">
+  <section class="block">
     <div id="brkNote"></div>
   </section>
+
+  <!-- 下面兩區原本在「今日買點」頁（buy.html，已併進這裡） -->
+  <details class="block fold" id="riskBlock"><summary><h2>今日風險提醒 <span class="count" id="scnt"></span> <span class="muted small">高檔爆量長黑等，不是賣點</span></h2></summary>
+    <p class="muted small" id="ssub"></p>
+    <details class="why small"><summary class="muted">只是給手上有股票的人看的提醒，照規則不會因為它賣出。<span class="whyq">為什麼？</span></summary>
+      <p class="small"><b>這裡沒有賣點。</b>照規則的賣點只有：月線跌破季線、賺過 30% 後 K 棒連 2 天多頭整理、賺過 50% 後連 2 天收在月線下且 K 棒不是多頭強、大盤跌破 120 日線 3% 全部出場、急跌買進的部位在大盤站回季線時出場——這些會出現在「今日」頁的導師建議和開盤的單。下面列的只是給手上有股票的人看的提醒。</p>
+      <div class="scroll"><table class="tbl xtbl">
+        <tr><th>訊號</th><th>白話說明</th><th>歷史回測（2015–2026）</th><th>建議</th></tr>
+        <tr><td><span class="tag srisk">▽! 高檔爆量長黑</span></td><td>股價在近期高點附近，突然爆出 2.5 倍以上的量、收一根跌 3% 以上的黑 K。</td><td>之後 20 個交易日內大跌 15% 以上的機率比平常高，60 天後的表現也比較差；但大多數時候沒有大跌</td><td><b>風險提醒，不是賣點</b>：買賣規則不會因為它賣出，照規則續抱；只是提醒你這檔近期波動可能變大</td></tr>
+        <tr><td><span class="tag sgray">▼ 過熱後轉弱</span></td><td>漲到離 26 日均線 20% 以上的過熱區，接著跌破 5 日線。</td><td rowspan="2">之後波動大、大跌的機率較高，但 60 天平均報酬並沒有比較差（強勢股常常一路過熱）</td><td rowspan="2" class="muted">2026-12 重新回測後<b>不再當賣點</b>，只當參考</td></tr>
+        <tr><td><span class="tag sgray">▼ 過熱</span></td><td>股價第一次漲到離 26 日均線 25% 以上。</td></tr>
+        <tr><td><span class="tag sgray">▼ 短線翻空</span></td><td>K 線圖上的短線由多轉空。</td><td rowspan="3">之後的報酬、大跌機率都和繼續抱差不多</td><td rowspan="3" class="muted">常見但回測沒用，<b>只當參考，不要單靠它賣</b></td></tr>
+        <tr><td><span class="tag sgray">▼ 跌破20日線</span></td><td>收盤從 20 日線上跌到線下。</td></tr>
+        <tr><td><span class="tag sgray">▼ 跌破20日低點</span></td><td>收盤跌破近 20 個交易日最低的收盤價。</td></tr>
+      </table></div>
+      <p class="muted small">放空：我們測過 19 種訊號拿來放空，扣掉手續費、證交稅和借券費後全部賠錢，所以網站不提供放空點。</p>
+    </details>
+    <div class="fl" id="stypes"></div>
+    <div id="slist"></div>
+  </details>
+
+  <details class="block fold" id="stratBlock"><summary><h2>策略規則與回測成績 <span class="muted small">突破新高：什麼時候買、什麼時候賣</span></h2></summary>
+    <div id="stratRules"><p class="muted small">讀取中…</p></div>
+    <details class="why small"><summary class="muted">以前的波段買點、短線買點已經拿掉。<span class="whyq">為什麼？</span></summary><p class="muted">波段買點、短線買點（強勢股急殺、超跌跳空、恐慌反轉日）已經拿掉。2026-12 用 2015–2026 資料重新回測（含股息、扣手續費和證交稅），和「同一天隨便買一檔」比：勝率高主要來自大跌後的時機，選這檔股票本身的好處很小（短線幾乎沒有、波段每筆約多 3%），而且最差一筆 −42%。之後只放回測證明能穩定贏過大盤的規則。</p></details>
+  </details>
+  </div>
 
   <div class="rtab" id="tabMkt">
   <section class="block">
     <h2>大盤體質 <span class="count" id="bdate"></span></h2>
-    <p class="muted small">上市櫃有一定成交量的股票，各在哪一種多空狀態（和 K 棒顏色同一套）。加權指數還在跌、但多頭家數開始增加，常是盤勢要轉的前兆。</p>
+    <p class="muted small">上市櫃股票各在哪一種多空狀態（和 K 棒顏色同一套）。加權還在跌、但多頭家數開始增加，常是盤勢要轉的前兆。<a class="helpref" href="help.html#kbar">名詞說明 ›</a></p>
     <div id="bcards" class="rcards"></div>
     <div id="bturn" class="rturn"></div>
     <div class="rfig"><canvas id="bchart"></canvas></div>
@@ -55,7 +82,7 @@
 
   <section class="block rtab" id="listBlock">
     <div class="sbar" id="sbar"></div>
-    <p class="muted small snote">星星：日線三條線盤中跟著現價算（收盤才確認，收盤後到每日更新前用今天收盤價），週線三條線看上一個收完的週 K，翻多是紅星。五星是剛好 5 顆。盤中訊號約一半到收盤會翻掉（2016–2026 回測），照規則還是看收盤。這是篩選工具，沒有回測根據，不是買賣訊號；上市不到約 3 年的股票週線算不出來，不列入。</p>
+    <details class="why small muted snote"><summary>星星：日線三條線＋週線三條線翻多的顆數，篩選用，不是買賣訊號。<span class="whyq">為什麼？</span></summary><p>星星：日線三條線盤中跟著現價算（收盤才確認，收盤後到每日更新前用今天收盤價），週線三條線看上一個收完的週 K，翻多是紅星。五星是剛好 5 顆。盤中訊號約一半到收盤會翻掉（2016–2026 回測），照規則還是看收盤。這是篩選工具，沒有回測根據，不是買賣訊號；上市不到約 3 年的股票週線算不出來，不列入。<a class="helpref" href="help.html#stars">名詞說明 ›</a></p></details>
     <h2>全市場名單 <span class="count" id="lcnt"></span></h2>
     <details class="fbox" id="fbox"><summary><b>篩選條件</b> <span class="muted small" id="fsum"></span></summary>
     <div class="rpre">
@@ -115,7 +142,9 @@
 <script src="brkpts.js?v=20261221gp"></script>
 <script src="watchgroups.js?v=20261217ux"></script>
 <script src="watchadd.js?v=20261218wa"></script>
-<script src="radar.js?v=20261221gp"></script>
-<script src="mnav.js"></script>
+<script src="strategies.js?v=20261221ia"></script>
+<script src="buyextra.js?v=20261221ia"></script>
+<script src="radar.js?v=20261221ia"></script>
+<script src="mnav.js?v=20261221ia"></script>
 </body>
 </html>

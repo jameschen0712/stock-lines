@@ -3,7 +3,7 @@
 //   1. 雷達今日買點列的小 ☆：點一下加到上次的分頁、出現「已加入」提示（可復原）、不會同時打開 K 線圖；長按跳分頁選單
 //   2. K 線圖彈窗：☆ 按鈕跳選單、加入／移除、＋新分頁；上一檔／下一檔星星跟著換、不再讀 watchlist
 //   3. 自選股頁：彈窗裡加入後，外層這一組馬上多一列（不整頁重載）
-//   4. 雷達全市場名單、今日買點頁、模擬投資今日買點：每列有星星；375／1280 截圖；沒有 JS 錯誤
+//   4. 雷達全市場名單、模擬投資今日買點：每列有星星；舊網址 buy.html 轉到雷達今日買點（風險提醒、策略規則）；375／1280 截圖；沒有 JS 錯誤
 import { chromium } from '/opt/npm-tools/node_modules/playwright/index.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -120,18 +120,22 @@ for (const WD of [375, 1280]) {
     ok(/新組/.test(await p.textContent('#wgroups')), '彈窗裡新增分頁：外層分頁列多了「新組」'); await p.screenshot({ path: `${OUT}/watch_live_${WD}.png` });
     ok(!errs.length, '沒有 JS 錯誤' + (errs.length ? '：' + errs.slice(0, 3).join(' | ') : '')); await ctx.close(); }
 
-  console.log(`今日買點頁（${WD}px；模擬投資今日買點的星星在 tools/perf/paperbuy.mjs 檢查）`);
-  { const { ctx, p, errs } = await page(WD, []);
-    await p.route(/localhost:8443\/api\/live(\?|$)/, r => r.fulfill({ status: 200, contentType: 'application/json', body: '{}' })); // 不走盤中名單，用每日計畫的名單
-    await p.route(/127\.0\.0\.1:8444\/rest\/v1\/daily_plan_public/, r => { if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 204, headers: { 'access-control-allow-origin': 'https://localhost:8443', 'access-control-allow-headers': '*' } }); const C = WATCH.slice(0, 3);
-      const row = { d: m.plan.d, generated: '', market: {}, rules: {}, r20cut: null, panicN: 30, strong: [], signals: [], sells: [], crosses: [], strat: m.plan.strat,
-        swing: C.map(c => ({ code: c, name: '測試' + c, close: 100, val20: 5e8, mom: 0.1, why: '測試用', rules: 'A' })), buys: [{ code: WATCH[5], name: '測試' + WATCH[5], close: 50, val20: 3e8, mom: 0.1, rule: 'A', why: '測試用' }] };
-      return r.fulfill({ status: 200, headers: { 'access-control-allow-origin': 'https://localhost:8443', 'content-type': 'application/json' }, body: JSON.stringify([row]) }); });
-    await p.goto('https://localhost:8443/buy.html'); await p.waitForTimeout(2500); const nb = 1;
-    await p.waitForFunction(() => document.querySelectorAll('.buyc').length > 0, null, { timeout: 10000 }).catch(() => {}); const nb2 = (await p.$$('.buyc')).length, ns2 = (await p.$$('.buyc [data-wa]')).length;
-    ok(nb2 > 0 && nb2 === ns2, `今日買點頁 ${nb2} 張卡片、${ns2} 顆星星（這一區目前在頁面上是收起的 hidden 區塊，暫時打開來測）`); await p.evaluate(() => document.querySelector('#list').closest('section').classList.remove('hidden')); await p.screenshot({ path: `${OUT}/buy_${WD}.png` });
-    if (nb) { const bc = await p.$eval('.buyc', e => e.dataset.code); await (WD < 600 ? p.tap(`.buyc[data-code="${bc}"] [data-wa]`) : p.click(`.buyc[data-code="${bc}"] [data-wa]`)); await p.waitForTimeout(400);
-      ok(await p.$eval(`.buyc[data-code="${bc}"] [data-wa]`, e => e.classList.contains('on')) && await p.$eval(`.buyc[data-code="${bc}"] .mini`, e => e.classList.contains('hidden')), `點 ☆ ${bc}：加入、卡片沒有展開`); }
+  console.log(`舊網址 buy.html → 雷達「今日買點」分頁（${WD}px；今日買點頁 2026-12-21 併進雷達；模擬投資今日買點的星星在 tools/perf/paperbuy.mjs 檢查）`);
+  { const { ctx, p, errs } = await page(WD, []); const C = WATCH.slice(3, 6);
+    await p.route(/127\.0\.0\.1:8444\/rest\/v1\/daily_plan_public.*sells/, r => { if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 204, headers: { 'access-control-allow-origin': 'https://localhost:8443', 'access-control-allow-headers': '*' } });
+      return r.fulfill({ status: 200, headers: { 'access-control-allow-origin': 'https://localhost:8443', 'content-type': 'application/json' }, body: JSON.stringify([{ d: m.plan.d, sells: C.map((c, i) => ({ code: c, name: '測試' + c, types: i ? ['top', 'hot'] : ['top'], close: 100, chg: -0.04, val20: 5e8 })) }]) }); });
+    await p.goto('https://localhost:8443/buy.html#sell'); await p.waitForURL(/radar\.html\?tab=buy#sell$/, { timeout: 10000 }).catch(() => {});
+    ok(/radar\.html\?tab=buy#sell$/.test(p.url()), `buy.html#sell 轉到 ${p.url().replace(/^https:\/\/localhost:8443\//, '')}`);
+    await p.waitForSelector('#brkNote .bwrap', { timeout: 15000 }).catch(() => {}); await p.waitForSelector('#slist tr td', { timeout: 10000 }).catch(() => {});
+    ok(await p.$eval('#rtabs [data-tab=buy]', e => e.classList.contains('on')) && !(await p.$eval('#tabBuy', e => e.classList.contains('hidden'))), '打開的是「今日買點」分頁');
+    const nr = (await p.$$('#slist tr [data-risk]')).length; ok(await p.$eval('#riskBlock', e => e.open) && nr === C.length && nr > 0, `「今日風險提醒」自動展開、${nr} 檔（原本在今日買點頁）`);
+    const nbw = (await p.$$('#brkNote .bwrap')).length, nst = (await p.$$('#brkNote .bwrap [data-wa]')).length; ok(nbw > 0 && nbw === nst, `今日買點 ${nbw} 列、${nst} 顆星星`);
+    await (WD < 600 ? p.tap(`#slist [data-risk="${C[1]}"]`) : p.click(`#slist [data-risk="${C[1]}"]`)); await p.waitForTimeout(800);
+    ok(await p.evaluate(() => document.body.classList.contains('svopen')) && /2 \/ 3/.test(await p.textContent('.sv .svt').catch(() => '')), `風險提醒點股票：在原頁開 K 線圖、上一檔／下一檔照這張表（${(await p.textContent('.sv .svt').catch(() => '')).trim()}）`);
+    await p.evaluate(() => StockViewer.close()); await p.screenshot({ path: `${OUT}/radar_risk_${WD}.png`, fullPage: true });
+    await p.goto('https://localhost:8443/buy.html#strat'); await p.waitForURL(/radar\.html\?tab=buy#strat$/, { timeout: 10000 }).catch(() => {}); await p.waitForTimeout(2500);
+    ok(await p.$eval('#stratBlock', e => e.open).catch(() => false) && /什麼時候買/.test(await p.textContent('#stratRules')), 'buy.html#strat：打開「策略規則與回測成績」（什麼時候買、什麼時候賣）');
+    await p.goto('https://localhost:8443/buy.html'); await p.waitForURL(/radar\.html\?tab=buy$/, { timeout: 10000 }).catch(() => {}); ok(/radar\.html\?tab=buy$/.test(p.url()), 'buy.html 轉到 radar.html?tab=buy');
     ok(!errs.length, '沒有 JS 錯誤' + (errs.length ? '：' + errs.slice(0, 3).join(' | ') : '')); await p.unrouteAll({ behavior: 'ignoreErrors' }); await ctx.close(); }
 }
 await b.close(); await m.close();

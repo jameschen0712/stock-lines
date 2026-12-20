@@ -1,5 +1,5 @@
 // 今日操作頁頂端：盤前快報（夜盤、美股、ADR、預估開盤）＋今天的持股功課＋盤前觀察名單＋自選股昨天的變化
-// 09:00 前展開；開盤後收合成一行，點開還看得到。
+// 今日頁下方折疊區；09:00 前標題列寫夜盤方向，點開看全部。
 (function () {
   const A = window.APP; if (!window.supabase || !A || !A.supabaseUrl) return;
   const sb = window.supabase.createClient(A.supabaseUrl, A.supabaseAnonKey);
@@ -15,7 +15,7 @@
   async function go() {
     const { data: ss } = await sb.auth.getSession(); const s = ss.session; if (!s) return;
     let box = document.getElementById('preBlock');
-    if (!box) { box = document.createElement('section'); box.className = 'block'; box.id = 'preBlock'; const b = document.getElementById('briefBlock'); if (!b) return; b.before(box); }
+    if (!box) { box = document.createElement('section'); box.className = 'block'; box.id = 'preBlock'; const slot = document.getElementById('preSlot'), b = document.getElementById('briefBlock'); if (slot) slot.appendChild(box); else if (b) b.before(box); else return; }
     const t = now(); const pre = t.dow > 0 && t.dow < 6 && t.hm < '09:00';
     const [M, plan, wl, pulse] = await Promise.all([
       af(s, '/api/premarket').catch(() => null),
@@ -41,7 +41,9 @@
     const body = `${mkt}
       <h3>今天的持股功課</h3>${hold}
       <h3>自選股昨天的變化</h3>${wlh}`;
-    box.innerHTML = pre ? `<h2>🌅 盤前快報 <span class="muted small">${t.hm} 更新</span></h2>${body}` : `<details><summary><b>🌅 盤前快報</b> <span class="muted small">今天早上的夜盤、美股、持股功課</span></summary>${body}</details>`;
+    // 今日頁整併後一律收合（放在下方折疊區）；盤前在標題列直接寫夜盤方向，不用點開也看得到重點
+    const keep = box.querySelector('details'), wasOpen = !!(keep && keep.open);
+    box.innerHTML = `<details${wasOpen ? ' open' : ''}><summary><b>🌅 盤前快報</b> <span class="muted small">${pre && f && Number.isFinite(night) ? `夜盤 ${pct(night)}，${dir.replace(/<[^>]+>/g, '')}｜${t.hm} 更新` : '今天早上的夜盤、美股、持股功課'}</span></summary>${body}</details>`;
   }
   const run = () => setTimeout(() => go().catch(() => {}), 800);
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', run); else run();

@@ -7,7 +7,7 @@
 <title>股脈｜今日操作</title>
 <meta name="claude:search" content="股脈今日操作：台股短線操作提醒頁，列出今天開盤要買的股票、盤中即時符合條件的預備名單、手上持股的停利與到期賣出提醒，每檔附原因與建議張數。深色看盤風格的卡片列表，可登記持股與填帳戶現金（總資產＝現金＋持股市值）。">
 <link rel="stylesheet" href="style.css">
-<link rel="stylesheet" href="today.css?v=20261218hw">
+<link rel="stylesheet" href="today.css?v=20261221ia">
 <style>/* 頁首總資產／帳戶現金（2026-12-21 合併「資金」和導師模式「現金」） */
 #capBtn .capsub{font-weight:400;font-size:12px;color:var(--muted);margin-left:2px}
 .capneed{color:#f59e0b;font-weight:700}
@@ -31,7 +31,7 @@
 <div id="app" class="today hidden">
   <header>
     <a class="brand" href="./" title="回首頁"></a>
-    <nav class="nav"><a class="on" href="./">今日操作</a><a href="buy.html">今日買點</a><a href="radar.html">多空雷達</a><a href="watch.html">自選股</a><a href="paper.html">模擬投資</a><a href="replay.html">歷史練習</a><a href="playback.html">操作回放</a><a href="chart.html" data-keep>個股走勢</a><a href="pulse.html" data-keep>個股把脈</a><a href="help.html">教學</a></nav>
+    <nav class="nav" aria-label="主選單"></nav>
     <span class="grow"></span>
     <button id="capBtn" class="ghost" title="總資產＝帳戶現金＋持股市值；點一下改帳戶現金">總資產 <b id="capTxt">—</b></button>
     <button id="pwBtn" class="ghost" title="修改密碼">改密碼</button>
@@ -56,6 +56,11 @@
   <section class="block" id="briefBlock">
     <div id="brief"><p class="muted">把脈中…</p></div>
   </section>
+
+  <!-- 下面都是折疊區（2026-12-21 頁面整併：今日頁上面只留 一句話 → 開盤的單 → 導師建議 → 持股總覽） -->
+  <h3 class="foldhd muted small">其他資訊與設定</h3>
+  <div id="radarSlot"></div>
+  <div id="preSlot"></div>
 
   <details class="block fold" id="opsBlock"><summary><h2>系統模擬帳戶 <span class="muted small">照規則操作 100 萬的持股與成績、盤中預覽</span></h2></summary>
     <p class="muted small">你自己要買賣什麼，看最上面「開盤的單」。這裡是系統照同一套規則自己操作 100 萬的紀錄，持股和你的不一樣，所以買賣的股票也會不一樣。<a href="radar.html">雷達看盤中的完整名單 ›</a></p>
@@ -143,7 +148,7 @@
 <script src="linesapi.js?v=20261217rt"></script>
 <script src="importparse.js"></script>
 <script src="sellsig.js?v=20261217ss"></script>
-<script src="forecast.js?v=20261216fc"></script>
+<script src="forecast.js?v=20261221ia"></script>
 <script src="highbuy.js?v=20261218hw"></script>
 <script src="chart.js?v=20261218hw"></script>
 <script src="minichart.js"></script>
@@ -153,10 +158,10 @@
 <script src="mentorui.js?v=20261221m4"></script>
 <script src="viewer.js?v=20261221gp"></script>
 <script src="watchgroups.js?v=20261217ux"></script>
-<script src="ordui.js?v=20261221m4"></script>
+<script src="ordui.js?v=20261221ia"></script>
 <script src="today.js?v=20261221m4"></script>
-<script src="radarline.js"></script>
-<script src="premarket.js"></script>
-<script src="mnav.js"></script>
+<script src="radarline.js?v=20261221ia"></script>
+<script src="premarket.js?v=20261221ia"></script>
+<script src="mnav.js?v=20261221ia"></script>
 </body>
 </html>

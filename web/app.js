@@ -53,7 +53,7 @@
       const { data } = await sb.auth.getSession();
       if (!data.session) { $('#login').classList.remove('hidden'); return; }
     }
-    $('#login').classList.add('hidden'); $('#app').classList.remove('hidden'); if (sb && window.WatchAdd) WatchAdd.init(sb); start();
+    $('#login').classList.add('hidden'); $('#app').classList.remove('hidden'); if (sb && window.WatchAdd) WatchAdd.init(sb); if (sb && window.GroupPanel) GroupPanel.init(sb); start();
   }
   $('#loginForm').addEventListener('submit', async e => {
     e.preventDefault(); $('#loginErr').textContent = '';
@@ -125,6 +125,8 @@
   function liveNote(J) { let n = document.getElementById('livewarn'); if (!(J && J.liveErr)) { if (n) n.remove(); return; }
     if (!n) { n = Object.assign(document.createElement('p'), { id: 'livewarn', className: 'small' }); n.style.cssText = 'color:#fbbf24;margin:2px 0'; const w = $('#chartWrap'); if (!w) return; w.before(n); }
     n.textContent = '即時報價暫時讀不到，圖只到上一個交易日'; }
+  // 族群標籤（官方產業別，web/grouppanel.js）：標題畫好後放進標題裡的空位；點了在原畫面展開同族群名單
+  function gpMount(s) { if (window.GroupPanel && sb) { if (s.market === 'IDX') GroupPanel.close(); else GroupPanel.mount(s.code, s.name); } }
   async function openTF(s) {
     const my = ++SEQ; OPENING = s.code;
     $('#sugg').classList.add('hidden'); $('#q').value = ''; $('#q').blur(); $('#loading').classList.remove('hidden'); tfBar();
@@ -135,7 +137,7 @@
       if ($('#fc')) $('#fc').innerHTML = TF === 'w' ? '' : '';
       { const tb = $('#tfbar'); if (tb && !(L.trend || []).some(v => Number.isFinite(v))) tb.insertAdjacentHTML('beforeend', `<div class="warnbox small">這檔的歷史不夠長（三條線要大約 144 根 K 棒才算得出來${TF === 'w' ? '，週 K 等於上市約 3 年' : ''}），所以 K 棒是灰色、趨勢線是空的，不是壞掉。</div>`); }
       const last = rows.at(-1), prev = rows.at(-2), ch = last.rc - prev.rc, pct = ch / prev.rc * 100;
-      $('#title').innerHTML = `<span class="nm">${s.name}</span><span class="cd">${s.code}　${(TFS.find(x => x[0] === TF) || [])[1]} K</span><span class="px ${ch >= 0 ? 'upc' : 'dnc'}">${fmt(last.rc)}</span><span class="${ch >= 0 ? 'upc' : 'dnc'}">${ch >= 0 ? '▲' : '▼'} ${fmt(Math.abs(ch))} (${pct.toFixed(2)}%，和前一根比)</span><span class="muted small">${last.d}</span>${s.market !== 'IDX' && window.WatchAdd ? WatchAdd.chartBtn(s.code, s.name) : ''}`;
+      $('#title').innerHTML = `<span class="nm">${s.name}</span><span class="cd">${s.code}　${(TFS.find(x => x[0] === TF) || [])[1]} K</span><span class="px ${ch >= 0 ? 'upc' : 'dnc'}">${fmt(last.rc)}</span><span class="${ch >= 0 ? 'upc' : 'dnc'}">${ch >= 0 ? '▲' : '▼'} ${fmt(Math.abs(ch))} (${pct.toFixed(2)}%，和前一根比)</span><span class="muted small">${last.d}</span>${s.market !== 'IDX' && window.GroupPanel && sb ? GroupPanel.slot() : ''}${s.market !== 'IDX' && window.WatchAdd ? WatchAdd.chartBtn(s.code, s.name) : ''}`; gpMount(s);
       { const k = L.state.findIndex(v => v != null); const n = document.getElementById('warm') || Object.assign(document.createElement('p'), { id: 'warm', className: 'muted small warm' }); $('#info').after(n); n.textContent = k > 0 ? `前面 ${k} 根是灰色：三條線需要約 143 根 K 線的歷史才算得出來，這個週期目前有 ${rows.length} 根。` : ''; }
       history.replaceState(null, '', `#${s.code}`);
     } catch (e) { if (my === SEQ) $('#title').innerHTML = `<span class="err">讀取失敗：${e.message || e}</span>`; }
@@ -155,7 +157,7 @@
         const G = await LinesAPI(sb, s.code, { tf: 'd', sim: 'rand', simn: n, ...(prev != null ? (keep ? { pick: prev } : { avoid: prev }) : {}), _: Date.now() }).catch(() => null); if (!G || G.ghostFrom == null) return null;
         chart.set({ rows: G.rows, L: G.L, idx: G.idx.map(v => v ?? undefined), rules, swing, sells, ghostFrom: G.ghostFrom }); chart.n = Math.min(G.rows.length, Math.max(chart.n, n * 3)); chart.end = G.rows.length; chart.draw(); return G.ghostPick ?? 0; }); }
       const last = rows.at(-1), prev = rows.at(-2), ch = last.rc - (last.ref ?? prev.rc), pct = ch / (last.ref ?? prev.rc) * 100;
-      $('#title').innerHTML = `<span class="nm">${s.name}</span><span class="cd">${s.code}　${s.market === 'IDX' ? '指數' : s.market === 'TWSE' ? '上市' : '上櫃'}</span><span class="px ${ch >= 0 ? 'upc' : 'dnc'}">${fmt(last.rc)}</span><span class="${ch >= 0 ? 'upc' : 'dnc'}">${ch >= 0 ? '▲' : '▼'} ${fmt(Math.abs(ch))} (${pct.toFixed(2)}%)</span><span class="muted small">${last.d}</span>${s.market === 'IDX' ? '' : `${window.WatchAdd ? WatchAdd.chartBtn(s.code, s.name) : ''}<a class="btnlink vtlink" href="paper.html?buy=${s.code}" data-name="${esc(s.name)}">模擬買進</a><a class="btnlink ghostlink" href="paper.html?short=${s.code}" data-name="${esc(s.name)}">模擬放空</a><a class="btnlink ghostlink" href="playback.html#${s.code}">操作回放</a>`}`;
+      $('#title').innerHTML = `<span class="nm">${s.name}</span><span class="cd">${s.code}　${s.market === 'IDX' ? '指數' : s.market === 'TWSE' ? '上市' : '上櫃'}</span><span class="px ${ch >= 0 ? 'upc' : 'dnc'}">${fmt(last.rc)}</span><span class="${ch >= 0 ? 'upc' : 'dnc'}">${ch >= 0 ? '▲' : '▼'} ${fmt(Math.abs(ch))} (${pct.toFixed(2)}%)</span><span class="muted small">${last.d}</span>${s.market === 'IDX' ? '' : `${window.GroupPanel && sb ? GroupPanel.slot() : ''}${window.WatchAdd ? WatchAdd.chartBtn(s.code, s.name) : ''}<a class="btnlink vtlink" href="paper.html?buy=${s.code}" data-name="${esc(s.name)}">模擬買進</a><a class="btnlink ghostlink" href="paper.html?short=${s.code}" data-name="${esc(s.name)}">模擬放空</a><a class="btnlink ghostlink" href="playback.html#${s.code}">操作回放</a>`}`; gpMount(s);
       { const k = L.state.findIndex(v => v != null); const n = document.getElementById('warm') || Object.assign(document.createElement('p'), { id: 'warm', className: 'muted small warm' }); $('#info').after(n);
         n.textContent = k > 0 && k > rows.length - 130 ? `前面 ${k} 根 K 線是灰色、沒有趨勢線：三條線需要大約 143 個交易日（約 7 個月）的歷史才算得出來，這檔目前只有 ${rows.length} 天的資料（從 ${rows[0].d} 開始）。` : ''; }
       localStorage && (() => { try { localStorage.setItem('last', s.code); } catch (e) {} })();

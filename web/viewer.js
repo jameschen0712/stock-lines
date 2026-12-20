@@ -28,7 +28,7 @@
     if (tf !== 'd' && tf !== 'w') return Promise.resolve(); return G.LinesAPI.prefetch(sbOf(), code, { tf }); } catch (e) { return Promise.resolve(); } }
   function show() {
     const c = list[idx]; if (!c) return;
-    ov.querySelector('.svt').innerHTML = `<b>${esc(c.name || '')}</b> ${esc(c.code)}${list.length > 1 ? ` <span class="muted small">${idx + 1} / ${list.length}</span>` : ''}`;
+    ov.querySelector('.svt').innerHTML = `<b>${esc(c.name || '')}</b> ${esc(c.code)}${list.length > 1 ? ` <span class="muted small">${idx + 1} / ${list.length}${orig && glabel ? `｜族群：${esc(glabel)}` : ''}</span>` : ''}`;
     ov.querySelector('[data-sv=prev]').disabled = ov.querySelector('[data-sv=next]').disabled = list.length < 2;
     // 這一檔先讀（K 線圖視窗會直接用）；讀完再先讀下一檔、上一檔
     const me = c.code; prefetch(me).then(() => setTimeout(() => { if (ov.classList.contains('hidden') || !list[idx] || list[idx].code !== me || list.length < 2) return;
@@ -37,11 +37,21 @@
     else if (!ready) pend = c.code; // 背景還在載入：載入完再換
     else { try { fr.contentWindow.location.hash = c.code; } catch (e) { fr.src = SRC + '#' + encodeURIComponent(c.code); } }
   }
+  // K 線圖裡的族群名單（web/grouppanel.js）：點族群裡的一檔 → 上一檔／下一檔改照族群順序；「回到原名單順序」換回原本的名單
+  //   orig：換成族群順序前的名單和位置（只記第一次，連續換族群也回得去）
+  let orig = null, glabel = '';
+  const tell = () => { try { fr.contentWindow.postMessage(orig ? { __gp: 'mode', on: true, gid: orig.gid, items: list } : { __gp: 'mode', on: false }, location.origin); } catch (e) { } };
+  G.addEventListener('message', e => { if (e.origin !== location.origin || !e.data || !ov || ov.classList.contains('hidden')) return; const m = e.data;
+    if (m.__gp === 'set' && Array.isArray(m.items) && m.items.length) { if (!orig) orig = { list, idx };
+      orig.gid = m.gid; glabel = String(m.label || ''); list = m.items.filter(x => x && x.code); idx = Math.max(0, list.findIndex(x => x.code === m.code)); show(); tell(); }
+    else if (m.__gp === 'restore' && orig) { const cur = list[idx] && list[idx].code; list = orig.list; const k = list.findIndex(x => x.code === cur);
+      idx = k >= 0 ? k : orig.idx; orig = null; glabel = ''; show(); tell(); } });
   function step(d) { if (list.length < 2) return; if (d < 0) back = true; idx = (idx + d + list.length) % list.length; show(); }
   function close() { if (!ov) return; ov.classList.add('hidden'); document.body.classList.remove('svopen'); window.scrollTo(0, scrollY); }
   // code：要看的股票；items：目前名單 [{code,name}]（上一檔／下一檔照這個順序）
   function open(code, items) {
     if (!ov) build();
+    if (orig) { orig = null; glabel = ''; if (ready) tell(); } // 重新打開視窗（換了名單）：不再照族群順序
     list = (items && items.length ? items : [{ code }]).filter(x => x && x.code); idx = Math.max(0, list.findIndex(x => x.code === code));
     if (list.findIndex(x => x.code === code) < 0) { list.unshift({ code }); idx = 0; }
     scrollY = window.scrollY; ov.classList.remove('hidden'); document.body.classList.add('svopen'); show();

@@ -43,7 +43,16 @@
   };
   async function all(q) { const out = []; for (let f = 0; ; f += 1000) { const { data, error } = await q().range(f, f + 999); if (error) throw error; out.push(...data); if (data.length < 1000) break; } return out; }
 
-  let TQC = '', S = null, STOCKS = [], T = { code: '', side: 'buy', unit: 'lot', qty: 1, note: '' }, TQ = null, ADMIN = null;
+  let TQC = '', S = null, STOCKS = [], T = { code: '', side: 'buy', unit: 'lot', qty: 1, note: '', when: 'open' }, TQ = null, ADMIN = null, OCWHEN = 'open', OCRE = null;
+  // 開盤預約單：平日 13:30 收盤後到下個交易日 09:00 前（含週末、假日）下的單，預設下個交易日開盤價成交（伺服器 shared/vtrade.js）；也可以選「現在用最新成交價成交」
+  const nxt = () => S && S.nextOpen ? md(S.nextOpen) : '下個交易日';
+  const RES = () => (S && S.reserve) || { out: 0, in: 0, sell: {}, cover: {}, n: 0 };
+  const later = w => !!(S && !S.marketOpen && w !== 'now');
+  const whenHtml = (name, cur) => S && !S.marketOpen ? `<div class="vwhen" role="radiogroup" aria-label="成交方式"><span class="muted small">成交方式</span><label><input type="radio" name="${name}" value="open" ${cur !== 'now' ? 'checked' : ''}> <b>${nxt()} 開盤成交</b><span class="muted small">（照規則，預設）</span></label><label><input type="radio" name="${name}" value="now" ${cur === 'now' ? 'checked' : ''}> 現在用最新成交價成交</label></div>` : '';
+  document.addEventListener('change', e => { const t = e.target; if (!t || t.type !== 'radio') return;
+    if (t.name === 'twhen') { T.when = t.value; showInfo(); } else if (t.name === 'ocwhen') { OCWHEN = t.value; if (OCRE) OCRE(OCWHEN); } });
+  { const st = document.createElement('style'); st.textContent = `.vwhen{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center;margin:8px 0 4px;padding:6px 10px;border:1px solid #3b3561;border-radius:8px;background:#1a1630}.vwhen label{display:inline-flex;gap:4px;align-items:center;cursor:pointer;font-size:14px}.vwhen input{margin:0}
+    .vtpend td{vertical-align:top}.tagpend{display:inline-block;font-size:11px;padding:0 5px;border-radius:4px;background:#1e3a8a;color:#dbeafe;margin-top:2px;white-space:nowrap}`; document.head.appendChild(st); }
   const pre = new URLSearchParams(location.search); if (pre.get('buy')) T.code = pre.get('buy'); if (pre.get('sell')) { T.code = pre.get('sell'); T.side = 'sell'; } if (pre.get('short')) { T.code = pre.get('short'); T.side = 'short'; }
 
   let PAT = 0;
@@ -95,7 +104,7 @@
   // ---- 主畫面 ----
   function render() {
     const now = S.now || {}; const A0 = S.account;
-    $('#status').innerHTML = `<span><b>${esc((now.date || '').slice(5).replace('-', '/'))} ${esc(now.hm || '')}</b> <span class="tag ph-open">${S.marketOpen ? '盤中：用即時價成交' : '收盤後：用最新成交價成交'}</span></span><button id="rf" class="ghost small">更新</button>`;
+    $('#status').innerHTML = `<span><b>${esc((now.date || '').slice(5).replace('-', '/'))} ${esc(now.hm || '')}</b> <span class="tag ph-open">${S.marketOpen ? '盤中：用即時價成交' : `收盤後：下單預設 ${nxt()} 開盤成交`}</span></span><button id="rf" class="ghost small">更新</button>`;
     $('#rf').onclick = () => load(true);
     if (!A0) { $('#vtSeason').textContent = ''; $('#vt').innerHTML = startHtml(false) + adminHtml(); bindStart(); return; }
     $('#vtSeason').textContent = `｜第 ${A0.season} 期，${String(A0.started_at).slice(0, 10)} 開始`;
@@ -108,13 +117,13 @@
     // 照系統買點 vs 自己判斷：用賣出那筆對應的買進標記（同代號最近一次買進）
     const covers = done.filter(o => o.side === 'cover'); sells.push(...covers.map(o => ({ ...o, _short: 1 })));
     const bySig = {}; for (const s of sells) { if (s._short) { const g = bySig.shortsell || (bySig.shortsell = { n: 0, w: 0, pnl: 0 }); g.n++; if (+s.pnl > 0) g.w++; g.pnl += +s.pnl; continue; } const b = done.filter(o => o.side === 'buy' && o.code === s.code && o.filled_at <= s.filled_at).sort((x, y) => x.filled_at < y.filled_at ? 1 : -1)[0]; const k = b ? (b.signal || 'none') : 'real'; const g = bySig[k] || (bySig[k] = { n: 0, w: 0, pnl: 0 }); g.n++; if (+s.pnl > 0) g.w++; g.pnl += +s.pnl; }
-    const pending = (S.orders || []).filter(o => o.status === 'pending');
+    const pending = (S.orders || []).filter(o => o.status === 'pending' || o.status === 'filling').reverse();
     const cards = (S.pulse && S.pulse.cards) || [];
     $('#vt').innerHTML = `
       <section class="block"><div class="vtsum">
         <div><span class="muted small">總資產</span><b>${fmt(total, 0)}</b><span class="muted small">起始 ${fmt(+A0.start_cash, 0)}</span></div>
         <div><span class="muted small">報酬</span><b class="${cls(ret)}">${pct(ret, 2)}</b><span class="muted small">同期加權 ${pct(ixRet, 2)}</span></div>
-        <div><span class="muted small">現金</span><b>${fmt(+A0.cash, 0)}</b><span class="muted small">股票 ${fmt(val, 0)}</span></div>
+        <div><span class="muted small">現金</span><b>${fmt(+A0.cash, 0)}</b><span class="muted small">股票 ${fmt(val, 0)}${RES().out ? `｜預約單保留 ${fmt(RES().out, 0)}` : ''}</span></div>
         <div><span class="muted small">今天</span><b class="${cls(today)}">${Number.isFinite(today) ? fmt(today, 0) : '—'}</b><span class="muted small">已實現 ${fmt(sells.reduce((a, o) => a + +o.pnl, 0), 0)}</span></div>
       </div>${impHtml(A0)}${eq.length >= 2 ? `<div id="eqc" class="eqc"></div><p class="muted small">紫線：模擬總資產；灰虛線：同樣的錢放加權指數（不含息）。</p>` : ''}</section>
 
@@ -128,7 +137,7 @@
           <input id="tnote" class="tnote" value="${esc(T.note)}" placeholder="為什麼買／賣？（選填，之後回頭看很有用）" maxlength="200">
           <button id="tgo">${SIDE[T.side][0]}</button>
         </div>
-        <div id="tinfo" class="muted small"></div><p id="tmsg" class="small"></p>
+        ${whenHtml('twhen', T.when)}<div id="tinfo" class="muted small"></div><p id="tmsg" class="small"></p>
       </section>
 
       <section class="block"><h2>模擬持股 <span class="count">${P.length ? P.length + ' 檔' : ''}</span></h2>
@@ -139,15 +148,17 @@
       ${SP.length ? `<section class="block vtshort"><h2>放空部位 <span class="count">${SP.length} 檔</span></h2><div class="scroll"><table class="tbl mct"><tr><th>股票</th><th>放空股數</th><th>賣出均價</th><th>現價</th><th>損益</th><th>擔保維持率</th><th></th></tr>${SP.map(p => { const q = Q[p.code] || {}; const sh = -p.shares; const avg = +p.cost / sh; const pl = q.price ? +p.cost - q.price * sh - fee(q.price * sh) : NaN; const k = q.price ? +p.cost * (1 + MARGIN) / (q.price * sh) : NaN;
         return `<tr><td><a href="chart.html#${esc(p.code)}">${esc(p.name)} ${esc(p.code)}</a></td><td>${fmt(sh, 0)}</td><td>${fmt(avg)}</td><td>${fmt(q.price)}</td><td class="${cls(pl)}">${Number.isFinite(pl) ? fmt(pl, 0) : '—'}（${pct(pl / +p.cost)}）</td><td class="${k < 1.45 ? 'err' : ''}">${Number.isFinite(k) ? Math.round(k * 100) + '%' : '—'}</td><td><button class="ghost small" data-coverc="${esc(p.code)}" data-sh="${sh}">回補</button></td></tr>`; }).join('')}</table></div>
         <p class="muted small">放空是股價跌了才賺、漲了就賠，理論上虧損沒有上限。擔保維持率（保證金＋賣出所得 ÷ 現在市值）低於 130% 會被強制回補，大約是股價比你放空時漲了 46%。回測中沒有找到放空有效的訊號，網站不提供放空建議。</p></section>` : ''}
-      ${pending.length ? `<section class="block"><h2>舊的預約單</h2><div class="scroll"><table class="tbl mct"><tr><th>下單時間</th><th>股票</th><th>買賣</th><th>股數</th><th></th></tr>${pending.map(o => `<tr><td>${esc(new Date(o.created_at).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false }).slice(0, -3))}</td><td>${esc(o.name)} ${esc(o.code)}</td><td>${o.side === 'buy' ? '買' : '賣'}</td><td>${fmt(+o.shares, 0)}</td><td><button class="ghost small" data-cancel="${o.id}">取消</button></td></tr>`).join('')}</table></div></section>` : ''}
+      ${pending.length ? `<section class="block vtpend" id="vtpend"><h2>開盤預約單 <span class="count">${pending.length} 筆</span></h2><div class="scroll"><table class="tbl mct"><tr><th>下單時間</th><th>股票</th><th>買賣</th><th>股數</th><th>參考價</th><th>預估金額</th><th>成交</th><th></th></tr>${pending.map(o => { const amt = +o.price * +o.shares;
+        return `<tr><td>${esc(new Date(o.created_at).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false }).slice(0, -3))}</td><td>${esc(o.name)} ${esc(o.code)}</td><td>${o.side === 'buy' ? '<b class="upc">買</b>' : o.side === 'short' ? '<b class="dnc">放空</b>' : o.side === 'cover' ? '<b class="upc">回補</b>' : '<b class="dnc">賣</b>'}</td><td>${fmt(+o.shares, 0)}</td><td>${o.price ? fmt(+o.price) : '—'}</td><td>${o.price ? (o.side === 'buy' ? `保留 ${fmt(amt + fee(amt), 0)}` : o.side === 'sell' ? `約收回 ${fmt(amt - fee(amt) - Math.round(amt * 0.003), 0)}` : `約 ${fmt(amt, 0)}`) : '—'}</td><td class="small">${esc((/開盤預約單：(\d+\/\d+)/.exec(o.reason || '') || [])[1] || nxt())} 開盤價</td><td>${o.status === 'filling' ? '<span class="muted small">成交處理中</span>' : `<button class="ghost small" data-cancel="${o.id}">取消</button>`}</td></tr>`; }).join('')}</table></div>
+        <p class="muted small">收盤後到開盤前下的單，照規則在下個交易日（遇到休市順延）用<b>開盤價</b>成交；開盤漲停買不到、跌停賣不掉會自動取消，原因寫在交易紀錄。買單的錢先從可用現金保留（參考價＝下單時的最新成交價）；同一批先賣後買，賣單預估收回的錢可以拿來排買單。開盤價比參考價高、現金不夠時，改買買得起的股數（整張的單維持整張）。</p></section>` : ''}
 
       <section class="block"><h2>成績分析：照系統買點 vs 自己判斷</h2>
         ${sells.length ? `<div class="scroll"><table class="tbl mct"><tr><th>買進時是</th><th>已賣出</th><th>賺錢比例</th><th>損益合計</th></tr>${Object.entries(SIG).filter(([k]) => bySig[k]).map(([k, s]) => `<tr><td><span class="tag" style="background:${s[1]};color:#fff">${s[0]}</span></td><td>${bySig[k].n} 筆</td><td>${Math.round(bySig[k].w / bySig[k].n * 100)}%</td><td class="${cls(bySig[k].pnl)}">${fmt(bySig[k].pnl, 0)}</td></tr>`).join('')}</table></div>
           <p class="muted small">買進時系統有沒有出現買點，是下單當下自動記錄的。累積越多筆越準，可以看出自己的判斷和系統比起來如何。${bySig.real && A0.import && !A0.import.error ? `<br>「帶入的真實持股」以帶入那天的價格當成本；同樣這幾筆用你的真實成本算是 ${fmt(sells.filter(o => o.imported).reduce((a, o) => a + +(o.pnl_real || 0), 0), 0)} 元（只當參考，不算進模擬成績）。` : ''}</p>` : '<p class="muted">賣出幾筆之後，這裡會比較「照系統買點買的」和「自己判斷買的」各自賺賠。</p>'}
       </section>
 
-      <section class="block"><h2>交易紀錄</h2>${done.length || (S.orders || []).some(o => o.status === 'cancelled') ? `<div class="scroll"><table class="tbl mct"><tr><th>時間</th><th>股票</th><th>買賣</th><th>股數</th><th>成交價</th><th>費用</th><th>損益</th><th>當時</th><th>備註／說明</th></tr>${(S.orders || []).filter(o => o.status !== 'pending').map(o => { const s = o.side === 'buy' ? (SIG[o.signal || 'none'] || SIG.none) : null;
-        return `<tr class="${o.status === 'cancelled' ? 'dim' : ''}"><td>${esc(new Date(o.filled_at || o.created_at).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false }).slice(0, -3))}</td><td>${esc(o.name)} ${esc(o.code)}</td><td>${o.status === 'cancelled' ? '取消' : o.side === 'buy' ? '<b class="upc">買</b>' : o.side === 'short' ? '<b class="dnc">放空</b>' : o.side === 'cover' ? '<b class="upc">回補</b>' : '<b class="dnc">賣</b>'}</td><td>${fmt(+o.shares, 0)}</td><td>${o.price ? fmt(+o.price) : '—'}</td><td>${o.fee != null ? fmt(+o.fee + +(o.tax || 0), 0) : '—'}</td><td class="${cls(+o.pnl)}">${o.pnl != null ? fmt(+o.pnl, 0) : ''}${o.imported && o.pnl_real != null ? `<br><small class="muted" title="用你在券商的真實成本算的損益，只當參考">真實 ${fmt(+o.pnl_real, 0)}</small>` : ''}</td><td>${s ? `<span class="tag" style="background:${s[1]};color:#fff">${s[0]}</span>` : ''}</td><td class="muted">${esc([o.note, o.reason].filter(Boolean).join('｜'))}</td></tr>`; }).join('')}${impRows(A0)}</table></div>` : A0.import && A0.import.items ? `<div class="scroll"><table class="tbl mct"><tr><th>時間</th><th>股票</th><th>買賣</th><th>股數</th><th>成交價</th><th>費用</th><th>損益</th><th>當時</th><th>備註／說明</th></tr>${impRows(A0)}</table></div>` : '<p class="muted">還沒有交易。</p>'}</section>
+      <section class="block"><h2>交易紀錄</h2>${done.length || (S.orders || []).some(o => o.status === 'cancelled') ? `<div class="scroll"><table class="tbl mct"><tr><th>時間</th><th>股票</th><th>買賣</th><th>股數</th><th>成交價</th><th>費用</th><th>損益</th><th>當時</th><th>備註／說明</th></tr>${(S.orders || []).filter(o => o.status !== 'pending' && o.status !== 'filling').map(o => { const s = o.side === 'buy' ? (SIG[o.signal || 'none'] || SIG.none) : null; const opn = /開盤預約/.test(o.reason || '');
+        return `<tr class="${o.status === 'cancelled' ? 'dim' : ''}"><td>${esc(new Date(o.filled_at || o.created_at).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false }).slice(0, -3))}</td><td>${esc(o.name)} ${esc(o.code)}</td><td>${o.status === 'cancelled' ? '取消' : o.side === 'buy' ? '<b class="upc">買</b>' : o.side === 'short' ? '<b class="dnc">放空</b>' : o.side === 'cover' ? '<b class="upc">回補</b>' : '<b class="dnc">賣</b>'}${opn ? `<br><span class="tagpend">${o.status === 'cancelled' ? '開盤預約取消' : '開盤預約成交'}</span>` : ''}</td><td>${fmt(+o.shares, 0)}</td><td>${o.price && o.status !== 'cancelled' ? fmt(+o.price) : '—'}</td><td>${o.fee != null ? fmt(+o.fee + +(o.tax || 0), 0) : '—'}</td><td class="${cls(+o.pnl)}">${o.pnl != null ? fmt(+o.pnl, 0) : ''}${o.imported && o.pnl_real != null ? `<br><small class="muted" title="用你在券商的真實成本算的損益，只當參考">真實 ${fmt(+o.pnl_real, 0)}</small>` : ''}</td><td>${s ? `<span class="tag" style="background:${s[1]};color:#fff">${s[0]}</span>` : ''}</td><td class="muted">${esc([o.note, o.reason].filter(Boolean).join('｜'))}</td></tr>`; }).join('')}${impRows(A0)}</table></div>` : A0.import && A0.import.items ? `<div class="scroll"><table class="tbl mct"><tr><th>時間</th><th>股票</th><th>買賣</th><th>股數</th><th>成交價</th><th>費用</th><th>損益</th><th>當時</th><th>備註／說明</th></tr>${impRows(A0)}</table></div>` : '<p class="muted">還沒有交易。</p>'}</section>
 
       <section class="block"><h2>各期紀錄</h2><div class="scroll"><table class="tbl mct"><tr><th>期別</th><th>開始</th><th>結束</th><th>起始資金</th><th>結束資金</th><th>報酬</th>${S.admin ? '<th></th>' : ''}</tr>${(S.seasons || []).map(x => { const end = x.active ? total : x.end_total; const r = Number.isFinite(end) ? end / +x.start_cash - 1 : NaN;
         return `<tr><td>第 ${x.season} 期</td><td>${esc(String(x.started_at).slice(0, 10))}</td><td>${x.ended_at ? esc(String(x.ended_at).slice(0, 10)) : '進行中'}</td><td>${fmt(+x.start_cash, 0)}${x.imported && x.start_cash_real ? `<br><small class="muted" title="舊算法（帶入的持股用真實成本）">原本記 ${fmt(+x.start_cash_real, 0)}</small>` : ''}</td><td>${Number.isFinite(end) ? fmt(end, 0) + (x.active ? '<span class="muted small">（目前）</span>' : '') : '—'}</td><td class="${cls(r)}">${pct(r, 2)}</td>${S.admin ? `<td><button class="ghost small dangerlink" data-delseason="${x.id}" data-label="自己的第 ${x.season} 期">刪除</button></td>` : ''}</tr>`; }).join('')}</table></div>
@@ -212,18 +223,20 @@
   // 一鍵照做的試算（確認視窗顯示時、按下送出時各算一次）：先賣後買，費用和伺服器 shared/vtrade.js 一樣（手續費 0.1425% 最低 20 元、賣出證交稅 0.3%）
   //   跌停賣不掉：那筆的錢沒有進來，後面要靠它的買進改用實際現金重算（減少股數或跳過，寫清楚是因為哪一檔）
   //   漲停買不到：那筆原本要花的錢留在現金，不拿去買別檔
-  function ocPlan(L, Q) {
-    const POS = S.positions || []; const cash0 = +S.account.cash; let cash = cash0, budget = cash0; const n0 = POS.filter(p => +p.shares > 0).length; let n1 = n0, inS = 0, outB = 0; const lost = [];
+  //   開盤預約（收盤後預設）：現在的漲跌停不算（開盤時伺服器再判斷）；可用現金先扣掉已經保留給其他預約單的錢
+  function ocPlan(L, Q, when) {
+    const POS = S.positions || []; const lat = later(when); const R = RES(); const cash0 = +S.account.cash - R.out + (lat ? R.in : 0); let cash = cash0, budget = cash0; const n0 = POS.filter(p => +p.shares > 0).length; let n1 = n0, inS = 0, outB = 0; const lost = [];
     const rows = L.map(x => { const q = Q[x.code] || (S.quotes || {})[x.code] || {}; const px = q.price || q.prev || null; return { ...x, name: q.name || x.name, px, q, lim: limOf(q), sh0: x.sh }; });
     for (const r of rows.filter(r => r.fs === 'sell')) { const p = POS.find(y => y.code === r.code && +y.shares > 0);
-      if (!r.px) r.skip = '查不到成交價'; else if (r.lim.dn && r.px <= r.lim.dn) r.skip = `跌停（${fmt(r.lim.dn)}），賣不掉`; else if (!p || +p.shares < r.sh) r.skip = `模擬持股不夠（現在 ${p ? fmt(+p.shares, 0) : 0} 股）`;
+      const left = p ? +p.shares - (R.sell[r.code] || 0) : 0;
+      if (!r.px) r.skip = '查不到成交價'; else if (!lat && r.lim.dn && r.px <= r.lim.dn) r.skip = `跌停（${fmt(r.lim.dn)}），賣不掉`; else if (!p || left < r.sh) r.skip = `模擬持股不夠（現在 ${p ? fmt(+p.shares, 0) : 0} 股${R.sell[r.code] ? `，其中 ${fmt(R.sell[r.code], 0)} 股已經有預約賣單` : ''}）`;
       if (r.skip) { if (r.px) lost.push(r.name); continue; } r.amt = r.px * r.sh; r.fee = fee(r.amt); r.tax = Math.round(r.amt * 0.003); r.net = r.amt - r.fee - r.tax; cash += r.net; budget += r.net; inS += r.net; if (+p.shares === r.sh) n1--; }
     for (const r of rows.filter(r => r.fs === 'buy')) {
       if (!r.px) { r.skip = '查不到成交價'; continue; }
-      if (r.lim.up && r.px >= r.lim.up) { r.skip = `漲停（${fmt(r.lim.up)}），買不到；這筆的錢留在現金`; budget -= r.px * r.sh + fee(r.px * r.sh); continue; } // 漲停那筆的錢不拿去買別檔
+      if (!lat && r.lim.up && r.px >= r.lim.up) { r.skip = `漲停（${fmt(r.lim.up)}），買不到；這筆的錢留在現金`; budget -= r.px * r.sh + fee(r.px * r.sh); continue; } // 漲停那筆的錢不拿去買別檔
       const cost = sh => sh * r.px + fee(sh * r.px); let sh = r.sh;
       if (cost(sh) > Math.min(cash, budget)) { const can = Math.max(0, Math.min(cash, budget)); sh = Math.floor(can / (r.px * (1 + 0.001425))); while (sh > 0 && cost(sh) > can) sh--;
-        const why = lost.length ? `因為 ${lost.join('、')} 跌停賣不掉，錢不夠` : '現金不夠';
+        const why = lost.length ? `因為 ${lost.join('、')} 跌停賣不掉，錢不夠` : R.out ? '可用現金不夠（有一部分保留給之前的預約單）' : '現金不夠';
         if (sh < 1) { r.skip = `${why}（要 ${fmt(cost(r.sh), 0)}，剩 ${fmt(Math.max(0, Math.min(cash, budget)), 0)}）`; continue; }
         r.note = `${why}，改買 ${lotTxt(sh)}（原本 ${lotTxt(r.sh)}）`; r.sh = sh; }
       r.amt = r.px * r.sh; r.fee = fee(r.amt); r.tax = 0; r.net = r.amt + r.fee; cash -= r.net; budget -= r.net; outB += r.net; if (!POS.some(y => y.code === r.code && +y.shares > 0)) n1++; }
@@ -238,35 +251,40 @@
     if (OCBUSY) return; const P = S.pulse; if (!P || P.error) return; const O = (P.mentor && P.mentor.order) || null; const L = OrdUI.todo(P, REFON); if (!L.length) return;
     OCBUSY = true; const btn = $('#vtOneClick'); if (btn) { btn.disabled = true; btn.textContent = '計算中…'; }
     try {
-      const A = ocPlan(L, await ocQuotes(L)); const done = ocDone(O), how = S.marketOpen ? '盤中即時價' : '最新成交價（收盤後是今天最後一筆）';
+      OCWHEN = 'open'; const W0 = S.marketOpen ? 'now' : 'open'; const Q0 = await ocQuotes(L);
+      let A = ocPlan(L, Q0, W0); const done = ocDone(O), how = S.marketOpen ? '盤中即時價' : '最新成交價（收盤後是今天最後一筆）';
       // 一筆一張小卡（手機不用左右捲）：股票＋買賣＋股數／價格＋金額或「會跳過」／原因
       const tr = r => `<div class="ocr${r.skip ? ' dim' : ''}"><div class="ocr1"><span>${r.fs === 'sell' ? '<b class="dnc">賣</b>' : '<b class="upc">買</b>'} <b>${esc(r.name)}</b> <span class="muted">${esc(r.code)}</span></span><b>${lotTxt(r.skip ? r.sh0 : r.sh)}</b></div>
         <div class="ocr2"><span class="muted">${esc(r.src)}：${esc(r.why || '')}</span><span>${r.px ? `約 ${fmt(r.px)}` : '—'}${r.skip ? '' : `｜${fmt(r.amt, 0)} 元<span class="muted">（費 ${fmt(r.fee, 0)}${r.tax ? `＋稅 ${fmt(r.tax, 0)}` : ''}）</span>`}</span></div>
         ${r.note ? `<div class="ocr3 ordwarn">${esc(r.note)}</div>` : ''}${r.skip ? `<div class="ocr3"><b class="err">會跳過</b>：${esc(r.skip)}</div>` : ''}</div>`;
-      const html = `${done ? `<p class="err small">這份建議（${esc(O ? O.d : '')} 收盤）在 ${esc(done.at)} 已經照做過一次，再送出會再下一次單。</p>` : ''}
-        <p class="small"><b>成交方式：</b>模擬帳戶沒有預約單，按「確認送出」就用${how}<b>馬上成交，不是等明天開盤</b>。下面的價格是現在查到的，按送出時會再查一次價格、再檢查一次漲跌停，實際以送出當下為準。順序是先賣後買，賣出的錢可以拿來買；跌停賣不掉、漲停買不到的不會送出（漲停那筆的錢留在現金，不會拿去買別檔）。</p>
+      const mk = (A, w) => `${done ? `<p class="err small">這份建議（${esc(O ? O.d : '')} 收盤）在 ${esc(done.at)} 已經照做過一次，再送出會再下一次單。</p>` : ''}
+        ${S.marketOpen ? `<p class="small"><b>成交方式：</b>盤中，按「確認送出」就用${how}<b>馬上成交</b>。下面的價格是現在查到的，按送出時會再查一次價格、再檢查一次漲跌停，實際以送出當下為準。順序是先賣後買，賣出的錢可以拿來買；跌停賣不掉、漲停買不到的不會送出（漲停那筆的錢留在現金，不會拿去買別檔）。</p>`
+          : `${whenHtml('ocwhen', w)}${w !== 'now' ? `<p class="small"><b>${nxt()} 開盤成交（預設，照規則）：</b>按「確認送出」會變成一批<b>開盤預約單</b>，${nxt()} 用開盤價成交（先賣後買，賣出的錢可以拿來買）；開盤漲停買不到、跌停賣不掉的會自動取消，送出後也可以在「開盤預約單」取消。下面的價格是現在的最新成交價，只當參考，實際以開盤價為準。</p>`
+            : `<p class="small"><b>現在成交：</b>按「確認送出」就用${how}<b>馬上成交，不是等明天開盤</b>。按送出時會再查一次價格、再檢查一次漲跌停。順序是先賣後買；現在跌停賣不掉、漲停買不到的不會送出（漲停那筆的錢留在現金，不會拿去買別檔）。</p>`}`}
         <div class="ocl">${A.rows.filter(r => r.fs === 'sell').concat(A.rows.filter(r => r.fs === 'buy')).map(tr).join('')}</div>
         <table class="tbl vtconf occsum"><tr><td>賣出收回</td><td><b>${fmt(A.inS, 0)}</b> 元（已扣手續費、證交稅）</td></tr><tr><td>買進花費</td><td><b>${fmt(A.outB, 0)}</b> 元（含手續費）</td></tr>
           <tr><td>現金</td><td>${fmt(A.cash0, 0)} → <b>${fmt(A.cash, 0)}</b> 元</td></tr><tr><td>持股檔數</td><td>${A.n0} → <b>${A.n1}</b> 檔</td></tr></table>
         ${A.rows.some(r => r.skip) ? `<p class="small">標「會跳過」的 ${A.rows.filter(r => r.skip).length} 筆不會送出。</p>` : ''}
         <p class="muted small">轉成急跌持股的不賣也不重買；「參考（不是照規則買的持股）」只有你勾的才列進來；「偏集中」「風險提醒」、盤中還沒收盤確認的賣點只是提醒，沒有列進來。這是模擬投資（虛擬資金），不會動到真的錢和真實持股。照規則算出來的提示，不是針對你個人的投資建議。</p>`;
-      if (!A.go.length) { await ask('一鍵照導師建議做', html + '<p><b>這次沒有可以送出的單。</b></p>', '知道了', false, { wide: true, single: true }); return; }
-      if (!await ask(`確認送出 ${A.go.length} 筆模擬單？`, html, '確認送出', false, { wide: true })) return;
+      if (!A.go.length) { await ask('一鍵照導師建議做', mk(A, W0) + '<p><b>這次沒有可以送出的單。</b></p>', '知道了', false, { wide: true, single: true }); return; }
+      // 收盤後在視窗裡改「成交方式」：用同一份報價重算、就地重畫清單（現在成交才看得到現在的漲跌停）
+      OCRE = w => { A = ocPlan(L, Q0, w); const bd = document.querySelector('.vtmodal .vtbody'); if (bd) bd.innerHTML = mk(A, w); const h = document.querySelector('.vtmodal h3'); if (h) h.textContent = `確認送出 ${A.go.length} 筆模擬單？`; };
+      const go = await ask(`確認送出 ${A.go.length} 筆模擬單？`, mk(A, W0), '確認送出', false, { wide: true }); OCRE = null; if (!go || !A.go.length) return;
       if (btn) btn.textContent = '送出中…';
       // 按下送出時再查一次價格、再算一次（中間價格可能變）；和視窗不一樣的地方寫在結果裡
-      const B = ocPlan(L, await ocQuotes(L, true)); const diff = [];
+      const W = S.marketOpen ? 'now' : OCWHEN; const B = ocPlan(L, await ocQuotes(L, true), W); const diff = [];
       for (const r of B.rows) { const a = A.rows.find(x => x.fs === r.fs && x.code === r.code); if (!a) continue;
         if (!a.skip && r.skip) diff.push(`${r.name}：送出時${r.skip}，這筆沒有送出`); else if (a.skip && !r.skip) diff.push(`${r.name}：視窗裡是「會跳過」，送出時已經可以${r.fs === 'sell' ? '賣' : '買'}，但沒有經過你確認，所以也沒有送出`);
         else if (!a.skip && !r.skip && a.sh !== r.sh) diff.push(`${r.name}：送出時改成 ${lotTxt(r.sh)}（視窗是 ${lotTxt(a.sh)}）${r.note ? '，' + r.note : ''}`); }
       const okSet = new Set(A.go.map(r => r.fs + r.code)); const res = [];
       for (const r of B.go.filter(r => okSet.has(r.fs + r.code))) { // 一筆一筆送（先賣後買），每一筆照模擬帳戶原本的下單規則成交（伺服器也會再擋一次漲跌停、現金不夠）
-        try { const j = await api('POST', { action: 'order', code: r.code, side: r.fs, shares: r.sh, note: '一鍵照導師建議' + (r.why === '急跌買進' ? '（急跌買進）' : r.ref ? '（參考，自己勾的）' : '') }); res.push({ r, ok: true, o: j.order }); }
+        try { const j = await api('POST', { action: 'order', code: r.code, side: r.fs, shares: r.sh, when: W, note: '一鍵照導師建議' + (r.why === '急跌買進' ? '（急跌買進）' : r.ref ? '（參考，自己勾的）' : '') }); res.push({ r, ok: true, o: j.order, pend: j.pending, day: j.day }); }
         catch (e) { res.push({ r, ok: false, err: e.message || String(e) }); } }
       try { localStorage.setItem(ocKey(O), JSON.stringify({ at: nowT().hm, n: res.filter(x => x.ok).length })); } catch (e) {}
       OCBUSY = false; await load(true);
-      await ask('一鍵照導師建議：結果', `${diff.length ? `<p class="small ordwarn"><b>送出時和確認視窗不一樣：</b><br>${diff.map(esc).join('<br>')}</p>` : ''}<div class="scroll"><table class="tbl occ occr"><tr><th>股票</th><th>買賣</th><th>股數</th><th>結果</th></tr>${res.map(x => `<tr><td>${esc(x.r.name)} <span class="muted">${esc(x.r.code)}</span></td><td>${x.r.fs === 'sell' ? '賣' : '買'}</td><td>${lotTxt(x.r.sh)}</td><td>${x.ok ? `✅ 成交 ${fmt(+x.o.price)}` : `<span class="err">❌ ${esc(x.err)}</span>`}</td></tr>`).join('')}</table></div>
-        <p class="small">成功 ${res.filter(x => x.ok).length} 筆、失敗 ${res.filter(x => !x.ok).length} 筆。現在現金 <b>${fmt(+S.account.cash, 0)}</b> 元。交易紀錄的備註寫「一鍵照導師建議」。</p>`, '知道了', false, { wide: true, single: true });
-    } finally { OCBUSY = false; const b = $('#vtOneClick'); if (b && b.disabled) rerenderToday(); }
+      await ask('一鍵照導師建議：結果', `${diff.length ? `<p class="small ordwarn"><b>送出時和確認視窗不一樣：</b><br>${diff.map(esc).join('<br>')}</p>` : ''}<div class="scroll"><table class="tbl occ occr"><tr><th>股票</th><th>買賣</th><th>股數</th><th>結果</th></tr>${res.map(x => `<tr><td>${esc(x.r.name)} <span class="muted">${esc(x.r.code)}</span></td><td>${x.r.fs === 'sell' ? '賣' : '買'}</td><td>${lotTxt(x.r.sh)}</td><td>${x.ok ? x.pend ? `🕘 已預約，${md(x.day)} 開盤價成交` : `✅ 成交 ${fmt(+x.o.price)}` : `<span class="err">❌ ${esc(x.err)}</span>`}</td></tr>`).join('')}</table></div>
+        <p class="small">${res.some(x => x.pend) ? `已預約 ${res.filter(x => x.ok && x.pend).length} 筆（${nxt()} 開盤成交，列在「開盤預約單」，可以取消）、` : ''}成功 ${res.filter(x => x.ok).length} 筆、失敗 ${res.filter(x => !x.ok).length} 筆。現在現金 <b>${fmt(+S.account.cash, 0)}</b> 元。交易紀錄的備註寫「一鍵照導師建議」。</p>`, '知道了', false, { wide: true, single: true });
+    } finally { OCBUSY = false; OCRE = null; const b = $('#vtOneClick'); if (b && b.disabled) rerenderToday(); }
   }
 
   let TD = null, TDL = false;
@@ -337,7 +355,7 @@
     const lim = bs && TQ.limitUp && TQ.price >= TQ.limitUp ? '<b class="err">漲停中，買不到</b>｜' : !bs && TQ.limitDown && TQ.price <= TQ.limitDown ? '<b class="err">跌停中，賣不掉</b>｜' : '';
     if (T.side === 'short' || T.side === 'cover') { const sp = pos && +pos.shares < 0 ? -pos.shares : 0; const N = amt - fee(amt) - Math.round(amt * 0.003) - Math.round(amt * BORROW);
       el.innerHTML = `${lim}<b>${esc(TQ.name)} ${esc(T.code)}</b> 現價 <b class="${cls(chg)}">${fmt(TQ.price)}</b>（${pct(chg, 2)}）｜${fmt(sh, 0)} 股約 ${fmt(amt, 0)} 元｜${T.side === 'short' ? `要付保證金約 <b>${fmt(N * MARGIN, 0)}</b> 元（九成），扣手續費、證交稅、借券費 0.08%｜現金 ${fmt(+S.account.cash, 0)}` : `目前放空 ${fmt(sp, 0)} 股`}`; return; }
-    el.innerHTML = `${lim}<b>${esc(TQ.name)} ${esc(T.code)}</b> 現價 <b class="${cls(chg)}">${fmt(TQ.price)}</b>（${pct(chg, 2)}）｜${fmt(sh, 0)} 股約 <b>${fmt(amt, 0)}</b> 元，手續費約 ${fmt(fee(amt), 0)}${T.side === 'sell' ? `、證交稅約 ${fmt(Math.round(amt * 0.003), 0)}` : ''} 元｜${S.marketOpen ? '現在下單用即時價馬上成交' : '現在下單用最新成交價（最後一筆）馬上成交'}${T.side === 'sell' ? `｜持有 ${pos ? fmt(+pos.shares, 0) : 0} 股` : `｜現金 ${fmt(+S.account.cash, 0)}`}`;
+    el.innerHTML = `${lim}<b>${esc(TQ.name)} ${esc(T.code)}</b> 現價 <b class="${cls(chg)}">${fmt(TQ.price)}</b>（${pct(chg, 2)}）｜${fmt(sh, 0)} 股約 <b>${fmt(amt, 0)}</b> 元，手續費約 ${fmt(fee(amt), 0)}${T.side === 'sell' ? `、證交稅約 ${fmt(Math.round(amt * 0.003), 0)}` : ''} 元｜${S.marketOpen ? '現在下單用即時價馬上成交' : later(T.when) ? `<b>${nxt()} 開盤價成交</b>（現價只當參考）` : '現在下單用最新成交價（最後一筆）馬上成交'}${T.side === 'sell' ? `｜持有 ${pos ? fmt(+pos.shares, 0) : 0} 股` : `｜現金 ${fmt(+S.account.cash, 0)}`}`;
   }
   async function submit() {
     const msg = $('#tmsg'); if (!T.code) { msg.textContent = '請先輸入股票'; return; }
@@ -352,27 +370,29 @@
       const ok2 = await ask(`確認${SIDE[T.side][0]}？`, `<table class="tbl vtconf"><tr><td>股票</td><td><b>${esc(TQ ? TQ.name : '')} ${esc(T.code)}</b></td></tr>
         <tr><td>${SIDE[T.side][1]}</td><td><b>${fmt(sh, 0)} 股</b></td></tr><tr><td>參考價</td><td>${px ? fmt(px) : '—'}</td></tr>
         ${T.side === 'short' ? `<tr><td>保證金</td><td><b>${fmt(N * MARGIN, 0)}</b> 元（先從現金扣，回補時退回）</td></tr><tr><td>費用</td><td>手續費、證交稅、借券費約 ${fmt(amt - N, 0)} 元</td></tr>` : `<tr><td>這次回補損益</td><td class="${cls(pl)}"><b>${Number.isFinite(pl) ? fmt(pl, 0) : '—'}</b> 元（約）</td></tr><tr><td>回補後還放空</td><td>${fmt(Math.max(0, sp - sh), 0)} 股</td></tr>`}
-        ${T.note ? `<tr><td>備註</td><td>${esc(T.note)}</td></tr>` : ''}</table>${T.side === 'short' ? '<p class="err small">放空是股價跌了才賺；漲了就賠，而且理論上虧損沒有上限。股價漲約 46% 會被強制回補。回測中沒有找到有效的放空訊號。</p>' : ''}<p class="muted small">這是模擬投資，不會動到真的錢。</p>`, T.side === 'short' ? '確認放空' : '確認回補', T.side === 'short');
+        ${T.note ? `<tr><td>備註</td><td>${esc(T.note)}</td></tr>` : ''}</table>${T.side === 'short' ? '<p class="err small">放空是股價跌了才賺；漲了就賠，而且理論上虧損沒有上限。股價漲約 46% 會被強制回補。回測中沒有找到有效的放空訊號。</p>' : ''}${later(T.when) ? `<p class="small">🕘 <b>開盤預約單</b>：${nxt()} 開盤價成交（現價只當參考；開盤${T.side === 'short' ? '跌停賣不掉' : '漲停買不到'}會取消）。</p>` : ''}<p class="muted small">這是模擬投資，不會動到真的錢。</p>`, (later(T.when) ? '預約' : '確認') + (T.side === 'short' ? '放空' : '回補'), T.side === 'short');
       if (!ok2) { msg.textContent = '已取消，沒有下單。'; return; }
       $('#tgo').disabled = true; msg.textContent = '送出中…';
-      try { const r = await api('POST', { action: 'order', code: T.code, side: T.side, shares: sh, note: T.note }); T.note = ''; await load(true); $('#tmsg').innerHTML = `✅ 已成交：${SIDE[T.side][1]} ${esc(r.order.name)} ${fmt(sh, 0)} 股 @ ${fmt(+r.order.price)}`; }
+      try { const r = await api('POST', { action: 'order', code: T.code, side: T.side, shares: sh, note: T.note, when: T.when }); T.note = ''; await load(true); $('#tmsg').innerHTML = doneMsg(r, sh); }
       catch (e) { msg.innerHTML = `<span class="err">${esc(e.message)}</span>`; } finally { const b = $('#tgo'); if (b) b.disabled = false; }
       return;
     }
     const ok = await ask(`確認${buy ? '模擬買進' : '模擬賣出'}？`, `<table class="tbl vtconf">
       <tr><td>股票</td><td><b>${esc(TQ ? TQ.name : '')} ${esc(T.code)}</b></td></tr>
       <tr><td>${buy ? '買進' : '賣出'}</td><td><b class="${buy ? 'upc' : 'dnc'}">${fmt(sh, 0)} 股</b>${sh % 1000 === 0 ? `（${sh / 1000} 張）` : '（零股）'}</td></tr>
-      <tr><td>參考價</td><td>${px ? fmt(px) : '—'}（${S.marketOpen ? '盤中即時價' : '最新成交價'}，實際以送出當下為準）</td></tr>
+      <tr><td>${later(T.when) ? '成交' : '參考價'}</td><td>${later(T.when) ? `<b>${nxt()} 開盤價</b>（開盤預約單）<br><span class="muted small">參考價 ${px ? fmt(px) : '—'}（最新成交價）；開盤${buy ? '漲停買不到' : '跌停賣不掉'}會自動取消</span>` : `${px ? fmt(px) : '—'}（${S.marketOpen ? '盤中即時價' : '最新成交價'}，實際以送出當下為準）`}</td></tr>
       <tr><td>${buy ? '約需付' : '約可拿回'}</td><td><b>${Number.isFinite(cost) ? fmt(cost, 0) : '—'}</b> 元（含手續費${buy ? '' : '、證交稅'}）</td></tr>
       <tr><td>${buy ? '買後現金' : '賣後持有'}</td><td>${buy ? (Number.isFinite(cost) ? fmt(+S.account.cash - cost, 0) + ' 元' : '—') : fmt(Math.max(0, (pos ? +pos.shares : 0) - sh), 0) + ' 股'}</td></tr>
-      ${T.note ? `<tr><td>備註</td><td>${esc(T.note)}</td></tr>` : ''}</table><p class="muted small">這是模擬投資，用虛擬資金，不會動到真的錢和真實持股。</p>`, buy ? '確認買進' : '確認賣出');
+      ${T.note ? `<tr><td>備註</td><td>${esc(T.note)}</td></tr>` : ''}</table>${buy && RES().out ? `<p class="small muted">已有開盤預約買單保留 ${fmt(RES().out, 0)} 元。</p>` : ''}<p class="muted small">這是模擬投資，用虛擬資金，不會動到真的錢和真實持股。</p>`, (later(T.when) ? '預約' : '確認') + (buy ? '買進' : '賣出'));
     if (!ok) { msg.textContent = '已取消，沒有下單。'; return; }
     $('#tgo').disabled = true; msg.textContent = '送出中…';
-    try { const r = await api('POST', { action: 'order', code: T.code, side: T.side, shares: sh, note: T.note }); msg.innerHTML = r.filled || true ? `✅ 已成交：${r.order.side === 'buy' ? '買進' : '賣出'} ${esc(r.order.name)} ${fmt(sh, 0)} 股 @ ${fmt(+r.order.price)}` : `🕘 已送出預約單，下個交易日開盤價成交`; T.note = ''; await load(true); $('#tmsg').innerHTML = msg.innerHTML; }
+    try { const r = await api('POST', { action: 'order', code: T.code, side: T.side, shares: sh, note: T.note, when: T.when }); msg.innerHTML = doneMsg(r, sh); T.note = ''; await load(true); $('#tmsg').innerHTML = msg.innerHTML; }
     catch (e) { msg.innerHTML = `<span class="err">${esc(e.message)}</span>`; }
     finally { const b = $('#tgo'); if (b) b.disabled = false; }
   }
 
+  function doneMsg(r, sh) { const o = r.order || {};
+    return r.pending ? `🕘 已預約：${SIDE[o.side] ? SIDE[o.side][1] : ''} ${esc(o.name)} ${fmt(sh, 0)} 股，<b>${md(r.day)} 開盤價成交</b>（列在下面「開盤預約單」，可以取消）` : `✅ 已成交：${SIDE[o.side] ? SIDE[o.side][1] : ''} ${esc(o.name)} ${fmt(sh, 0)} 股 @ ${fmt(+o.price)}`; }
   // 資產曲線（模擬 vs 加權同額）
   function drawEq() {
     const el = $('#eqc'); if (!el) return; const E = (S.equity || []).filter(e => +e.total > 0); if (E.length < 2) return;
@@ -394,7 +414,7 @@
     const realized = (S.orders || []).filter(o => o.status === 'filled' && (o.side === 'sell' || o.side === 'cover')).reduce((a, o) => a + +o.pnl, 0);
     return { cash: +A0.cash, start: +A0.start_cash, total: +A0.cash + val, short, realized, imp: A0.import || null }; }
   async function start() {
-    try { const s = JSON.parse(sessionStorage.getItem('vtT')); if (s && !pre.get('buy') && !pre.get('sell')) T = { ...T, ...s }; } catch (e) {}
+    try { const s = JSON.parse(sessionStorage.getItem('vtT')); if (s && !pre.get('buy') && !pre.get('sell')) T = { ...T, ...s, when: 'open' }; } catch (e) {}
     STOCKS = await cachedStocks(() => all(() => sb.from('stocks').select('code,name,market').order('code'))).catch(() => []);
     OrdUI.pxBind({ get: pxFetch, auto: true });
     PaperHold.init({ sb, positions: () => (S && S.positions) || [], quotes: () => (S && S.quotes) || {}, sell: sellc, sig: SIG, account: acctSum, advice: code => { const P = S && S.pulse; if (!P) return undefined; const M = P.mentor; return M ? (M.rows.find(r => r.code === code) || null) : null; } }); // 持股卡片的規則標籤以導師的結論為準

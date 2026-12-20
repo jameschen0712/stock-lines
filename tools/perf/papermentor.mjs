@@ -13,6 +13,8 @@ const root = path.resolve(process.argv[2] || process.cwd()), OUT = process.argv[
 fs.mkdirSync(OUT, { recursive: true });
 const m = await startMock({ root, net: { rtt: 5, bw: 1e9, lines: { cold: 10, hot: 5 }, sb: 5, sbBig: 5, stat: 1, api: 5 } });
 let fails = 0; const ok = (c, msg) => { console.log((c ? '  ✓ ' : '  ✗ ') + msg); if (!c) fails++; };
+// 收盤後跑測試時，一鍵照做的確認視窗預設是「開盤預約單」：這裡測的是馬上成交（漲跌停會跳過、現金數字），所以改選「現在用最新成交價成交」（盤中沒有這個選項）
+const nowMode = async p => { const r = await p.$('.vtmodal input[name="ocwhen"][value="now"]'); if (r) { await r.click(); await p.waitForTimeout(300); } };
 
 // ---------- 假資料庫（vt_*、positions、settings）：疊在 mock.mjs 的 fetch 上面 ----------
 const DB = { vt_accounts: [], vt_positions: [], vt_orders: [], vt_equity: [], vt_admins: [], positions: [], settings: [] }; let ID = 100;
@@ -157,12 +159,12 @@ console.log('大盤全賣＋急跌買進同時（轉成急跌持股、參考、�
     await (await p.$('#vttoday')).screenshot({ path: `${OUT}/paper_stop120dip_${WD}.png` }); await (await p.$('#phold')).screenshot({ path: `${OUT}/paper_stop120dip_cards_${WD}.png` });
     // 一鍵照做：轉成急跌持股不在裡面、參考預設不勾；勾了才列進確認視窗
     const btn0 = await p.$eval('#vtOneClick', e => e.textContent);
-    await p.click('#vtOneClick'); await p.waitForSelector('.vtmodal .ocl', { timeout: 30000 }); await p.waitForTimeout(300);
+    await p.click('#vtOneClick'); await p.waitForSelector('.vtmodal .ocl', { timeout: 30000 }); await nowMode(p); await p.waitForTimeout(300);
     let mt = await p.$eval('.vtmodal', e => e.innerText); fs.writeFileSync(`${OUT}/oneclick_todip_${WD}.txt`, mt); await (await p.$('.vtbox')).screenshot({ path: `${OUT}/oneclick_todip_${WD}.png` });
     ok(!mt.includes(toDip.name) && !mt.includes(ref.name) && /轉成急跌持股的不賣也不重買/.test(mt), `[${WD}] 一鍵照做確認視窗：沒有 ${toDip.name}（轉成急跌）、沒有 ${ref.name}（參考預設不勾）`);
     await p.click('.vtmodal [data-x="0"]'); await p.waitForTimeout(200);
     await p.click(`#vttoday [data-ocref="${ref.code}"]`); await p.waitForTimeout(400); const btn1 = await p.$eval('#vtOneClick', e => e.textContent);
-    await p.click('#vtOneClick'); await p.waitForSelector('.vtmodal .ocl', { timeout: 30000 }); await p.waitForTimeout(300);
+    await p.click('#vtOneClick'); await p.waitForSelector('.vtmodal .ocl', { timeout: 30000 }); await nowMode(p); await p.waitForTimeout(300);
     mt = await p.$eval('.vtmodal', e => e.innerText); fs.writeFileSync(`${OUT}/oneclick_refsell_${WD}.txt`, mt); await (await p.$('.vtbox')).screenshot({ path: `${OUT}/oneclick_refsell_${WD}.png` });
     const n0 = +((btn0.match(/賣 (\d+) 筆/) || [])[1] || 0), n1 = +((btn1.match(/賣 (\d+) 筆/) || [])[1] || 0);
     ok(mt.includes(ref.name) && /參考（你勾的）/.test(mt) && n1 === n0 + 1 && !mt.includes(toDip.name), `[${WD}] 勾了 ${ref.name}：按鈕賣 ${n0} → ${n1} 筆，確認視窗列出「參考（你勾的）」`);
@@ -227,7 +229,7 @@ for (const WD of (ONLY === "watch" || ONLY === "price" ? [] : [375, 1280])) { pl
   SC.up = new Set([buys[0]]); SC.dn = new Set(sells[1] ? [sells[1]] : []); const LUc = buys[0], LDc = sells[1] || null;
   await p.evaluate(() => OrdUI.pxReset()); // 網頁上那份報價快取（15 秒內確認視窗直接用）：情境換了價格，等同快取過期
   const cash0 = +DB.vt_accounts[0].cash, n0 = DB.vt_positions.filter(x => +x.shares > 0).length;
-  await p.click('#vtOneClick'); await p.waitForSelector('.vtmodal .ocl', { timeout: 30000 }); await p.waitForTimeout(300);
+  await p.click('#vtOneClick'); await p.waitForSelector('.vtmodal .ocl', { timeout: 30000 }); await nowMode(p); await p.waitForTimeout(300);
   const mt = await p.$eval('.vtmodal', e => e.innerText);
   await (await p.$('.vtbox')).screenshot({ path: `${OUT}/oneclick_confirm_${WD}.png` });
   ok(/會跳過/.test(mt) && /漲停/.test(mt) && (!LDc || /跌停/.test(mt)), `[${WD}] 確認視窗標出漲停／跌停「會跳過」`);
@@ -236,7 +238,7 @@ for (const WD of (ONLY === "watch" || ONLY === "price" ? [] : [375, 1280])) { pl
   // 取消：什麼都不變
   await p.click('.vtmodal [data-x="0"]'); await p.waitForTimeout(300);
   ok(NEWO().length === 0 && +DB.vt_accounts[0].cash === cash0, `[${WD}] 按取消：沒有下單、現金不變`);
-  await p.click('#vtOneClick'); await p.waitForSelector('.vtmodal .ocl'); await p.waitForTimeout(200);
+  await p.click('#vtOneClick'); await p.waitForSelector('.vtmodal .ocl'); await nowMode(p); await p.waitForTimeout(200);
   await p.click('.vtmodal [data-x="1"]');
   const locked = await p.$eval('#vtOneClick', e => e.disabled).catch(() => null);
   await p.waitForFunction(() => /結果/.test((document.querySelector('.vtmodal h3') || {}).textContent || ''), null, { timeout: 60000 }); await p.waitForTimeout(300);
@@ -265,7 +267,7 @@ for (const WD of (ONLY === "watch" || ONLY === "price" ? [] : [375, 1280])) { pl
   const { p, ctx } = await page(WD); await waitPaper(p);
   const buys = await p.$$eval('#vttoday .ord [data-fs=buy]', a => a.map(e => ({ code: e.dataset.fill, sh: +e.dataset.sh }))); const sells = await p.$$eval('#vttoday [data-fill][data-fs=sell]', a => a.map(e => e.dataset.fill));
   const A = sells[0], C = buys[0], B = buys[1], D = buys[2]; SC.dn = new Set([A]); SC.up = new Set([C.code]); await new Promise(r => setTimeout(r, 2500)); await p.evaluate(() => OrdUI.pxReset());
-  await p.click('#vtOneClick'); await p.waitForSelector('.vtmodal .ocl', { timeout: 30000 }); await p.waitForTimeout(300);
+  await p.click('#vtOneClick'); await p.waitForSelector('.vtmodal .ocl', { timeout: 30000 }); await nowMode(p); await p.waitForTimeout(300);
   const mt = await p.$eval('.vtmodal', e => e.innerText); fs.writeFileSync(`${OUT}/oneclick_chain_confirm_${WD}.txt`, mt); await (await p.$('.vtbox')).screenshot({ path: `${OUT}/oneclick_chain_confirm_${WD}.png` });
   ok(new RegExp(`測試${A}[\\s\\S]*跌停[\\s\\S]*賣不掉`).test(mt) && new RegExp(`測試${C.code}[\\s\\S]*漲停[\\s\\S]*買不到`).test(mt), `[${WD}] A ${A} 跌停會跳過、C ${C.code} 漲停會跳過`);
   ok(new RegExp(`因為 測試${A} 跌停賣不掉`).test(mt), `[${WD}] 靠 A 的錢買的那幾筆寫「因為 測試${A} 跌停賣不掉」（${(mt.match(/因為 [^\n]*/) || [''])[0].slice(0, 60)}）`);

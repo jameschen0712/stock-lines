@@ -2,12 +2,14 @@
 //   GET              → 我的模擬帳戶（目前這一期）：現金、持股（含即時價與病歷卡）、委託、每日資產、各期成績
 //   GET ?all=1       → 管理者：所有學員目前這一期的成績
 //   POST {action:'open', start_cash}           → 開新的一期（舊的一期保留成紀錄）
-//   POST {action:'order', code, side, shares, note} → 下單：盤中即時價成交；盤後成為預約單，下個交易日開盤價成交
+//   POST {action:'order', code, side, shares, note, when} → 下單：盤中即時價成交；
+//        平日 13:30 收盤後到下個交易日 09:00 前（含週末、假日）預設成為「開盤預約單」，下個交易日開盤價成交（shared/vtrade.js processPending）；
+//        when:'now' → 不等開盤，現在用最新成交價成交。預約單的錢、要賣的股數先保留（reserveOf），避免超買、超賣。
 //   POST {action:'cancel', id}                 → 取消預約單
 // 需要 Cloudflare 環境變數 SUPABASE_SERVICE_KEY（由網站管理者自己填）。使用者只能讀自己的資料，寫入一律經過這裡。
 import * as Y from '../../shared/yahoo.js';
 import { getUser } from '../../shared/edgeauth.js';
-import { vdb, taipei, marketOpen, fill, processPending, signalOf, snapshot, fee, posValue, keepRatio, KEEP, limits } from '../../shared/vtrade.js';
+import { vdb, taipei, marketOpen, fill, processPending, signalOf, snapshot, fee, tax, posValue, keepRatio, KEEP, limits, reserveOf, targetDay, MARGIN, BORROW } from '../../shared/vtrade.js';
 import { checkup } from '../../shared/gather.js';
 import stats from '../../web/data/stats.json';
 import { PLAN_SEL } from '../../shared/order.js';
@@ -99,12 +101,15 @@ export async function onRequestGet({ request, env, waitUntil }) {
     if (!acct) return json({ account: null, seasons, now, admin: adm.length > 0 });
     // 帶入真實持股的期別：讀取時把成本換成帶入那天的價格（不改資料庫；shared/vimport.js）
     let IMP = loadImports(D, Y, seasons).catch(() => new Map());
-    const [pos, orders, equity] = await Promise.all([
+    let [pos, orders, equity] = await Promise.all([
       D.get(`vt_positions?select=*&account_id=eq.${acct.id}&order=first_buy`),
       D.get(`vt_orders?select=*&account_id=eq.${acct.id}&order=created_at.desc&limit=200`),
       D.get(`vt_equity?select=d,cash,value,total,ix&account_id=eq.${acct.id}&order=d`),
     ]);
-    if (orders.some(o => o.status === 'pending') && await processPending(D, acct, now)) { const A1 = await activeAcct(D, u.id); IMP = loadImports(D, Y, seasons.map(x => x.id === acct.id ? { ...x, cash: A1.cash } : x)).catch(() => new Map()); } // 舊的預約單（現在已改成立即成交）
+    // 到期的開盤預約單：用那天的開盤價成交（成交了就重讀現金、持股、委託）
+    if (orders.some(o => o.status === 'pending') && await processPending(D, acct, now).catch(() => 0)) { const A1 = await activeAcct(D, u.id); acct.cash = A1.cash;
+      [pos, orders] = await Promise.all([D.get(`vt_positions?select=*&account_id=eq.${acct.id}&order=first_buy`), D.get(`vt_orders?select=*&account_id=eq.${acct.id}&order=created_at.desc&limit=200`)]);
+      IMP = loadImports(D, Y, seasons.map(x => x.id === acct.id ? { ...x, cash: A1.cash } : x)).catch(() => new Map()); }
     { const M = await IMP; for (const x of seasons) { const r = M.get(x.id); if (r && r.info && !r.info.error) { x.start_cash = r.account.start_cash; x.start_cash_real = r.account.start_cash_real; x.imported = r.info.day; } }
       const r = M.get(acct.id); if (r && r.info) { if (!r.info.error) { Object.assign(acct, { start_cash: r.account.start_cash, start_cash_real: r.account.start_cash_real, start_ix: r.account.start_ix, start_ix_real: r.account.start_ix_real }); }
         acct.import = r.info; const PA = new Map(r.positions.map(p => [p.code, p])), OA = new Map(r.orders.map(o => [o.id, o]));
@@ -123,7 +128,8 @@ export async function onRequestGet({ request, env, waitUntil }) {
     const snap = { value, total: +acct.cash + value, ix: Q.t00 && Q.t00.price };
     const w = D.upsert('vt_equity', [{ account_id: acct.id, user_id: acct.user_id, d: now.date, cash: Math.round(+acct.cash), value: Math.round(value), total: Math.round(snap.total), ix: snap.ix }], 'account_id,d').catch(() => {});
     if (ctxWait) ctxWait(w); else await w;
-    return json({ account: acct, seasons, now, positions: pos, quotes: Q, orders, equity: [...equity.filter(e => e.d !== now.date), { d: now.date, cash: Math.round(+acct.cash), value: Math.round(snap.value), total: Math.round(snap.total), ix: snap.ix }], pulse: null, today, admin: adm.length > 0, marketOpen: marketOpen(Q.t00, now) });
+    return json({ account: acct, seasons, now, positions: pos, quotes: Q, orders, equity: [...equity.filter(e => e.d !== now.date), { d: now.date, cash: Math.round(+acct.cash), value: Math.round(snap.value), total: Math.round(snap.total), ix: snap.ix }], pulse: null, today, admin: adm.length > 0, marketOpen: marketOpen(Q.t00, now),
+      reserve: reserveOf(orders), nextOpen: targetDay(new Date().toISOString()) });
   } catch (e) { return json({ error: '讀取失敗：' + e.message }, 500); }
 }
 
@@ -197,12 +203,13 @@ export async function onRequestPost({ request, env }) {
     }
     if (b.action === 'cancel') {
       const o = (await D.get(`vt_orders?select=*&id=eq.${+b.id}&account_id=eq.${acct.id}`))[0]; if (!o || o.status !== 'pending') return json({ error: '這筆不能取消' }, 400);
-      await D.patch(`vt_orders?id=eq.${o.id}`, { status: 'cancelled', reason: '自己取消' }); return json({ ok: true });
+      const got = await D.claim(`vt_orders?id=eq.${o.id}&status=eq.pending`, { status: 'cancelled', reason: '自己取消開盤預約單', filled_d: now.date });
+      return got.length ? json({ ok: true }) : json({ error: '這筆已經開盤成交或取消了，請重新整理' }, 400);
     }
     if (b.action === 'order') {
       const code = String(b.code || '').trim().toUpperCase(); const side = ['sell', 'short', 'cover'].includes(b.side) ? b.side : 'buy'; const shares = Math.round(+b.shares);
       if (!/^[0-9A-Z]{4,6}$/.test(code) || !(shares >= 1 && shares <= 10000000)) return json({ error: '代號或股數不對' }, 400);
-      await processPending(D, acct, now);
+      await processPending(D, acct, now).catch(() => 0);
       const Q = await Y.quotes(['t00', code], { keep: 300 }); const q = Q[code]; if (!q || !q.name) return json({ error: `查不到 ${code}` }, 400);
       // 系統買點標記：今天收盤／盤中即時／昨天收盤的計畫
       const plans = (await D.get('daily_plan?select=d,data&order=d.desc&limit=2')).map(r => ({ d: r.d, ...r.data }));
@@ -211,16 +218,36 @@ export async function onRequestPost({ request, env }) {
       if (side === 'buy' && prev && prev.state && prev.state[code] && marketOpen(Q.t00, now) && globalThis.LiveSig) { const L = globalThis.LiveSig.liveSignals({ ...prev, state: { [code]: prev.state[code] } }, Q, now.hm, Q.t00.price); const x = L.list.find(y => y.code === code); if (x) liveTypes = x.types; }
       const signal = side === 'buy' ? signalOf(plans, code, liveTypes, now) : null;
       const base = { account_id: acct.id, user_id: u.id, code, name: q.name, side, shares, signal, note: (b.note || '').slice(0, 200) || null };
-      // 24 小時都能交易：一律用最新成交價（盤中即時價；收盤後就是最後一筆成交價）立刻成交
       const px = q.price || q.prev; if (!px) return json({ error: `${code} 目前沒有成交價` }, 400);
-      const open = marketOpen(q, now);
+      const session = marketOpen(Q.t00, now); const open = marketOpen(q, now);
+      // 收盤後到隔天開盤前：預設是開盤預約單（照規則隔天開盤成交）；選「現在成交」才用最新成交價馬上成交
+      const later = !session && b.when !== 'now';
+      // 預約單保留的錢和股數
+      const [pend, pos] = await Promise.all([D.get(`vt_orders?select=code,side,shares,price,status&account_id=eq.${acct.id}&status=in.(pending,filling)`), D.get(`vt_positions?select=code,shares&account_id=eq.${acct.id}&code=eq.${code}`)]);
+      const R = reserveOf(pend); const held = pos[0] ? +pos[0].shares : 0; const amt = px * shares;
+      const avail = +acct.cash - R.out + (later ? R.in : 0); const money = v => Math.round(v).toLocaleString();
+      const lack = need => json({ error: `可用現金不夠：需要約 ${money(need)} 元，現金 ${money(+acct.cash)} 元${R.out ? `，其中 ${money(R.out)} 元已保留給還沒成交的開盤預約單` : ''}${later && R.in ? `（已算進預約賣單預估收回 ${money(R.in)} 元）` : ''}` }, 400);
+      if (side === 'buy' && amt + fee(amt) > avail) return lack(amt + fee(amt));
+      if (side === 'short') { const N = amt - fee(amt) - tax(amt) - Math.round(amt * BORROW); if (N * MARGIN > avail) return lack(N * MARGIN); }
+      if (side === 'sell' && R.sell[code] && held - R.sell[code] < shares) return json({ error: `持股不夠：現有 ${held} 股，其中 ${R.sell[code]} 股已經有開盤預約賣單` }, 400);
+      if (side === 'cover' && R.cover[code] && -held - R.cover[code] < shares) return json({ error: `放空股數不夠：現在放空 ${Math.max(0, -held)} 股，其中 ${R.cover[code]} 股已經有開盤預約回補` }, 400);
+      if (later) {
+        if (side === 'sell' && held < shares) return json({ error: `持股不夠（現有 ${Math.max(0, held)} 股）` }, 400);
+        if (side === 'cover' && -held < shares) return json({ error: `放空的股數不夠（現在放空 ${Math.max(0, -held)} 股）` }, 400);
+        if (side === 'buy' && held < 0) return json({ error: '這檔你正在放空，要先回補才能買進' }, 400);
+        if (side === 'short' && held > 0) return json({ error: '這檔你有買進的持股，要先賣掉才能放空' }, 400);
+        const day = targetDay(new Date().toISOString());
+        const [o] = await D.insert('vt_orders', [{ ...base, status: 'pending', price: px, reason: `開盤預約單：${day.slice(5).replace('-', '/')} 開盤價成交（遇到休市順延到下一個交易日）；參考價 ${px}（下單時的最新成交價）` }]);
+        return json({ ok: true, order: o, filled: false, pending: true, day });
+      }
+      // 盤中：即時價馬上成交；收盤後選「現在成交」：最新成交價（最後一筆）馬上成交
       // 漲停買不到、跌停賣不掉（和真的一樣；收盤後以最後一筆成交價判斷）
       const LM = limits(q); // 報價沒給漲跌停價時，照昨收 ±10%、升降單位自己算
       if ((side === 'buy' || side === 'cover') && LM.up && px >= LM.up) return json({ error: `${q.name} 現在漲停（${LM.up}），買不到` }, 400);
       if ((side === 'sell' || side === 'short') && LM.dn && px <= LM.dn) return json({ error: `${q.name} 現在跌停（${LM.dn}），賣不掉` }, 400);
       const r = await fill(D, acct, base, px, now);
       if (r.cancel) return json({ error: r.cancel }, 400);
-      const [o] = await D.insert('vt_orders', [{ ...base, ...r, reason: `${open ? '盤中' : '最新成交價'} ${q.hm || now.hm} 以 ${px} 成交` }]);
+      const [o] = await D.insert('vt_orders', [{ ...base, ...r, reason: `${open ? '盤中' : '收盤後選「現在成交」：最新成交價'} ${q.hm || now.hm} 以 ${px} 成交` }]);
       return json({ ok: true, order: o, filled: true });
     }
     return json({ error: '不認得的動作' }, 400);

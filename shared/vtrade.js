@@ -1,5 +1,9 @@
 // 模擬投資的下單與成交（伺服器端）：網站 /api/paper 和提醒 Worker 共用
-// 成交價只由這裡決定：盤中用即時價；盤後下的單是預約單，下一個交易日用開盤價成交（等使用者下次打開頁面或每天收盤後補成交）。
+// 成交價只由這裡決定：盤中用即時價；平日 13:30 收盤後到下個交易日 09:00 前（含週末、假日）下的單，預設是「開盤預約單」，
+//   下一個交易日用開盤價成交（開盤漲停買不到、跌停賣不掉 → 取消並記原因）；使用者也可以選「現在用最新成交價成交」。
+//   預約單誰來成交：processPending 在 /api/paper 每次讀取、下單時處理到期的預約單（K 線圖、自選股的小下單視窗也會讀），
+//   沒打開網站的人由提醒 Worker 每個交易日 17:40 的 vtDaily 補（用那天日線的開盤價，結果一樣）。同一筆用 status pending→filling 搶，不會成交兩次。
+//   預約單的錢先保留：還沒成交的買單（參考價×股數＋手續費）、放空保證金從「可用現金」扣掉；預約賣單的股數也先保留（reserveOf）。
 // 手續費 0.1425%（最低 20 元）、賣出證交稅 0.3%。和真實持股（positions）完全分開，資料表是 vt_*。
 import * as Y from './yahoo.js';
 
@@ -19,6 +23,8 @@ export function vdb(url, key) {
     insert: async (t, rows) => (await ok(await fetch(base + t, { method: 'POST', headers: { ...H, Prefer: 'return=representation' }, body: JSON.stringify(rows) }), 'insert')).json(),
     upsert: async (t, rows, on) => { await ok(await fetch(base + t + (on ? `?on_conflict=${on}` : ''), { method: 'POST', headers: { ...H, Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify(rows) }), 'upsert'); },
     patch: async (p, body) => { await ok(await fetch(base + p, { method: 'PATCH', headers: { ...H, Prefer: 'return=minimal' }, body: JSON.stringify(body) }), 'patch'); },
+    // 有條件地改並回傳改到的列（搶預約單用：只有一個請求會拿到）
+    claim: async (p, body) => { const r = await (await ok(await fetch(base + p, { method: 'PATCH', headers: { ...H, Prefer: 'return=representation' }, body: JSON.stringify(body) }), 'claim')).json(); return Array.isArray(r) ? r : []; },
     del: async p => { await ok(await fetch(base + p, { method: 'DELETE', headers: H }), 'delete'); },
   };
 }
@@ -83,25 +89,70 @@ export async function fill(D, acct, o, price, when) {
   return { status: 'filled', price, fee: f, tax: t, pnl: Math.round(pnl), filled_at: new Date().toISOString(), filled_d: when.date };
 }
 
-// 補成交：到了開盤的預約單，用那天的開盤價成交
-export async function processPending(D, acct, now = taipei()) {
+// 預約單保留的錢和股數（參考價＝下單時的最新成交價，記在 price 欄；成交時改成開盤價）
+//   out：買單（金額＋手續費）、放空（保證金）要先扣的錢；in：賣單預估收回（已扣手續費、證交稅），開盤先賣後買，可以拿來買同一批的買單
+//   sell／cover：每檔已經預約要賣／回補的股數
+export function reserveOf(pend) {
+  const R = { out: 0, in: 0, sell: {}, cover: {}, n: 0 };
+  for (const o of pend || []) { if (!['pending', 'filling'].includes(o.status)) continue; const sh = +o.shares, px = +o.price || 0, amt = px * sh; R.n++;
+    if (o.side === 'buy') R.out += amt + fee(amt);
+    else if (o.side === 'short') R.out += (amt - fee(amt) - tax(amt) - Math.round(amt * BORROW)) * MARGIN;
+    else if (o.side === 'sell') { R.in += amt - fee(amt) - tax(amt); R.sell[o.code] = (R.sell[o.code] || 0) + sh; }
+    else if (o.side === 'cover') R.cover[o.code] = (R.cover[o.code] || 0) + sh; }
+  R.out = Math.round(R.out); R.in = Math.round(R.in); return R;
+}
+// 現在算不算「開盤預約」時段：不是交易日的 09:00–13:30（用加權指數今天有沒有成交判斷休市）
+export const afterHours = (t00, now = taipei()) => !marketOpen(t00, now);
+// 預約單到期了沒（那天 09:00 之後）
+export const isDue = (o, now = taipei()) => { const t = targetDay(o.created_at); return t < now.date || (t === now.date && now.hm >= '09:00'); };
+
+// 開盤成交的判斷（純計算，測試用）：o 預約單、px 開盤價、prev 前一天收盤、cash 現在現金
+//   回傳 { cancel } 或 { shares, cut }：漲停買不到／跌停賣不掉 → 取消；買單開盤價比下單時高、現金不夠 → 改成買得起的股數（整張的單維持整張）
+export function openDecide(o, px, prev, cash) {
+  const lm = limits({ prev }); const sh = +o.shares;
+  if ((o.side === 'buy' || o.side === 'cover') && lm.up && px >= lm.up - 1e-9) return { cancel: `開盤漲停（${lm.up}），買不到，預約單取消` };
+  if ((o.side === 'sell' || o.side === 'short') && lm.dn && px <= lm.dn + 1e-9) return { cancel: `開盤跌停（${lm.dn}），賣不掉，預約單取消` };
+  if (o.side === 'buy') { const cost = n => px * n + fee(px * n); if (cost(sh) <= cash) return { shares: sh };
+    const unit = sh >= 1000 && sh % 1000 === 0 ? 1000 : 1; let n = Math.floor(cash / (px * (1 + FEE)) / unit) * unit; while (n > 0 && cost(n) > cash) n -= unit;
+    if (n < 1) return { cancel: `開盤價 ${px} 比下單時高，現金不夠（需要 ${Math.round(cost(sh)).toLocaleString()} 元，剩 ${Math.round(cash).toLocaleString()} 元），預約單取消` };
+    return { shares: n, cut: `開盤價比下單時高，現金只夠買 ${n.toLocaleString()} 股（原本 ${sh.toLocaleString()} 股）` }; }
+  return { shares: sh };
+}
+
+// 補成交：到了開盤的預約單，用那天的開盤價成交。先賣（賣出、回補）後買（買進、放空），同一類照下單順序。
+//   src：報價來源（測試可以換成假的），要有 quotes(codes)、charts(symbols,'d')
+export async function processPending(D, acct, now = taipei(), src = Y) {
   const pend = await D.get(`vt_orders?select=*&account_id=eq.${acct.id}&status=eq.pending&order=created_at`);
-  const due = pend.filter(o => { const t = targetDay(o.created_at); return t < now.date || (t === now.date && now.hm >= '09:00'); });
+  const due = pend.filter(o => isDue(o, now));
   if (!due.length) return 0;
-  const Q = await Y.quotes([...new Set(due.map(o => o.code))]);
+  const first = o => o.side === 'sell' || o.side === 'cover' ? 0 : 1;
+  due.sort((a, b) => first(a) - first(b) || (a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : a.id - b.id));
+  const Q = await src.quotes([...new Set(due.map(o => o.code))]);
   const syms = [...new Set(due.map(o => Q[o.code] && Q[o.code].symbol).filter(Boolean))];
-  const B = syms.length ? await Y.charts(syms, 'd') : {};
-  let n = 0;
+  const B = syms.length ? await src.charts(syms, 'd') : {};
+  // 開盤價：那天的日線（已經過了那天）或今天的報價（今天開盤後）；還沒有的下次再補
+  const ready = [];
   for (const o of due) {
-    const t = targetDay(o.created_at); const q = Q[o.code]; let px = null, d = null;
-    const bars = B[o.code] || []; const bar = bars.find(b => b.d >= t);
-    if (bar && bar.d < now.date) { px = bar.o; d = bar.d; }
-    else if (q && q.traded && q.date === now.date && now.date >= t && q.open) { px = q.open; d = now.date; }
-    if (px == null) continue; // 那天還沒開盤或沒有資料，下次再補
-    const r = await fill(D, acct, o, px, { date: d });
-    await D.patch(`vt_orders?id=eq.${o.id}`, r.cancel ? { status: 'cancelled', reason: r.cancel } : { ...r, reason: `預約單，${d} 開盤價成交` });
-    n++;
+    const t = targetDay(o.created_at); const q = Q[o.code]; let px = null, d = null, prev = null;
+    const bars = B[o.code] || []; const k = bars.findIndex(b => b.d >= t); const bar = k >= 0 ? bars[k] : null;
+    if (bar && bar.d < now.date) { px = bar.o; d = bar.d; prev = k > 0 ? bars[k - 1].c : null; }
+    else if (q && q.traded && q.date === now.date && now.date >= t && q.open) { px = q.open; d = now.date; prev = q.prev; }
+    if (px != null) ready.push({ o, px, d, prev });
   }
+  if (!ready.length) return 0;
+  // 一次把這批搶下來（pending → filling）：同一時間只有一個請求在動這個帳戶的預約單，現金不會被兩邊同時改
+  const got = new Set((await D.claim(`vt_orders?account_id=eq.${acct.id}&status=eq.pending&id=in.(${ready.map(x => x.o.id).join(',')})`, { status: 'filling' })).map(o => o.id));
+  let n = 0; const left = new Set(got);
+  try {
+    for (const { o, px, d, prev } of ready) { if (!got.has(o.id)) continue;
+      const A = (await D.get(`vt_accounts?select=cash&id=eq.${acct.id}`))[0]; if (A) acct.cash = +A.cash;
+      const dec = openDecide(o, px, prev, +acct.cash);
+      const r = dec.cancel ? dec : await fill(D, acct, { ...o, shares: dec.shares }, px, { date: d });
+      await D.patch(`vt_orders?id=eq.${o.id}`, r.cancel ? { status: 'cancelled', reason: /預約單取消$/.test(r.cancel) ? r.cancel : `開盤預約單沒有成交：${r.cancel}`, filled_d: d }
+        : { ...r, shares: dec.shares, reason: `開盤預約成交：${d} 開盤價 ${px}${dec.cut ? `（${dec.cut}）` : ''}` });
+      left.delete(o.id); n++;
+    }
+  } finally { if (left.size) await D.patch(`vt_orders?id=in.(${[...left].join(',')})&status=eq.filling`, { status: 'pending' }).catch(() => {}); } // 中途出錯：沒處理到的放回去
   return n;
 }
 

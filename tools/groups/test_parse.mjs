@@ -27,5 +27,21 @@ t('組成輸出：bycode 多個標籤、網站檔', () => {
   const W = B.web, si = W.s.findIndex(x => x[1] === '矽晶圓'); assert.ok(si >= 0); assert.equal(W.s[W.s[si][3]][1], 'IC/晶圓製造'); assert.equal(W.s[si][5], '5483,6488');
   assert.ok(W.nm.split('|').includes('6488環球晶')); assert.ok(W.otc.split(',').includes('8299'));
 });
+// 真實回應（2026-12-21 Actions probe run 50709272960 存的 data/groups/probe/，原樣 gzip）：預期值直接取自該 HTML
+const real = c => L.parseChain(L.gunz(fs.readFileSync(new URL('./fixtures/real_' + c + '.html.gz', import.meta.url))), c);
+t('真實 半導體頁：12 個節點＋細項（sc_link_／sc_company_）', () => {
+  const R = real('D000'), N = k => R.nodes.find(x => x.k === k), cs = k => N(k).members.map(c => c.code);
+  assert.equal(R.name, '半導體'); assert.equal(R.nodes.filter(n => !n.parent).length, 12); assert.equal(R.nodes.filter(n => n.parent).length, 18); assert.deepEqual(R.warn, []);
+  assert.deepEqual([N('D100').name, N('D100').pos, N('D300').name, N('D300').pos, N('D900').pos], ['IC設計', 0, 'IC/晶圓製造', 1, 2]);
+  assert.deepEqual([N('D310').name, N('D310').parent, N('D310').pos, N('D180').name, N('D180').parent], ['晶圓製造', 'D300', 1, '電源管理IC', 'D100']);
+  assert.ok(cs('D310').includes('2330') && cs('D310').includes('6488')); assert.ok(cs('D180').includes('2454'));
+  assert.deepEqual(cs('D110').slice(0, 4), ['2308', '3014', '4961', '6415']); // 本國上市 3 家＋外國上市 1 家（矽力*-KY）
+  assert.equal(N('D120').members.find(c => c.code === '5468').mkt, 'O');
+});
+t('真實 被動元件頁：節點名稱括號註解拿掉', () => {
+  const R = real('J000'), N = k => R.nodes.find(x => x.k === k);
+  assert.deepEqual(R.nodes.map(n => n.name), ['電阻器材料', '電容器材料', '電感器材料', '濾波器、振盪器材料', '電阻器', '電容器', '電感器', '濾波器、振盪器']);
+  assert.ok(N('J600').members.some(c => c.code === '2327'));
+});
 t('找不到任何子產業 → 丟錯', () => assert.throws(() => L.parseChain('<html>維護中</html>', 'X000')));
 console.log(`全部 ${n} 項通過`);

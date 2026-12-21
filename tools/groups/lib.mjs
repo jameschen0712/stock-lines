@@ -22,6 +22,8 @@ const LISTED = /^(本國|外國)?(上市|上櫃)/;
 const TIER = { 上游: 0, 中游: 1, 下游: 2, 運算資源: 0, 核心技術: 1, 應用與服務: 2 };
 const TIER_BY_COUNT = { 1: [1], 2: [0, 2], 3: [0, 1, 2] };
 export const POS = ['上游', '中游', '下游'];
+// 名稱後面的括號註解拿掉（例「電阻器材料(氧化鋁陶瓷基板、導電漿墨)」→「電阻器材料」）；拿掉後沒東西就留原樣
+export const short = s => { const t = String(s).replace(/\s*[(（][^()（）]*[)）]\s*$/, '').trim(); return t || String(s).trim(); };
 
 // 產業鏈清單：[[代碼, 名稱]]（找不到下拉選單就回 []，由呼叫端用內建清單）
 export function parseChainList(html) {
@@ -73,17 +75,25 @@ export function parseChain(html, chainCode) {
   const nodes = new Map();
   for (const m of panel.matchAll(/<(\w+)\b([^>]*\bid\s*=\s*["']?ic_link_(\w+)["']?[^>]*)>/gi)) {
     const k = m[3]; if (nodes.has(k)) continue; const body = m[1].toLowerCase() === 'div' ? divBody(panel, m.index) : panel.slice(m.index + m[0].length, panel.indexOf('</' + m[1], m.index));
-    const name = text(body.split(/<div\b/i)[0].replace(/<span\b[\s\S]*?<\/span>/gi, '').replace(/<br\s*\/?>/gi, '')).replace(/\s/g, '');
+    const name = short(text(body.split(/<div\b/i)[0].replace(/<span\b[\s\S]*?<\/span>/gi, '').replace(/<br\s*\/?>/gi, '')).replace(/\s/g, ''));
     nodes.set(k, { k, name, pos: tierAt(m.index), parent: null, at: m.index, end: m.index + m[0].length + body.length, members: [] });
   }
   // 名單（每個 companyList_X 可能出現兩次：一般＋noscript）
-  const lists = new Map();
+  //   節點底下分細項時（2026-12 真實版面，例 IC設計）：名單裡有 <div id="sc_link_D110">►&nbsp;LED驅動IC&nbsp;(13家)</div> 和 <table id="sc_company_D110">…公司…</table>
+  const lists = new Map(), scs = new Map();
   for (const m of html.matchAll(/<div\b([^>]*\bid\s*=\s*["']?companyList_(\w+)["']?[^>]*)>/gi)) {
-    const k = m[2], a = attrs(m[1]), r = listCompanies(divBody(html, m.index));
+    const k = m[2], a = attrs(m[1]), body = divBody(html, m.index), r = listCompanies(body);
+    for (const x of body.matchAll(/\bid\s*=\s*["']?sc_link_(\w+)["']?[^>]*>([\s\S]*?)<\/div>/gi)) { const sk = x[1], nm = short(text(x[2]).replace(/^[►▶>\s]+/, '').replace(/\s*[(（]\s*\d+\s*家\s*[)）]\s*$/, ''));
+      const S = scs.get(sk) || { k: sk, parent: k, name: '', members: new Map() }; scs.set(sk, S); if (!S.name && nm) S.name = nm; }
+    for (const x of body.matchAll(/<table\b[^>]*\bid\s*=\s*["']?sc_company_(\w+)["']?[^>]*>([\s\S]*?)<\/table>/gi)) { const sk = x[1];
+      const S = scs.get(sk) || { k: sk, parent: k, name: '', members: new Map() }; scs.set(sk, S);
+      for (const c of listCompanies(x[2]).list) if (!S.members.has(c.code)) S.members.set(c.code, c); }
     const L = lists.get(k) || { k, title: '', name: '', sub: false, members: new Map() }; lists.set(k, L);
     if (!L.title && a.title) L.title = a.title.trim(); if (!L.name && r.name) L.name = r.name; if (r.sub) L.sub = true;
     for (const c of r.list) if (!L.members.has(c.code)) L.members.set(c.code, c);
   }
+  for (const S of scs.values()) { if (!S.name) continue; const par = nodes.get(S.parent);
+    nodes.set(S.k, { k: S.k, name: S.name, pos: par ? par.pos : 1, parent: par ? S.parent : null, at: -1, members: [...S.members.values()], sc: true }); }
   if (!nodes.size && !lists.size) throw new Error(`${chainCode}：找不到任何子產業（版面可能變了）`);
   if (!nodes.size) warn.push('找不到 ic_link_ 節點，只用名單');
   for (const L of lists.values()) { const n = nodes.get(L.k); if (n) { n.members = [...L.members.values()]; continue; }

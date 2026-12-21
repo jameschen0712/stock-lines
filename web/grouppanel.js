@@ -38,7 +38,10 @@
 
   // ---------- 族群來源（之後加概念股：在 SRC 加一個來源即可，id＝來源:代碼）----------
   const POS = ['上游', '中游', '下游'];
-  const chOf = c => { if (!CH) return []; const L = (CH.by.get(c) || []).slice().sort((a, b) => (CH.subs[b].parent >= 0) - (CH.subs[a].parent >= 0) || CH.subs[a].codes.length - CH.subs[b].codes.length || a - b);
+  // 標籤順序：最大的細項 → 它的上層節點 → 其他節點（範圍小的在前）→ 其他細項（範圍大的在前）；同名只留一個
+  const chOf = c => { if (!CH) return []; const all = CH.by.get(c) || [], sz = i => CH.subs[i].codes.length;
+    const lv = all.filter(i => CH.subs[i].parent >= 0).sort((a, b) => sz(b) - sz(a) || a - b), nd = all.filter(i => CH.subs[i].parent < 0).sort((a, b) => sz(a) - sz(b) || a - b);
+    const L = lv.length ? [lv[0], ...nd.filter(i => i === CH.subs[lv[0]].parent), ...nd.filter(i => i !== CH.subs[lv[0]].parent), ...lv.slice(1)] : nd;
     const seen = new Set(), out = []; for (const i of L) { const n = CH.subs[i].name; if (seen.has(n)) continue; seen.add(n); out.push(String(i)); } return out; };
   const chInfo = k => { const s = CH && CH.subs[+k]; if (!s) return ''; const par = s.parent >= 0 ? CH.subs[s.parent].name : ''; return `${s.chain}產業鏈｜${POS[s.pos] || ''}${par ? `｜${par} › ${s.name}` : ''}`; };
   const SRC = {

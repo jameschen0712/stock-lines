@@ -12,6 +12,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import https from 'node:https';
+import http from 'node:http';
 import * as L from './lib.mjs';
 
 const argv = process.argv.slice(2), pos = argv.filter(a => !a.startsWith('--'));
@@ -32,7 +33,8 @@ const DEFAULT = [['D000', '半導體'], ['C100', '製藥'], ['C200', '醫療器�
 let lastAt = 0, insecure = false, nReq = 0;
 function rawGet(url, rejectUnauthorized) {
   return new Promise(res => {
-    const req = https.get(url, { rejectUnauthorized, timeout: 60000, headers: { 'User-Agent': UA, 'Accept-Language': 'zh-TW,zh;q=0.9', Accept: 'text/html,*/*', 'Accept-Encoding': 'gzip' } }, r => {
+    if (!/^https?:/.test(url)) return res({ status: 0, err: '不是網址' });
+    const req = (url.startsWith('http:') ? http : https).get(url, { ...(url.startsWith('https:') ? { rejectUnauthorized } : {}), timeout: 60000, headers: { 'User-Agent': UA, 'Accept-Language': 'zh-TW,zh;q=0.9', Accept: 'text/html,*/*', 'Accept-Encoding': 'gzip' } }, r => {
       if (r.statusCode >= 300 && r.statusCode < 400 && r.headers.location) { r.resume(); return res({ status: r.statusCode, loc: new URL(r.headers.location, url).href }); }
       const ch = []; r.on('data', d => ch.push(d)); r.on('end', () => { let b = Buffer.concat(ch); try { if (/gzip/.test(r.headers['content-encoding'] || '')) b = Buffer.from(L.gunz(b)); } catch { }
         const cs = (/charset=([\w-]+)/i.exec(r.headers['content-type'] || '') || /<meta[^>]+charset=["']?([\w-]+)/i.exec(b.toString('latin1').slice(0, 4000)) || [])[1] || 'utf-8';
@@ -87,7 +89,7 @@ async function probe() {
     out.push(`D000 頁上的 .php 連結 ${links.length} 個：${links.slice(0, 60).join('  ')}`);
     const nodes = [...new Set([...d000.matchAll(/ic_link_(\w+)/g)].map(m => m[1]))]; out.push(`D000 節點代碼：${nodes.join(' ')}`);
     for (const k of nodes.slice(0, 3)) { const r = await hit(url(k)); if (r.text) fs.writeFileSync(P('probe', `node_${k}.html`), r.text); out.push(`introduce.php?ic=${k}：HTTP ${r.status} ${r.bytes || 0} bytes、含 companyList ${r.text ? (r.text.match(/companyList_/g) || []).length : 0} 次、ic_link ${r.text ? (r.text.match(/ic_link_/g) || []).length : 0} 次`); }
-    const other = links.filter(u => !/introduce\.php|company_chain\.php/.test(u)).slice(0, 5);
+    const other = links.filter(u => !/introduce\.php|company_chain\.php/.test(u) && (!/^https?:/.test(u) || u.includes('ic.tpex.org.tw'))).slice(0, 5);
     for (const [i, u] of other.entries()) { const r = await hit(new URL(u, BASE + '/').href); if (r.text) fs.writeFileSync(P('probe', `link_${i}.html`), r.text); out.push(`${u}：HTTP ${r.status} ${r.bytes || 0} bytes`); } }
   for (const s of ['6488', '2454']) { const r = await hit(`${BASE}/company_chain.php?stk_code=${s}`); if (r.text) fs.writeFileSync(P('probe', `company_chain_${s}.html`), r.text); out.push(`company_chain ${s}：HTTP ${r.status} ${r.bytes || 0} bytes ${r.err || ''}`); }
   for (const f of fs.readdirSync(P('probe')).filter(f => /^\w{4}\.html$/.test(f))) { const c = f.slice(0, 4);

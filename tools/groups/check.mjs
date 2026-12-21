@@ -27,7 +27,7 @@ ok(codes.every(c => /^\d{4}$/.test(c)), '代號都是 4 碼');
   ok(W.s.every(x => x[3] === -1 || (x[3] >= 0 && x[3] < W.s.length && W.s[x[3]][0] === x[0])), '細項的上層都在同一條產業鏈');
   ok(codes.every(c => nm.has(c)), '網站檔每個代號都有名稱');
   const raw = fs.statSync(path.join(WEB, 'chain.json')).size, g = zlib.gzipSync(fs.readFileSync(path.join(WEB, 'chain.json'))).length;
-  ok(g < 120 * 1024, `網站檔 ${(raw / 1024).toFixed(0)} KB、gzip 後 ${(g / 1024).toFixed(0)} KB（上限 120 KB）`);
+  ok(g < 150 * 1024, `網站檔 ${(raw / 1024).toFixed(0)} KB、gzip 後 ${(g / 1024).toFixed(0)} KB（上限 150 KB）`);
   const per = codes.map(c => B.by[c].g.length).sort((a, b) => a - b);
   note(`每家公司的標籤數：中位數 ${per[per.length >> 1]}、最多 ${per.at(-1)}（${codes.find(c => B.by[c].g.length === per.at(-1))}）`); }
 const leaves = subs.filter(s => s.parent);

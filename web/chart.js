@@ -67,16 +67,18 @@
     const Y = v => m1 - (v - lo) / (hi - lo) * (m1 - m0); this._ys = { lo, hi, m0, m1 };
     this._grid(g, lay, m0, m1, lo, hi, Y, v => fmt(v, v >= 1000 ? 0 : 2));
     // 大盤線：把可見期間的加權指數縮放到價格區間的上半部，只看形狀
-    const iv = []; for (let i = a; i < b; i++) if (idx[i] > 0) iv.push(idx[i]);
+    // 大盤線、26 日均線可以用圖上方的開關關掉；畫的位置記在 _lines（滑過／點到線附近時出說明用）
+    const MKL = Chart.marks(), LN = this._lines = { idx: null, ma: null };
+    const iv = []; if (MKL.idx) for (let i = a; i < b; i++) if (idx[i] > 0) iv.push(idx[i]);
     if (iv.length > 1) {
-      const il = Math.min(...iv), ih = Math.max(...iv), yl = m0 + (m1 - m0) * 0.55, yh = m0 + (m1 - m0) * 0.06;
+      const il = Math.min(...iv), ih = Math.max(...iv), yl = m0 + (m1 - m0) * 0.55, yh = m0 + (m1 - m0) * 0.06; LN.idx = {};
       g.strokeStyle = C.idx; g.lineWidth = 1.2; g.setLineDash([4, 3]); g.beginPath(); let st = false;
-      for (let i = a; i < b; i++) { if (!(idx[i] > 0)) continue; const y = yl - (idx[i] - il) / (ih - il || 1) * (yl - yh); st ? g.lineTo(X(i), y) : g.moveTo(X(i), y); st = true; }
+      for (let i = a; i < b; i++) { if (!(idx[i] > 0)) continue; const y = yl - (idx[i] - il) / (ih - il || 1) * (yl - yh); LN.idx[i] = y; st ? g.lineTo(X(i), y) : g.moveTo(X(i), y); st = true; }
       g.stroke(); g.setLineDash([]);
     }
     // 26 日均線（細線）
-    g.strokeStyle = 'rgba(255,255,255,.28)'; g.lineWidth = 1; g.beginPath(); let st = false;
-    for (let i = a; i < b; i++) { const v = L.m26[i]; if (!Number.isFinite(v)) continue; st ? g.lineTo(X(i), Y(v)) : g.moveTo(X(i), Y(v)); st = true; } g.stroke();
+    if (MKL.ma) { LN.ma = {}; g.strokeStyle = 'rgba(255,255,255,.28)'; g.lineWidth = 1; g.beginPath(); let st = false;
+      for (let i = a; i < b; i++) { const v = L.m26[i]; if (!Number.isFinite(v)) continue; LN.ma[i] = Y(v); st ? g.lineTo(X(i), Y(v)) : g.moveTo(X(i), Y(v)); st = true; } g.stroke(); }
     // 突破新高的持有期間：從「買」到「賣」之間塗很淡的紅色底（一眼看出哪段時間有抱著）
     const BKs = Chart.marks().own ? this.data.brk : null;
     if (BKs && BKs.b) { let inPos = -1; const spans = [];
@@ -289,8 +291,16 @@
 
   // ---- 圖上標記的說明：電腦滑過去、手機點一下就出現小提示框（點到標記時優先顯示說明，不換成點那天的資料）----
   const PRI = { risk: 0, brk: 1, turn: 2, pv: 3 };
-  Chart.prototype._hitAt = function (p) { const H = this._hits; if (!H || !H.length) return null; let best = null;
-    for (const h of H) if (p.x >= h.x0 && p.x <= h.x1 && p.y >= h.y0 && p.y <= h.y1 && (!best || PRI[h.k] < PRI[best.k])) best = h; return best; };
+  // 標記優先；沒點到標記時，再看是不是在大盤線／26 日均線附近（滑鼠 5px、手指 9px 內，取比較近的那條）
+  Chart.prototype._hitAt = function (p, touch) { const H = this._hits; let best = null;
+    if (H) for (const h of H) if (p.x >= h.x0 && p.x <= h.x1 && p.y >= h.y0 && p.y <= h.y1 && (!best || PRI[h.k] < PRI[best.k])) best = h;
+    return best || this._lineAt(p, touch); };
+  Chart.prototype._lineAt = function (p, touch) { const LN = this._lines, v = this.view, lay = this.lay; if (!LN || !v || !lay) return null;
+    const f = (p.x - lay.x0) / v.bw - 0.5 + v.a, i0 = Math.floor(f), t = f - i0, tol = touch ? 9 : 5; let best = null;
+    for (const k of ['ma', 'idx']) { const P = LN[k]; if (!P) continue; const ya = P[i0], yb = P[i0 + 1];
+      const y = ya != null && yb != null ? ya + (yb - ya) * t : ya != null && t < 0.5 ? ya : yb != null && t >= 0.5 ? yb : null; if (y == null) continue;
+      const d = Math.abs(p.y - y); if (d <= tol && (!best || d < best.d)) best = { k, d, i: Math.max(v.a, Math.min(v.b - 1, Math.round(f))) }; }
+    return best; };
   const escH = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const SNAMES = ['多頭強', '多頭整理', '空頭反彈', '空頭'];
   Chart.prototype._tipHtml = function (h) { const D = this.data, R = D.rows, r = R[h.i], blind = D.blind, NT = D.tf && D.tf !== 'd';
@@ -319,6 +329,10 @@
       return `<b style="color:${C.state[s1] || '#e2e8f0'}">${h.up ? '▲' : '▼'} 轉折價位${pr(px)}</b>${day}<p>K 棒在這天從「${SNAMES[s0] || '—'}」變成「${SNAMES[s1] || '—'}」，標當天的${h.up ? '最低' : '最高'}價，當參考價看。</p><p class="ctm">不是買賣訊號（回測和隨便選差不多）。</p>`; }
     if (h.k === 'pv') { const px = h.isH ? (r.rh ?? r.h) : (r.rl ?? r.l);
       return `<b>${h.isH ? '前高' : '前低'}${pr(px)}</b>${day}<p>最近一個已確認的轉折${h.isH ? '高' : '低'}點（比前 5 天${h.isH ? '高' : '低'}，後 5 天也沒有${h.isH ? '更高' : '更低'}）。</p><p class="ctm">歷史上價格碰到前高或前低時，約六成會在 10 天內穿過去，不要假設壓力或支撐一定擋得住（2016–2026）。</p>`; }
+    if (h.k === 'idx') { const iv = D.idx && D.idx[h.i];
+      return `<b style="color:${C.idx}">⋯ 大盤線（加權指數）</b>${day}<p>只看形狀：把畫面上這段期間的加權指數縮放到圖的上半部，和右邊刻度無關${blind || !(iv > 0) ? '' : `（這天加權 ${fmt(iv, 0)}）`}。</p>`; }
+    if (h.k === 'ma') { const mv = D.L && D.L.m26 ? D.L.m26[h.i] : NaN;
+      return `<b>— 26 日均線（這檔股票）</b>${day}<p>這檔股票最近 26 個交易日收盤價的平均${pr(mv) ? `：${pr(mv).trim()}` : ''}，看右邊刻度。</p>`; }
     return ''; };
   let tipCss = false;
   Chart.prototype._showTip = function (h, cx, cy) { const html = this._tipHtml(h); if (!html) return this._hideTip();
@@ -342,7 +356,7 @@
         if (dragX != null && this.view) { const dx = p.x - dragX; moved += Math.abs(dx); if (moved >= 6) this._hideTip(); if (Math.abs(dx) >= this.view.bw) { const bars = Math.trunc(dx / this.view.bw); this.pan(bars); dragX += bars * this.view.bw; } }
       } else if (e.pointerType === 'mouse') { this.pick = this._idxAt(p.x); this.draw(); this._emit(); const h = this._hitAt(p); if (h) this._showTip(h, e.clientX, e.clientY); else this._hideTip(); cv.style.cursor = h ? 'pointer' : ''; }
     });
-    const up = e => { const p = rel(e); if (this.onDraw && pts.has(e.pointerId) && moved < 6 && pts.size === 1) { const pr = this.priceAt(p.y); pts.delete(e.pointerId); dragX = null; if (pr != null) this.onDraw(this._idxAt(p.x), pr); return; } if (pts.has(e.pointerId) && moved < 6 && pts.size === 1) { const h = this._hitAt(p); if (h) { this._showTip(h, e.clientX, e.clientY); pts.delete(e.pointerId); pinch = null; dragX = null; return; } this.pick = this._idxAt(p.x); this.draw(); this._emit(); } pts.delete(e.pointerId); if (pts.size < 2) pinch = null; if (!pts.size) dragX = null; };
+    const up = e => { const p = rel(e); if (this.onDraw && pts.has(e.pointerId) && moved < 6 && pts.size === 1) { const pr = this.priceAt(p.y); pts.delete(e.pointerId); dragX = null; if (pr != null) this.onDraw(this._idxAt(p.x), pr); return; } if (pts.has(e.pointerId) && moved < 6 && pts.size === 1) { const h = this._hitAt(p, e.pointerType !== 'mouse'); if (h) { this._showTip(h, e.clientX, e.clientY); pts.delete(e.pointerId); pinch = null; dragX = null; return; } this.pick = this._idxAt(p.x); this.draw(); this._emit(); } pts.delete(e.pointerId); if (pts.size < 2) pinch = null; if (!pts.size) dragX = null; };
     cv.addEventListener('pointerup', up);
     cv.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') { this._hideTip(); cv.style.cursor = ''; } });
     document.addEventListener('pointerdown', e => { if (e.target !== cv) this._hideTip(); }, true); // 點別的地方收起提示
@@ -357,7 +371,7 @@
   const TF_INTRADAY = d => d.rows && d.rows.length && String(d.rows[0].d).length > 10;
   // 轉折價位（K 棒換色那天的高低價，看圖用的參考價，不是買賣訊號）、前高前低可以開關；均線交叉／長期格局已拿掉（固定關閉）
   // 前高前低只畫在有設 chart.showPv 的大圖（K 線圖頁、歷史練習），markBar 要傳 { pv: true } 才有開關和說明
-  Chart.marks = () => { let M = {}; try { M = JSON.parse(localStorage.getItem('chartMarks2') || '{}'); } catch (e) {} return { own: true, turn: true, pv: true, ...M, cross: false }; };
+  Chart.marks = () => { let M = {}; try { M = JSON.parse(localStorage.getItem('chartMarks2') || '{}'); } catch (e) {} return { own: true, turn: true, pv: true, idx: true, ma: true, ...M, cross: false }; };
   // 最近一個已確認的轉折高點／低點（N 根）：只看 [0, end)；第 t 根要到 t+N 才確認，所以 t ≤ end-1-N
   Chart.pivots = function (rows, end, N = 5) { const H = i => rows[i].h, Lo = i => rows[i].l; let h = null, l = null;
     for (let t = end - 1 - N; t >= N && (h == null || l == null); t--) { let okh = h == null, okl = l == null;
@@ -365,7 +379,7 @@
       if (okh) h = t; if (okl) l = t; }
     return { h, l }; };
   Chart.markBar = function (onChange, opt) { const pv = !!(opt && opt.pv); const box = document.createElement('span'); box.className = 'markbar';
-    const draw = () => { const M = Chart.marks(); box.innerHTML = `<button class="ghost small ${M.turn ? 'on' : ''}" data-mk="turn">轉折價位</button><button class="ghost small ${M.own ? 'on' : ''}" data-mk="own">買賣點</button>${pv ? `<button class="ghost small ${M.pv ? 'on' : ''}" data-mk="pv">前高前低</button>${M.pv ? '<span class="pvnote muted small">前高、前低只是看圖輔助：歷史上價格碰到前高或前低時，約六成會在 10 天內穿過去，不要假設壓力或支撐一定擋得住（2016–2026）。</span>' : ''}` : ''}`; };
+    const draw = () => { const M = Chart.marks(); box.innerHTML = `<button class="ghost small ${M.turn ? 'on' : ''}" data-mk="turn">轉折價位</button><button class="ghost small ${M.own ? 'on' : ''}" data-mk="own">買賣點</button><button class="ghost small ${M.idx ? 'on' : ''}" data-mk="idx" title="虛線：加權指數，只看形狀">大盤線</button><button class="ghost small ${M.ma ? 'on' : ''}" data-mk="ma" title="細實線：這檔股票的 26 日均線">均線</button>${pv ? `<button class="ghost small ${M.pv ? 'on' : ''}" data-mk="pv">前高前低</button>${M.pv ? '<span class="pvnote muted small">前高、前低只是看圖輔助：歷史上價格碰到前高或前低時，約六成會在 10 天內穿過去，不要假設壓力或支撐一定擋得住（2016–2026）。</span>' : ''}` : ''}`; };
     draw(); box.onclick = e => { const t = e.target.closest('[data-mk]'); if (!t) return; const M = Chart.marks(); M[t.dataset.mk] = !M[t.dataset.mk]; try { localStorage.setItem('chartMarks2', JSON.stringify(M)); } catch (e2) {} draw(); onChange && onChange(); };
     return box; };
   G.Chart = Chart; G.ChartColors = C;

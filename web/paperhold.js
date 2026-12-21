@@ -137,7 +137,7 @@
       ${realHtml(p, px)}${bs}${thr}
     </div>`;
   }
-  // 帶入的真實持股：模擬成本是帶入那天的價格；你在券商的真實成本另外寫一行當參考（不算進模擬成績）
+  // 帶入的真實持股（只有 shared/vimport.js MODE='price' 才有 import_px）：模擬成本是帶入那天的價格；你在券商的真實成本另外寫一行當參考。MODE='real'（目前）卡片成本就是真實成本，這行不顯示
   function realHtml(p, px) { if (!p.import_px) return ''; const A = O.account ? O.account() : null, I = A && A.imp, it = I && I.items ? I.items.find(x => x.code === p.code) : null;
     if (!it || it.realCost == null) return `<div class="phreal small muted">帶入的真實持股：模擬成本用 ${md(p.first_buy)} 的價格 ${fmt(p.import_px)}。</div>`;
     const avg = it.realCost / it.shares, sh = Math.min(+p.shares, it.shares), pl = px > 0 ? (px - avg) * sh : NaN;

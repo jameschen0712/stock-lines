@@ -1,14 +1,16 @@
-// 模擬投資「帶入真實持股」換算的畫面檢查（本機假網站＋假資料，不連外）
-//   node tools/perf/paperimport.mjs <網站根目錄> [輸出資料夾=/tmp/importfix]
-//   情境：第 2 期（舊的帶入：成本記成真實成本、起始資金＝現金＋真實成本）帶入 5 檔，賣掉 4 檔、1 檔還持有；
-//   檢查頁首起始資金／報酬、成績分析、交易紀錄、持股卡片的「你的真實成本」、各期紀錄、管理者學員成績；375／1280 截圖、沒有 JS 錯誤。
-//   另外用 API 開一期新的帶入（open + import_real），確認起始資金＝現金＋帶入當下市值、有帶入紀錄。
+// 模擬投資「帶入真實持股」的畫面檢查（本機假網站＋假資料，不連外）
+//   node tools/perf/paperimport.mjs <網站根目錄> [輸出資料夾=/tmp/realcost]
+//   2026-12-21 起全部用券商真實成本（shared/vimport.js MODE='real'）：
+//   情境：第 2 期（成本記成真實成本、起始資金＝現金＋真實成本）帶入 5 檔，賣掉 4 檔、1 檔還持有；
+//   檢查頁首起始資金／報酬、帶入說明、成績分析、交易紀錄的「帶入」列（成交價＝真實均價）、賣出列沒有「真實 …」小字、持股卡片沒有參考行、
+//   各期紀錄、管理者學員成績、導師病歷卡都用真實成本；375／1280 截圖、沒有 JS 錯誤。
+//   另外用 API 開一期新的帶入（open + import_real），確認起始資金＝現金＋真實成本合計、大盤起點＝帶入當下、有帶入紀錄。
 import { chromium } from '/opt/npm-tools/node_modules/playwright/index.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { startMock, SESSION_INIT, CODES, series } from './mock.mjs';
-const root = path.resolve(process.argv[2] || process.cwd()), OUT = process.argv[3] || '/tmp/importfix';
+const root = path.resolve(process.argv[2] || process.cwd()), OUT = process.argv[3] || '/tmp/realcost';
 fs.mkdirSync(OUT, { recursive: true });
 const m = await startMock({ root, net: { rtt: 5, bw: 1e9, lines: { cold: 10, hot: 5 }, sb: 5, sbBig: 5, stat: 1, api: 5 } });
 let fails = 0; const ok = (c, msg) => { console.log((c ? '  ✓ ' : '  ✗ ') + msg); if (!c) fails++; };
@@ -68,22 +70,26 @@ DB.vt_equity.push(...S.slice(-6, -1).map((r, i) => ({ account_id: 2, user_id: 'u
 const oldReal = DB.vt_orders.reduce((a, o) => a + +o.pnl, 0);
 console.log(`假資料：帶入日 ${DAY}，真實成本 ${Math.round(REAL)}，帶入日市值 ${Math.round(V0)}，舊算法已實現 ${oldReal}`);
 
-console.log('API（讀取時換算）');
+console.log('API（真實成本，不換算）');
 const G = await (await callPaper('GET')).json();
-const want = Math.round(CASH0 + V0);
-ok(G.account.start_cash === want && G.account.start_cash_real === Math.round(CASH0 + REAL), `起始資金 ${G.account.start_cash} ＝ 帶入時現金 ${CASH0} ＋ 帶入日市值 ${Math.round(V0)}（舊的 ${G.account.start_cash_real}）`);
+const want = Math.round(CASH0 + REAL);
+ok(G.account.start_cash === want && G.account.start_cash_real === undefined, `起始資金 ${G.account.start_cash} ＝ 帶入時現金 ${CASH0} ＋ 真實成本合計 ${Math.round(REAL)}（資料庫存的）`);
 const simSells = G.orders.filter(o => o.side === 'sell');
-ok(simSells.every(o => { const x = PICK.find(y => y.code === o.code), amt = x.sellPx * x.sell; return o.imported && o.pnl === Math.round(amt - fee(amt) - tax(amt) - x.px0 * x.sell); }), `已實現（模擬）＝（賣出價 − 帶入日收盤）× 股數 − 費用：合計 ${simSells.reduce((a, o) => a + o.pnl, 0)}；真實 ${simSells.reduce((a, o) => a + o.pnl_real, 0)}（參考）`);
+ok(simSells.length === 4 && simSells.every(o => { const x = PICK.find(y => y.code === o.code), amt = x.sellPx * x.sell; return !o.imported && o.pnl_real === undefined && Math.abs(o.pnl - (amt - fee(amt) - tax(amt) - Math.round(x.real * x.sell))) <= 1; }), `已實現＝（賣出價 − 真實均價）× 股數 − 費用：合計 ${simSells.reduce((a, o) => a + o.pnl, 0)}（＝資料庫 ${oldReal}）`);
 const held = G.positions.find(p => p.code === PICK[4].code);
-ok(held.import_px === PICK[4].px0 && held.cost === Math.round(PICK[4].px0 * PICK[4].shares) && held.real_cost === Math.round(PICK[4].real * PICK[4].shares) && held.first_buy === DAY, '還持有的那檔：模擬成本＝帶入價 × 股數，真實成本另外保留，買進日＝帶入日');
-ok(G.account.import && G.account.import.items.length === 5 && G.account.import.realCost === Math.round(REAL) && Math.abs(G.account.start_ix - 8000) > 1, `帶入資訊 5 檔、真實成本合計、加權起點換成帶入日（${G.account.start_ix}）`);
-const S2 = G.seasons.find(x => x.id === 2), S1 = G.seasons.find(x => x.id === 1); ok(S2.start_cash === want && S1.start_cash === 1000000, '各期紀錄：第 2 期起始資金換算、第 1 期不動');
-const total = G.equity.at(-1).total, ret = total / G.account.start_cash - 1, oldRet = total / G.account.start_cash_real - 1;
-ok(Math.abs(ret) < 0.1 && oldRet < -0.15, `報酬：舊 ${(oldRet * 100).toFixed(2)}% → 新 ${(ret * 100).toFixed(2)}%`);
+ok(!held.import_px && held.cost === Math.round(PICK[4].real * PICK[4].shares) && held.first_buy === '2025-06-02', `還持有的那檔：成本＝真實成本 ${held.cost}、買進日＝真實買進日 ${held.first_buy}`);
+const IA = G.account.import;
+ok(IA && IA.mode === 'real' && IA.items.length === 5 && IA.realCost === Math.round(REAL) && IA.items.every(x => { const y = PICK.find(z => z.code === x.code); return Math.abs(x.px - Math.round(y.real * y.shares) / y.shares) < 0.01; }) && Math.abs(G.account.start_ix - 8000) > 1, `帶入資訊 5 檔、均價＝真實均價、真實成本合計、加權起點從帶入日起算（${G.account.start_ix}）`);
+const S2 = G.seasons.find(x => x.id === 2), S1 = G.seasons.find(x => x.id === 1); ok(S2.start_cash === want && !S2.start_cash_real && S1.start_cash === 1000000, '各期紀錄：第 2 期起始資金＝真實（沒有「原本記」）、第 1 期不動');
+const total = G.equity.at(-1).total, ret = total / G.account.start_cash - 1;
+ok(ret < -0.15, `報酬 ${(ret * 100).toFixed(2)}%（帶入前的虧損算進模擬成績）`);
+{ const pv = G.positions.filter(p => +p.shares > 0).reduce((a, p) => a + p.shares * series(p.code).at(-1).c, 0), un = pv - G.positions.filter(p => +p.shares > 0).reduce((a, p) => a + +p.cost, 0);
+  const tot = +G.account.cash + pv, rz = simSells.reduce((a, o) => a + o.pnl, 0);
+  ok(Math.abs(tot - want - rz - un) <= 2, `對帳：總資產 − 起始資金 ${Math.round(tot - want)} ＝ 已實現 ${rz} ＋ 未實現 ${Math.round(un)}`); }
 const AD = await (await callPaper('GET', '?all=1')).json(); const r2 = AD.rows.find(r => r.id === 2);
 ok(r2.start_cash === want && Math.abs(r2.ret - ((r2.total) / want - 1)) < 1e-9 && r2.imported && r2.wins === simSells.filter(o => o.pnl > 0).length, `管理者學員成績：起始 ${r2.start_cash}、報酬 ${(r2.ret * 100).toFixed(2)}%、賺錢 ${r2.wins}/${r2.closed}`);
 const PU = await (await callPaper('GET', '?pulse=1')).json(); const pc = PU.pulse && PU.pulse.cards && PU.pulse.cards.find(c => c.code === PICK[4].code);
-ok(pc && pc.hold && Math.abs(pc.hold.cost - PICK[4].px0) < 0.01 && pc.hold.buy_date === DAY, `導師病歷卡也用帶入價當成本、帶入日當買進日（${pc && pc.hold ? pc.hold.cost + '，' + pc.hold.buy_date : pc && pc.error}）`);
+ok(pc && pc.hold && Math.abs(pc.hold.cost - Math.round(PICK[4].real * PICK[4].shares) / PICK[4].shares) < 0.01 && pc.hold.buy_date === '2025-06-02', `導師病歷卡用真實成本、真實買進日（${pc && pc.hold ? pc.hold.cost + '，' + pc.hold.buy_date : pc && pc.error}）`);
 
 // ---------- 畫面 ----------
 const b = await chromium.launch({ args: ['--ignore-certificate-errors'] }); const errs = [];
@@ -96,11 +102,13 @@ for (const WD of [375, 1280]) {
   await p.waitForFunction(() => !!document.querySelector('#adminBox table'), null, { timeout: 30000 }).catch(() => {}); await p.waitForTimeout(800);
   const t = await p.$eval('#vt', e => e.innerText); if (WD === 375) fs.writeFileSync(`${OUT}/paper_import.txt`, t);
   const n = v => Math.round(v).toLocaleString('zh-TW');
-  ok(t.includes(`起始 ${n(want)}`) && t.includes(`帶入 5 檔真實持股`) && t.includes(`帶入時現金 ${n(CASH0)}`) && t.includes(`舊算法把起始資金記成 ${n(CASH0 + REAL)}`), `[${WD}] 頁首起始 ${n(want)}、帶入說明（帶入時現金＋持股市值、舊算法的數字）`);
-  ok(/帶入的真實持股\s+4 筆/.test(t) && /用你的真實成本算是 -?[\d,]+ 元（只當參考/.test(t), `[${WD}] 成績分析：帶入的 4 筆用模擬成本，另寫真實成本算的（參考）`);
-  ok((t.match(/\n帶入\t|\t帶入\t/g) || []).length >= 5 || (await p.$$('.vtimprow')).length === 5, `[${WD}] 交易紀錄：5 筆「帶入」列`);
-  await p.waitForFunction(() => !!document.querySelector('#phold .phreal'), null, { timeout: 15000 }).catch(() => {});
-  const rl = await p.$eval('#phold', e => e.innerText).catch(() => ''); ok(/你的真實成本均價/.test(rl) && /參考，不算進模擬成績/.test(rl), `[${WD}] 持股卡片：你的真實成本均價、真實損益（參考）`);
+  const md = d => +d.slice(5, 7) + '/' + +d.slice(8, 10);
+  ok(t.includes(`起始 ${n(want)}`) && t.includes(`這一期 ${md(DAY)} 帶入 5 檔真實持股，成本用你在券商的真實成本（帶入前的損益也算在模擬成績裡）`) && !/舊算法|模擬成本用/.test(t), `[${WD}] 頁首起始 ${n(want)}、帶入說明改成真實成本、沒有舊說明`);
+  ok(/帶入的真實持股\s+4 筆/.test(t) && !/用你的真實成本算是/.test(t), `[${WD}] 成績分析：帶入的 4 筆用真實成本，沒有另寫參考值`);
+  const rows = await p.$$eval('.vtimprow', R => R.map(r => [...r.cells].map(c => c.innerText.trim())));
+  ok(rows.length === 5 && rows.every(r => r[2] === '帶入' && r[8] === '帶入真實持股｜成本用你在券商的真實成本') && rows.every(r => { const y = PICK.find(z => r[1].includes(z.code)); const avg = Math.round(y.real * y.shares) / y.shares; return r[4] === avg.toLocaleString('zh-TW', { minimumFractionDigits: avg >= 1000 ? 0 : 2, maximumFractionDigits: avg >= 1000 ? 0 : 2 }); }), `[${WD}] 交易紀錄：5 筆「帶入」列、成交價＝真實均價（${rows.map(r => r[4]).join('、')}）、備註改成真實成本`);
+  ok(!/真實 -?[\d,]+/.test(await p.$eval('#vt', e => [...e.querySelectorAll('table.mct td')].map(x => x.innerText).join('\n'))), `[${WD}] 賣出列沒有「真實 …」小字`);
+  const rl = await p.$eval('#phold', e => e.innerText).catch(() => ''); ok(rl.length > 0 && !(await p.$('#phold .phreal')) && !/參考，不算進模擬成績/.test(rl), `[${WD}] 持股卡片：沒有「模擬成本／真實成本參考」那一行（成本就是真實）`);
   const ad = await p.$eval('#adminBox', e => e.innerText).catch(() => ''); ok(ad.includes(n(want)), `[${WD}] 管理者學員成績：起始資金 ${n(want)}`);
   await p.screenshot({ path: `${OUT}/paper_import_${WD}.png`, fullPage: true });
   await (await p.$('.vtsum')).screenshot({ path: `${OUT}/paper_import_sum_${WD}.png` }).catch(() => {});
@@ -113,10 +121,12 @@ DB.positions = PICK.slice(0, 3).map((x, i) => ({ id: i + 1, user_id: 'u1', code:
 const QQ = await (await callPaper('POST', '', { action: 'open', start_cash: 50000, import_real: true })).json();
 ok(QQ.ok && QQ.imported === 3, '帶入 3 檔');
 const N = await (await callPaper('GET')).json(); const mk = DB.vt_orders.filter(o => o.account_id === N.account.id && o.side === 'import');
-const v0 = mk.reduce((a, o) => a + o.price * o.shares, 0);
-ok(mk.length === 3 && mk.every(o => o.status === 'info' && o.price > 0) && N.account.start_cash === Math.round(50000 + v0) && DB.vt_accounts.find(a => a.id === N.account.id).start_cash === Math.round(50000 + v0), `起始資金（存的、讀的都）＝ 50,000 ＋ 帶入當下市值 ${Math.round(v0)}；帶入紀錄 3 筆`);
-ok(!N.orders.some(o => o.status === 'info') && N.positions.every(p => p.import_px && p.real_cost), '交易紀錄不混進帶入紀錄；持股有模擬成本＋真實成本');
-ok(Math.abs(N.equity.at(-1).total / N.account.start_cash - 1) < 0.001, `剛開的一期報酬 ≈ 0（${((N.equity.at(-1).total / N.account.start_cash - 1) * 100).toFixed(3)}%）`);
+const rc = PICK.slice(0, 3).reduce((a, x) => a + Math.round(x.real * x.shares), 0), NA = DB.vt_accounts.find(a => a.id === N.account.id);
+ok(mk.length === 3 && mk.every(o => o.status === 'info' && o.price > 0) && N.account.start_cash === 50000 + rc && NA.start_cash === 50000 + rc, `起始資金（存的、讀的都）＝ 50,000 ＋ 真實成本合計 ${rc}；帶入紀錄 3 筆`);
+ok(!N.orders.some(o => o.status === 'info') && N.positions.every(p => !p.import_px && p.cost === Math.round(PICK.find(x => x.code === p.code).real * p.shares)) && N.account.import.mode === 'real', '交易紀錄不混進帶入紀錄；持股成本＝真實成本');
+ok(NA.start_ix > 0 && N.account.start_ix === NA.start_ix, `大盤比較從帶入當下起算（${N.account.start_ix}）`);
+{ const pv = N.positions.reduce((a, p) => a + p.shares * series(p.code).at(-1).c, 0); const r = (+N.account.cash + pv) / N.account.start_cash - 1;
+  ok(r < -0.05, `剛開的一期報酬 ${(r * 100).toFixed(2)}%（帶入前的虧損就算在裡面）`); }
 
 ok(!errs.length, `沒有 JS 錯誤${errs.length ? '：' + errs.slice(0, 6).join(' / ') : ''}`);
 await b.close(); await m.close(); console.log(fails ? `\n${fails} 項失敗` : '\n全部通過'); process.exit(fails ? 1 : 0);

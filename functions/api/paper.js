@@ -15,7 +15,7 @@ import stats from '../../web/data/stats.json';
 import { PLAN_SEL } from '../../shared/order.js';
 import { loadPlanHist, tagOf, withTag } from '../../shared/advice.js';
 import '../../shared/livesig.js';
-import { loadImports } from '../../shared/vimport.js';
+import { loadImports, MODE as IMPORT_MODE } from '../../shared/vimport.js';
 
 const URL_ = 'https://diifvlgkysbikxqkvnxc.supabase.co';
 const json = (o, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });
@@ -37,7 +37,7 @@ export async function onRequestGet({ request, env, waitUntil }) {
       const accts = await D.get('vt_accounts?select=*&order=started_at');
       const eq = accts.length ? await D.get(`vt_equity?select=account_id,d,total,ix&account_id=in.(${accts.map(a => a.id).join(',')})&order=d.desc`) : [];
       const ords = accts.length ? await D.get(`vt_orders?select=id,account_id,status,side,signal&account_id=in.(${accts.map(a => a.id).join(',')})&status=eq.filled`) : [];
-      // 帶入真實持股的期別：起始資金、大盤起點、已實現損益換算成「帶入那天的價格」當成本（shared/vimport.js）
+      // 帶入真實持股的期別：大盤起點從帶入那天起算；成本照券商真實成本（shared/vimport.js MODE='real'，不換算；切回 'price' 才會換成帶入那天的價格）
       const [T, IM] = await Promise.all([Y.quotes(['t00'], { keep: 300 }), loadImports(D, Y, accts)]);
       return json({ rows: accts.map(a0 => { const R = IM.get(a0.id), a = R.account; const e = eq.find(x => x.account_id === a.id); const pnlOf = new Map(R.orders.map(o => [o.id, +o.pnl]));
         const O = ords.filter(o => o.account_id === a.id).map(o => ({ ...o, pnl: pnlOf.get(o.id) })); const sells = O.filter(o => o.side === 'sell');
@@ -82,7 +82,7 @@ export async function onRequestGet({ request, env, waitUntil }) {
     if (wantPulse) {
       if (!acct) return json({ pulse: null });
       const [pos0, buys, IM] = await Promise.all([D.get(`vt_positions?select=*&account_id=eq.${acct.id}`), D.get(`vt_orders?select=code,note,filled_d&account_id=eq.${acct.id}&side=eq.buy&status=eq.filled&order=created_at.desc&limit=500`).catch(() => []), loadImports(D, Y, [acct]).catch(() => null)]);
-      // 帶入的真實持股：成本、買進日換成帶入那天（和模擬持股卡片同一個口徑）
+      // 帶入的真實持股：MODE='real' 時成本、買進日照真實（imp 是空的）；MODE='price' 才換成帶入那天（和模擬持股卡片同一個口徑）
       const adj = IM && IM.get(acct.id); const imp = adj && adj.info && !adj.info.error ? new Map(adj.positions.filter(p => p.import_px).map(p => [p.code, p])) : new Map();
       const pos = pos0.filter(p => +p.shares > 0).map(p => imp.has(p.code) ? { ...p, cost: imp.get(p.code).cost, first_buy: imp.get(p.code).first_buy } : p); // 放空部位不做病歷卡
       // 和「今日」頁一樣用備註分辨：這檔從第一次買進以來每一筆都是照導師／開盤的單買的 → 照規則買的；照「急跌買進」買的 → 急跌部位；
@@ -99,7 +99,7 @@ export async function onRequestGet({ request, env, waitUntil }) {
     // 各期結束時的資產：每一期最後一筆資產紀錄
     if (seasons.length) { const ids = seasons.filter(x => !x.active).map(x => x.id); if (ids.length) { const E = await D.get(`vt_equity?select=account_id,d,total&account_id=in.(${ids.join(',')})&order=d.desc`).catch(() => []); for (const x of seasons) { const e = E.find(y => y.account_id === x.id); if (e) { x.end_total = +e.total; x.end_d = e.d; } else if (!x.active) x.end_total = +x.cash; } } }
     if (!acct) return json({ account: null, seasons, now, admin: adm.length > 0 });
-    // 帶入真實持股的期別：讀取時把成本換成帶入那天的價格（不改資料庫；shared/vimport.js）
+    // 帶入真實持股的期別：整理帶入紀錄、大盤起點用帶入那天（shared/vimport.js；MODE='real' 成本照資料庫的真實成本，'price' 才在讀取時換算）
     let IMP = loadImports(D, Y, seasons).catch(() => new Map());
     let [pos, orders, equity] = await Promise.all([
       D.get(`vt_positions?select=*&account_id=eq.${acct.id}&order=first_buy`),
@@ -143,8 +143,8 @@ export async function onRequestPost({ request, env }) {
       const cur = await activeAcct(D, u.id);
       if (cur) { try { const P0 = await D.get(`vt_positions?select=code,shares,cost&account_id=eq.${cur.id}`); const Q0 = await Y.quotes(['t00', ...P0.map(p => p.code)], { keep: 300 }); const v = P0.reduce((a, p) => a + ((Q0[p.code] && Q0[p.code].price) || +p.cost / +p.shares) * +p.shares, 0); await D.upsert('vt_equity', [{ account_id: cur.id, user_id: u.id, d: now.date, cash: Math.round(+cur.cash), value: Math.round(v), total: Math.round(+cur.cash + v), ix: Q0.t00 && Q0.t00.price }], 'account_id,d'); } catch (e) {} } // 結束前記下最後的資產
       if (old.length) { await D.patch(`vt_accounts?user_id=eq.${u.id}&active=eq.true`, { active: false, ended_at: new Date().toISOString() }); await D.patch(`vt_orders?user_id=eq.${u.id}&status=eq.pending`, { status: 'cancelled', reason: '開新的一期，舊的預約單取消' }); }
-      // 帶入真實持股：把目前還沒賣的持股複製一份。模擬成本＝帶入當下的最新成交價（2026-12-18 使用者決定；你的真實成本只當參考）
-      //   vt_positions 照舊存真實成本（signal='real'），另外每檔記一筆帶入紀錄（vt_orders side=import、status=info、price＝帶入價），讀取時由 shared/vimport.js 換算
+      // 帶入真實持股：把目前還沒賣的持股複製一份，成本用券商的真實成本（2026-12-21 使用者決定，帶入前的損益也算進模擬成績）
+      //   vt_positions 存真實成本（signal='real'），另外每檔記一筆帶入紀錄（vt_orders side=import、status=info、price＝帶入當下價格，MODE='price' 時才拿來當成本）
       let held = [];
       if (b.import_real) {
         const R = await D.get(`positions?select=code,name,buy_date,buy_price,shares&user_id=eq.${u.id}&sell_date=is.null`);
@@ -152,16 +152,16 @@ export async function onRequestPost({ request, env }) {
         held = Object.values(g).filter(x => x.shares > 0);
       }
       const T = await Y.quotes(['t00', ...held.map(h => h.code)], { keep: 300 });
-      for (const h of held) { const q = T[h.code] || {}; h.px = +q.price || +q.prev || 0; if (!(h.px > 0)) return json({ error: `查不到 ${h.name || h.code} ${h.code} 現在的價格，沒辦法算帶入的成本，請稍後再試` }, 503); }
-      // 起始資金＝模擬現金＋持股以帶入價計的市值；大盤比較從現在（帶入當下）起算
-      const value0 = held.reduce((a, h) => a + h.px * h.shares, 0);
+      for (const h of held) { const q = T[h.code] || {}; h.px = +q.price || +q.prev || 0; if (!(h.px > 0)) { if (IMPORT_MODE === 'price') return json({ error: `查不到 ${h.name || h.code} ${h.code} 現在的價格，沒辦法算帶入的成本，請稍後再試` }, 503); h.px = h.cost / h.shares; } }
+      // 起始資金＝模擬現金＋持股的真實成本合計（MODE='price' 時是持股以帶入價計的市值）；大盤比較從現在（帶入當下）起算
+      const value0 = IMPORT_MODE === 'price' ? held.reduce((a, h) => a + h.px * h.shares, 0) : held.reduce((a, h) => a + Math.round(h.cost), 0);
       const startIx = T.t00 ? T.t00.price : null;
       const [a] = await D.insert('vt_accounts', [{ user_id: u.id, email: u.email, season: old.length ? old[0].season + 1 : 1, start_cash: Math.round(cash + value0), cash, start_ix: startIx }]);
       if (held.length) {
         await D.insert('vt_positions', held.map(h => ({ account_id: a.id, user_id: u.id, code: h.code, name: (T[h.code] && T[h.code].name) || h.name, shares: h.shares, cost: Math.round(h.cost), first_buy: h.first_buy, signal: 'real' })));
         const at = new Date().toISOString();
         await D.insert('vt_orders', held.map(h => ({ account_id: a.id, user_id: u.id, code: h.code, name: (T[h.code] && T[h.code].name) || h.name, side: 'import', shares: h.shares, status: 'info', price: h.px, fee: 0, tax: 0, signal: 'real',
-          reason: `帶入真實持股：模擬成本用帶入當下的價格 ${h.px}；你的真實成本 ${Math.round(h.cost)}（均價 ${+(h.cost / h.shares).toFixed(2)}，只當參考）`, filled_at: at, filled_d: now.date })));
+          reason: `帶入真實持股：成本用你在券商的真實成本 ${Math.round(h.cost)}（均價 ${+(h.cost / h.shares).toFixed(2)}）；帶入當下價格 ${+h.px.toFixed(2)}`, filled_at: at, filled_d: now.date })));
       }
       return json({ ok: true, account: a, imported: held.length });
     }

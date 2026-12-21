@@ -1,0 +1,141 @@
+<!DOCTYPE HTML>
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<meta http-equiv="X-UA-Compatible" content="IE=Edge">
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title> 產業價值鏈資訊平台 > 政府相關產業政策 </title>
+<link rel="icon" type="image/ico" href="/images/favicon.ico">
+<link rel="SHORTCUT ICON" href="/images/favicon.ico">
+<link rel="stylesheet" type="text/css" href="/css/bootstrap/bootstrap.min.css">
+<link rel="stylesheet" type="text/css" href="/css/jquery-ui.min.css">
+<link rel="stylesheet" type="text/css" href="/css/ic.css">
+<script type="text/javascript" src="/js/jquery.min.js"></script>
+<script type="text/javascript" src="/js/jquery-ui.min.js"></script>
+<script type="text/javascript" src="/js/jquery-ui.catcomplete.js"></script>
+<script type="text/javascript" src="/js/public.js"></script>
+<script type="text/javascript" src="/js/stock_choice.js"></script>
+</head>
+<body>
+<center>
+﻿<div class="header-panel">
+	<div class="header-flash-panel-1">
+		<a href="/index.php" title="產業價值鏈資訊平台首頁"><div class="ic-sprite ic-sprite-logo"><div class="header-title">產業價值鏈資訊平台</div><div class="header-slogan">企業籌資更便捷&nbsp;&nbsp;大眾投資更穩當</div></div></a>
+	</div>
+</div><div class="main-panel">
+	<div id="l-p" class="content-panel-left"><div class="ic-sprite ic-sprite-menu">總體產業面</div>
+<div class="menu-item"><a href="introduce.php?ic=D000&stk_code=1410" class="ic-sprite menu-text-over" title="產業鏈簡介">產業鏈簡介</a></div>
+<div class="menu-item"><a href="policy.php?ic=D000&stk_code=1410" class="ic-sprite menu-text-over" title="政府相關產業政策">政府相關產業政策</a></div>
+<div class="ic-sprite ic-sprite-menu">個體公司面</div>
+<div class="menu-item"><a href="javascript:companyInfo('company_basic','1410');" class="ic-sprite menu-text-over" title="基本資料">基本資料</a></div>
+<div class="menu-item"><a href="javascript:companyInfo('company_vision','1410');" class="ic-sprite menu-text-over" title="經營理念">經營理念</a></div>
+<div class="menu-item"><a href="javascript:companyInfo('company_production','1410');" class="ic-sprite menu-text-over" title="產品介紹">產品介紹</a></div>
+<div class="menu-item"><a href="javascript:companyInfo('company_reward','1410');" class="ic-sprite menu-text-over" title="經營實績或得獎記錄">經營實績或得獎記錄</a></div>
+<div class="menu-item"><a href="javascript:companyInfo('company_csr','1410');" class="ic-sprite menu-text-over" title="企業ESG資訊">企業ESG資訊</a></div>
+<div class="menu-item"><a href="javascript:companyInfo('company_event','1410');" class="ic-sprite menu-text-over" title="近期活動與訊息">近期活動與訊息</a></div>
+<div class="menu-item"><a href="javascript:companyInfo('company_contact','1410');" class="ic-sprite menu-text-over" title="聯絡方式">聯絡方式</a></div>
+<script type="text/javascript">
+function companyInfo(infoType,stkCode) {
+	if (document.getElementById('stk_code')!= null) {
+		var inputStkCode = document.getElementById('stk_code').value;
+		if (inputStkCode != '' && inputStkCode != '請輸入股票代碼') {
+			stkCode = inputStkCode;
+		}		
+	}
+	location.href = infoType+".php?stk_code="+stkCode;
+}
+function icReport(icCode,index) {	
+	location.href = "ic_report_index.php?ic="+icCode;
+}
+</script>
+
+</div>	
+	<div id="m-p" class="content-panel-main">	
+		<div class="content-panel-search">
+	<form class="d-flex flex-wrap align-items-center gap-2" role="form">
+		<div class="search-item">
+			<input id="stk_code" name="stk_code" type="text" class="form-control form-control-sm w-auto" size="21" maxlength="6" value="" OnFocus="this.value='';" placeholder="請輸入股票代碼或公司名稱">
+		</div>
+		<div class="search-item">
+			<button type="button" class="btn btn-primary btn-sm" onclick="selectCompanyChain(document.all.stk_code.value)" onkeypress="selectCompanyChain(document.all.stk_code.value)">查詢公司所屬產業鏈</button>
+		</div>
+		<div class="search-item">
+			<button type="button" class="btn btn-primary btn-sm" onclick="selectCompanyInfo(document.all.stk_code.value)" onkeypress="selectCompanyInfo(document.all.stk_code.value)">查詢公司基本資料</button>
+		</div>
+		<div class="search-item">
+			<span>請選擇產業類別:</span>
+		</div>
+		<div class="search-item">
+			<select id="ic_option" class="form-control form-control-sm w-auto" onchange="selectIc(this.value)"><option value='D000' selected>半導體</option><option value='C100' >製藥</option><option value='C200' >醫療器材</option><option value='C300' >食品生技</option><option value='C400' >再生醫療</option><option value='A300' >電動車輛產業</option><option value='A200' >LED照明產業</option><option value='A100' >太陽能產業</option><option value='AB10' >汽電共生</option><option value='AB20' >風力發電</option><option value='E000' >能源元件</option><option value='AD10' >智慧電網</option><option value='5100' >區塊鏈</option><option value='5200' >金融科技</option><option value='5300' >人工智慧</option><option value='5400' >雲端運算</option><option value='5500' >資通訊安全</option><option value='5600' >大數據</option><option value='5700' >體驗科技</option><option value='5800' >運動科技</option><option value='4100' >太空衛星科技</option><option value='6000' >自動化</option><option value='B000' >休閒娛樂</option><option value='L000' >印刷電路板</option><option value='R300' >電子商務</option><option value='J000' >被動元件</option><option value='I000' >通信網路</option><option value='K000' >連接器</option><option value='F000' >電腦及週邊設備</option><option value='G000' >平面顯示器</option><option value='H000' >觸控面板</option><option value='1000' >水泥</option><option value='M000' >食品</option><option value='N000' >石化及塑橡膠</option><option value='O000' >紡織</option><option value='P000' >電機機械</option><option value='2000' >造紙</option><option value='Q000' >鋼鐵</option><option value='3000' >汽車</option><option value='R000' >軟體服務</option><option value='S000' >建材營造</option><option value='T000' >交通運輸及航運</option><option value='U000' >金融</option><option value='V000' >貿易百貨</option><option value='W000' >油電燃氣</option><option value='Y000' >文化創意業</option><option value='X000' >其他</option></select>
+		</div>
+	</form>
+</div>		
+		<div>
+		
+		<div class="content-panel-center">
+			<div class="page-header text-info text-start"><h3>半導體相關產業政策</h3></div>
+			
+		<div class="content" style="text-align:justify;text-justify: inter-ideograph;">
+			<p><strong>&#21322;&#23566;&#39636;&#29986;&#26989;&#25919;&#24220;&#25919;&#31574;</strong></p><p>1.<strong>&nbsp;</strong>&#26230;&#21109;&#33274;&#28771;&#26041;&#26696;&mdash;&#22880;&#22522;&#33274;&#28771;&#26410;&#20358;10&#24180;&#31185;&#25216;&#22283;&#21147;</p><p style="margin-left: 20px;">&#36817;&#24180;&#20358;&#65292;&#26230;&#29255;&#24050;&#32147;&#25104;&#28858;&#39493;&#21205;&#20840;&#29699;&#31185;&#25216;&#29986;&#26989;&#30332;&#23637;&#30340;&#26680;&#24515;&#65292;&#32780;&#29983;&#25104;&#24335;&#20154;&#24037;&#26234;&#24935;&#65288;AI&#65289;&#30340;&#23835;&#36215;&#65292;&#26356;&#36880;&#28472;&#25104;&#28858;&#26410;&#20358;&#21508;&#34892;&#21508;&#26989;&#31361;&#30772;&#21109;&#26032;&#30340;&#21205;&#21147;&#65292;&#22283;&#38555;&#38291;&#20844;&#35469;&#26159;&#19979;&#19968;&#27874;&#24037;&#26989;&#38761;&#21629;&#30340;&#38364;&#37749;&#31185;&#25216;&#65292;&#23559;&#26371;&#24433;&#38911;&#26410;&#20358;&#20108;&#21313;&#24180;&#20840;&#29699;&#30340;&#25919;&#27835;&#12289;&#32147;&#28639;&#12289;&#31038;&#26371;&#12289;&#29983;&#27963;&#31561;&#38754;&#21521;&#12290;</p><p style="margin-left: 20px;">&#28858;&#36814;&#25509;&#26410;&#20358;&#29986;&#26989;&#31185;&#25216;&#35722;&#38761;&#30340;&#22865;&#27231;&#33287;&#25361;&#25136;&#65292;&#25919;&#24220;&#25552;&#20986;&#12300;&#26230;&#29255;&#39493;&#21205;&#33274;&#28771;&#29986;&#26989;&#21109;&#26032;&#26041;&#26696;&#12301;(&#31777;&#31281;&#12300;&#26230;&#21109;&#33274;&#28771;&#26041;&#26696;&#12301;)&#65292;&#35215;&#21123;113-122&#24180;&#25401;&#27880;3,000&#20740;&#20803;&#32147;&#36027;&#65292;&#31532;&#19968;&#26399;&#33258;113&#24180;&#21855;&#21205;&#65292;&#28858;&#26399;5&#24180;&#65292;&#20027;&#35201;&#36939;&#29992;&#25105;&#22283;&#21322;&#23566;&#39636;&#26230;&#29255;&#35069;&#36896;&#33287;&#23553;&#28204;&#38936;&#20808;&#20840;&#29699;&#30340;&#20778;&#21218;&#65292;&#32080;&#21512;&#29983;&#25104;&#24335;AI&#31561;&#38364;&#37749;&#25216;&#34899;&#30332;&#23637;&#21109;&#26032;&#25033;&#29992;&#65292;&#25552;&#26089;&#24067;&#23616;&#33274;&#28771;&#26410;&#20358;&#31185;&#25216;&#29986;&#26989;&#65292;&#20006;&#25512;&#21205;&#20840;&#29986;&#26989;&#21152;&#36895;&#21109;&#26032;&#31361;&#30772;&#12290;</p><p style="margin-left: 20px;">&nbsp;&#12300;&#26230;&#21109;&#33274;&#28771;&#26041;&#26696;&#12301;&#23559;&#32080;&#21512;&#29983;&#25104;&#24335;&#20154;&#24037;&#26234;&#24935;&#33287;&#26230;&#29255;&#65292;&#20419;&#36914;&#29986;&#26989;&#31361;&#30772;&#24335;&#21109;&#26032;&#65307;&#24375;&#21270;&#22283;&#20839;&#20154;&#25165;&#22521;&#32946;&#29872;&#22659;&#65292;&#21560;&#32013;&#20840;&#29699;&#30740;&#30332;&#20154;&#25165;&#65307;&#21152;&#36895;&#29986;&#26989;&#21109;&#26032;&#25152;&#38656;&#30064;&#36074;&#25972;&#21512;&#21450;&#20808;&#36914;&#25216;&#34899;&#65307;&#21033;&#29992;&#33274;&#28771;&#30717;&#23798;&#23526;&#21147;&#65292;&#21560;&#24341;&#22283;&#38555;&#26032;&#21109;&#33287;&#25237;&#36039;&#20358;&#33274;&#31561;&#22235;&#22823;&#31574;&#30053;&#65292;&#24076;&#26395;&#25226;&#25569;&#33287;&#22283;&#38555;&#21512;&#20316;&#40643;&#37329;&#26178;&#21051;&#65292;&#21892;&#29992;&#21322;&#23566;&#39636;&#29986;&#26989;&#29983;&#24907;&#30340;&#20778;&#21218;&#65292;&#25552;&#26089;&#24067;&#23616;&#33274;&#28771;&#26410;&#20358;&#31185;&#25216;&#29986;&#26989;&#65292;&#24375;&#21270;&#21508;&#29986;&#26989;&#31361;&#30772;&#21109;&#26032;&#37327;&#33021;&#12290;</p><p>2.<strong>&nbsp;</strong>&#26691;&#31481;&#33495;&#22823;&#30717;&#35895;&#25512;&#21205;&#26041;&#26696;&mdash;&#20018;&#32879;&#23436;&#25972;&#33274;&#28771;&#35199;&#37096;&#31185;&#25216;&#24266;&#24118;</p><p style="margin-left: 20px;">&#26691;&#31481;&#33495;&#22320;&#21312;&#22240;&#26032;&#31481;&#31185;&#23416;&#22290;&#21312;&#22235;&#21313;&#22810;&#24180;&#20358;&#30340;&#30332;&#23637;&#65292;&#31185;&#25216;&#29986;&#26989;&#19978;&#20013;&#19979;&#28216;&#20379;&#25033;&#37832;&#23436;&#25972;&#65292;&#20006;&#20855;&#26377;&#26691;&#22290;&#27231;&#22580;&#31354;&#28207;&#22283;&#38555;&#29289;&#27969;&#30340;&#26377;&#21033;&#26781;&#20214;&#65292;&#29986;&#23448;&#23416;&#30740;&#33287;&#26032;&#21109;&#33021;&#37327;&#35920;&#27803;&#65292;&#24050;&#25104;&#28858;&#25105;&#22283;&#21322;&#23566;&#39636;&#29986;&#26989;&#32858;&#33853;&#37325;&#37806;&#12290;&#32771;&#37327;&#26691;&#31481;&#33495;&#22320;&#21312;&#29986;&#26989;&#33287;&#22290;&#21312;&#22522;&#30990;&#35373;&#26045;&#23436;&#21892;&#65292;&#31185;&#25216;&#24266;&#24118;&#24050;&#36880;&#27493;&#25104;&#24418;&#65307;&#21478;&#21443;&#32771;&#20854;&#20182;&#22283;&#23478;&#21322;&#23566;&#39636;&#29986;&#26989;&#24067;&#23616;&#22343;&#26159;&#22522;&#26044;&#21312;&#20301;&#20778;&#21218;&#30332;&#23637;&#65288;&#22914;&#32654;&#22283;&#20126;&#27511;&#26705;&#37027;&#12289;&#21335;&#38867;&#39318;&#29246;&#12289;&#26085;&#26412;&#20061;&#24030;&#31561;&#65289;&#65292;&#25919;&#24220;113&#24180;&#36890;&#36942;&#12300;&#26691;&#31481;&#33495;&#22823;&#30717;&#35895;&#25512;&#21205;&#26041;&#26696;&#12301;&#65292;&#25237;&#20837;&#25919;&#31574;&#36039;&#28304;&#65292;&#20018;&#32879;&#26691;&#31481;&#33495;&#29986;&#26989;&#25216;&#34899;&#12289;&#26032;&#21109;&#32858;&#33853;&#33287;&#22290;&#21312;&#37327;&#33021;&#65292;&#20197;&#24314;&#27083;&#24341;&#38936;&#20840;&#29699;&#30340;&#29986;&#26989;&#29983;&#24907;&#22280;&#12290;</p><p style="margin-left: 20px;">&nbsp;&#25512;&#21205;&#26041;&#26696;&#20197;&#12300;&#28145;&#32789;&#22312;&#22320;&#21069;&#30651;&#25216;&#34899;&#39493;&#21205;&#20840;&#29986;&#26989;&#21109;&#26032;&#12301;&#12289;&#12300;&#24375;&#21270;&#28145;&#31185;&#25216;&#26032;&#21109;&#30332;&#23637;&#12301;&#12289;&#12300;&#37197;&#21512;&#22312;&#22320;&#38656;&#27714;&#24310;&#25900;&#33287;&#22521;&#32946;&#20154;&#25165;&#12301;&#21450;&#12300;&#20778;&#21270;&#22290;&#21312;&#24314;&#35373;&#27083;&#31689;&#31185;&#25216;&#24266;&#24118;&#12301;&#31561;&#22235;&#22823;&#31574;&#30053;&#65292;&#30456;&#20449;&#36879;&#36942;&#26412;&#26041;&#26696;&#25512;&#21205;&#65292;&#23559;&#33021;&#24118;&#21205;&#26356;&#22810;&#23601;&#26989;&#27231;&#26371;&#21450;&#25552;&#21319;&#21729;&#24037;&#34218;&#36039;&#25152;&#24471;&#31561;&#65292;&#23559;&#26691;&#31481;&#33495;&#22320;&#21312;&#25171;&#36896;&#28858;&#26356;&#21152;&#23436;&#25972;&#30340;&#29986;&#26989;&#29983;&#24907;&#22280;&#12290;</p><p>3. A&#19990;&#20195;&#21069;&#30651;&#21322;&#23566;&#39636;&#25216;&#34899;&#23560;&#26696;&#35336;&#30059;</p><p style="margin-left: 20px;">&#26412;&#35336;&#30059;&#23559;&#25512;&#21205;&#19979;&#19968;&#20491;&#21313;&#24180;&#21322;&#23566;&#39636;&#29986;&#26989;&#25152;&#38656;&#30340;&#21069;&#30651;&#20803;&#20214;&#33287;&#38651;&#36335;&#12289;&#26448;&#26009;&#12289;&#35069;&#31243;&#27298;&#28204;&#25216;&#34899;&#20043;&#20808;&#26399;&#24067;&#23616;&#65292;&#20197;&#12300;&#31185;&#23416;&#36229;&#21069;&#20296;&#32626;&#12301;&#30340;&#21109;&#26032;&#24605;&#32173;&#65292;&#31361;&#30772;&#29694;&#26377;&#26694;&#26550;&#30340;&#21109;&#26032;&#35299;&#27770;&#26041;&#26696;&#65292;&#25506;&#32034;2030&#24180;&#31561;&#25928;&#27425;&#22856;&#31859;&#21322;&#23566;&#39636;&#37327;&#29986;&#25216;&#34899;&#20043;&#38364;&#37749;&#21839;&#38988;&#65292;&#32173;&#25345;&#21488;&#28771;&#21322;&#23566;&#39636;&#29986;&#26989;&#25345;&#32396;&#38936;&#20808;&#30340;&#22320;&#20301;&#12290;&#20006;&#20998;&#28858; &ldquo; &Aring;&#23610;&#24230;&#21322;&#23566;&#39636;&#38364;&#37749;&#27298;&#28204;&#25216;&#34899;&rdquo;, &ldquo;&#38364;&#37749;&#21322;&#23566;&#39636;&#20803;&#20214;&#26448;&#26009;&rdquo;&#33287; &ldquo;&#27425;&#22856;&#31859;&#21322;&#23566;&#39636;&#20803;&#20214;&#33287;&#26230;&#29255;&#38364;&#37749;&#25216;&#34899;&rdquo;&#19977;&#20998;&#38917;&#12290;&#24341;&#23566;&#20006;&#40723;&#21237;&#23416;&#30028;&#21191;&#26044;&#25552;&#20986;&#19981;&#21516;&#26044;&#29694;&#26377;&#25216;&#34899;&#20043;&#30772;&#22750;&#24615;&#35299;&#27770;&#26041;&#26696;&#65292;&#25152;&#38283;&#30332;&#20043;&#20808;&#26399;&#25216;&#34899;&#25104;&#26524;&#26410;&#20358;&#23559;&#25216;&#36681;&#20104;&#22283;&#20839;&#21322;&#23566;&#39636;&#29986;&#26989;&#65292;&#36914;&#34892;&#37327;&#29986;&#21487;&#34892;&#24615;&#35413;&#20272;&#65292;&#26377;&#25928;&#38477;&#20302;&#29986;&#26989;&#36335;&#32218;&#25506;&#32034;(pathfinding)&#36942;&#31243;&#20043;&#39080;&#38570;&#65292;&#20006;&#22521;&#32946;&#22522;&#30990;&#31185;&#30740;&#20154;&#25165;&#65292;&#28858;&#25105;&#22283;&#29986;&#26989;&#22312;&#19979;&#19990;&#20195;&#21322;&#23566;&#39636;&#20803;&#20214;&#25216;&#34899;&#22880;&#23450;&#22522;&#30990;&#12290;</p><p>4. &#21322;&#23566;&#39636;&#35373;&#20633;&#29986;&#26989;&#20379;&#25033;&#37832;&#39511;&#35657;&#35336;&#30059;</p><p style="margin-left: 20px;">&#25105;&#22283;&#21322;&#23566;&#39636;&#29986;&#26989;&#22312;&#35069;&#31243;&#30456;&#38364;&#35373;&#20633;&#20999;&#20837;&#38272;&#27323;&#39640;&#65292;&#19988;&#30740;&#30332;&#35215;&#27169;&#19981;&#22914;&#22806;&#21830;&#12290;&#25925;&#27492;&#65292;&#37341;&#23565;&#22283;&#20839;&#35373;&#20633;&#33287;&#38646;&#32068;&#20214;&#26989;&#32773;&#33287;&#32066;&#31471;&#24288;&#21512;&#20316;&#36914;&#34892;&#35373;&#20633;&#38283;&#30332;&#12289;&#31995;&#32113;&#25972;&#21512;&#21450;&#21697;&#36074;&#33287;&#21487;&#38752;&#24230;&#39511;&#35657;&#65292;&#20419;&#36914;&#25216;&#34899;&#23566;&#20837;&#23526;&#38555;&#35069;&#31243;&#31561;&#25552;&#20379;&#30740;&#30332;&#35036;&#21161;&#12290;&#21478;&#37197;&#21512;&#21322;&#23566;&#39636;&#29986;&#26989;&#23565;&#39640;&#31934;&#24230;&#21152;&#24037;&#35373;&#20633;&#38656;&#27714;&#65292;&#21332;&#21161;&#22283;&#20839;&#24037;&#20855;&#27231;&#26989;&#32773;&#38283;&#30332;&#39640;&#38542;&#38646;&#20214;&#21152;&#24037;&#35373;&#20633;&#65292;&#26399;&#33021;&#25512;&#21205;&#24037;&#20855;&#27231;&#29986;&#26989;&#21319;&#32026;&#36681;&#22411;&#65292;&#24375;&#21270;&#25972;&#39636;&#21322;&#23566;&#39636;&#35373;&#20633;&#20379;&#25033;&#37832;&#38860;&#24615;&#12290;&#35336;&#30059;&#22519;&#34892;&#23559;&#25505;&#20351;&#29992;&#31471;&#39511;&#35657;&#23566;&#21521;&#65292;&#30906;&#20445;&#35373;&#20633;&#38283;&#30332;&#25104;&#26524;&#33021;&#23526;&#38555;&#23566;&#20837;&#23458;&#25142;&#35069;&#31243;&#28204;&#35430;&#25110;&#21697;&#36074;&#39511;&#35657;&#65292;&#36914;&#32780;&#25552;&#21319;&#25105;&#22283;&#21322;&#23566;&#39636;&#35373;&#20633;&#29986;&#26989;&#20043;&#25216;&#34899;&#33258;&#20027;&#24615;&#33287;&#22283;&#38555;&#31478;&#29229;&#21147;&#12290;</p>		</div>
+		<div class="content">
+			<p style="margin-left: 20px;">有關上述政府計畫之具體內容可參閱以下網址連結：</p><ol><li><a href="https://www.ey.gov.tw/Page/5A8A0CB5B41DA11E/6dd41826-ed84-4b92-9f51-e6ebeb8621f8" rel="noopener noreferrer" target="_blank">https://www.ey.gov.tw/Page/5A8A0CB5B41DA11E/6dd41826-ed84-4b92-9f51-e6ebeb8621f8</a></li><li><a href="https://www.ey.gov.tw/Page/5A8A0CB5B41DA11E/51d519ba-b12e-4f8b-a427-8515ada347b2" rel="noopener noreferrer" target="_blank">https://www.ey.gov.tw/Page/5A8A0CB5B41DA11E/51d519ba-b12e-4f8b-a427-8515ada347b2</a></li><li><a href="https://proj.moe.edu.tw/itsa/cp.aspx?n=2303" rel="noopener noreferrer" target="_blank">https://proj.moe.edu.tw/itsa/cp.aspx?n=2303</a></li><li><a href="https://angstrom.tw/" rel="noopener noreferrer" target="_blank">https://angstrom.tw/</a></li><li><a href="https://eii.nat.gov.tw/tiip/news_page.php?m=1&pk=1134">https://eii.nat.gov.tw/tiip/news_page.php?m=1&amp;pk=1134</a></li></ol><p style="margin-left: 20px;">資料來源:行政院</p>		</div>
+		<div class="content">
+					</div>
+		</div>
+		</div>
+	</div>
+</div>
+<div class="footer-panel">
+    <div class="index-header-line"></div>
+    <div class="float-start footer-bg">
+        <div class="float-start">
+            <div class="footer-text">
+                <div class="lcol"> 
+                    <span class="icon-white">&#9658;</span>&nbsp;<a class="footer-text-over" href="disclaimer.php?stk_code=">使用條款</a>&#12288;|
+                    <span class="icon-white">&#9658;</span>&nbsp;<a class="footer-text-over" href="privacy_rights.php?stk_code=">隱私權保護說明</a>&#12288;|
+                    <span class="icon-white">&#9658;</span>&nbsp;<a class="footer-text-over" href="sitemap.php">網站地圖</a>
+                </div>
+                <div class="rcol">本網站之個體公司面資料係由各公司輸入後由本系統對外公佈，資料如有錯誤、遺漏或虛偽不實，均由該公司負責。</div>
+            </div>
+            <div class="copyright">
+                版權所有&copy;2010-2026&nbsp;
+                <span class="ic-sprite ic-sprite-logo-gtsm"></span>&nbsp;證券櫃檯買賣中心&nbsp;10084台北市羅斯福路二段100號15樓
+                <span class="icon-white">&#9742;</span>&nbsp;服務專線(上櫃/興櫃) :(02)2796-3788
+
+            </div>    	
+            <div class="copyright">
+                &nbsp;
+                <span class="ic-sprite ic-sprite-logo-twse"></span>&nbsp;臺灣證券交易所　&nbsp;11049台北市信義路五段7號12樓&nbsp;　　
+                <span class="icon-white">&#9742;</span>&nbsp;服務專線(上市) :(02)8101-3101
+            </div>
+        </div> 	
+    </div>
+</div>
+<!--
+<script>
+  (function(i,s,o,g,r,a,m){i['GoogleAnalyticsObject']=r;i[r]=i[r]||function(){
+  (i[r].q=i[r].q||[]).push(arguments)},i[r].l=1*new Date();a=s.createElement(o),
+  m=s.getElementsByTagName(o)[0];a.async=1;a.src=g;m.parentNode.insertBefore(a,m)
+  })(window,document,'script','//www.google-analytics.com/analytics.js','ga');
+
+  ga('create', 'UA-36006355-6', 'auto');
+  ga('require', 'displayfeatures');
+  ga('send', 'pageview');
+
+</script>
+-->
+
+<script async src="https://www.googletagmanager.com/gtag/js?id=G-CFN5JJS235"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+
+  gtag('config', 'G-CFN5JJS235');
+</script></center>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a6d332682f91f947',t:'MTc5NzgxNzQxNg=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a6d332682f91f947',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script><script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"7e9d47872c064adca23d98a0fa8b533b","spa":2}' crossorigin="anonymous"></script>
+</body>
+</html>
+<script src="js/stock_choice.js" type="text/javascript" ></script>
+<script src="js/public.js" type="text/javascript"></script>
+<script src="js/policy.js" type="text/javascript"></script>

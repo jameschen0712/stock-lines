@@ -7,7 +7,7 @@
 import { chromium } from '/opt/npm-tools/node_modules/playwright/index.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
-import { startMock, SESSION_INIT, WATCH } from './mock.mjs';
+import { startMock, SESSION_INIT, WATCH, SITE } from './mock.mjs';
 const root = path.resolve(process.argv[2] || process.cwd()), OUT = process.argv[3] || '/tmp/group';
 fs.mkdirSync(OUT, { recursive: true });
 const m = await startMock({ root, net: { rtt: 2, bw: 1e9, lines: { cold: 5, hot: 2 }, sb: 2, sbBig: 2, stat: 1, api: 2 } });
@@ -22,7 +22,7 @@ const C0 = [...HOLD.values()].find(y => y[4] >= 0.3)[0];
 
 function fakeDB(seed) {
   const DB = { rows: seed.map((c, i) => ({ id: i + 1, code: c, name: '測試' + c, grp: '自選股1', note: null, created_at: '2026-12-01T00:00:00Z' })), groups: ['自選股1', '自選股2'], id: 100 };
-  const CORS = { 'access-control-allow-origin': 'https://localhost:8443', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'GET,POST,PATCH,DELETE,OPTIONS', 'content-type': 'application/json' };
+  const CORS = { 'access-control-allow-origin': SITE, 'access-control-allow-headers': '*', 'access-control-allow-methods': 'GET,POST,PATCH,DELETE,OPTIONS', 'content-type': 'application/json' };
   const handler = async route => { const req = route.request(), u = new URL(req.url()), meth = req.method(), tbl = u.pathname.split('/').pop();
     if (meth === 'OPTIONS') return route.fulfill({ status: 204, headers: CORS });
     if (tbl === 'settings') return meth === 'GET' ? route.fulfill({ status: 200, headers: CORS, body: JSON.stringify([{ watch_groups: DB.groups }]) }) : route.fulfill({ status: 201, headers: CORS, body: '[]' });
@@ -35,7 +35,7 @@ function fakeDB(seed) {
 async function page(WD) {
   const ctx = await b.newContext({ ignoreHTTPSErrors: true, viewport: { width: WD, height: WD < 600 ? 760 : 900 }, isMobile: WD < 600, hasTouch: WD < 600 });
   await ctx.addInitScript(SESSION_INIT); await ctx.addInitScript(() => { try { localStorage.setItem('tf', 'd'); localStorage.removeItem('waLast'); localStorage.removeItem('gpSort'); } catch (e) { } });
-  const F = fakeDB(WATCH.slice(0, 3)); await ctx.route(/127\.0\.0\.1:8444\/rest\/v1\/(watchlist|settings)/, F.handler);
+  const F = fakeDB(WATCH.slice(0, 3)); await ctx.route(/127\.0\.0\.1:\d+\/rest\/v1\/(watchlist|settings)/, F.handler);
   await ctx.route(/\/data\/groups\/chain\.json/, r => r.fulfill({ status: 404, body: 'nf' })); // 這裡只測官方產業別（產業鏈標籤見 chainpanel.mjs）
   const p = await ctx.newPage(); const errs = [];
   p.on('pageerror', e => errs.push('pageerror ' + e.message)); p.on('console', c => { if (c.type() === 'error' && !/favicon|Failed to load resource/.test(c.text())) errs.push(c.text()); });
@@ -50,7 +50,7 @@ const tapOn = async (WD, loc) => { if (WD < 600) await loc.tap(); else await loc
 for (const WD of [1280, 375]) {
   console.log(`單獨開 K 線圖（${WD}px）`);
   const { ctx, p, errs, DB } = await page(WD); const G0 = groupOrder(C0), gname = IND[byC.get(C0)[3]];
-  await p.goto('https://localhost:8443/chart.html#' + C0); ok(await waitTitle(p, C0), `打開 ${C0}`); ok(await waitTag(p), '名稱旁有族群標籤');
+  await p.goto(`${SITE}/chart.html#` + C0); ok(await waitTitle(p, C0), `打開 ${C0}`); ok(await waitTag(p), '名稱旁有族群標籤');
   const tag = (await p.textContent('#gptags [data-gp]')).trim(); ok(tag.startsWith(gname), `標籤：「${tag}」（官方產業別，和雷達名單同一份）`);
   { const s2 = SCAN.find(r => !r[2] && r[0] !== C0); await p.evaluate(c => { location.hash = c; }, s2[0]); await waitTitle(p, s2[0]); await waitTag(p);
     ok((await p.textContent('#gptags [data-gp]')).trim().startsWith(IND[s2[3]]), `上櫃股 ${s2[0]} 也有標籤：${(await p.textContent('#gptags [data-gp]')).trim()}`);
@@ -100,7 +100,7 @@ const frame = p => p.frames().find(f => /chart\.html/.test(f.url()));
 for (const WD of [1280, 375]) {
   console.log(`雷達的 K 線圖視窗（${WD}px）`);
   const { ctx, p, errs } = await page(WD); const ORIG = WATCH.slice(0, 6), start = ORIG.find(c => byC.has(c)), G0 = groupOrder(start);
-  await p.goto('https://localhost:8443/radar.html'); await p.waitForSelector('#rtabs'); await p.waitForTimeout(1200);
+  await p.goto(`${SITE}/radar.html`); await p.waitForSelector('#rtabs'); await p.waitForTimeout(1200);
   await p.evaluate(L => StockViewer.open(L[0], L.map(c => ({ code: c, name: '測試' + c }))), [start, ...ORIG.filter(c => c !== start)]);
   let f = null; for (let k = 0; k < 300 && !f; k++) { f = frame(p); if (!f) await p.waitForTimeout(50); }
   ok(!!f && await waitTitle(f, start), `視窗打開 ${start}`); ok(await waitTag(f), '視窗裡也有族群標籤');

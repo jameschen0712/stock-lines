@@ -7,7 +7,7 @@
 import { chromium } from '/opt/npm-tools/node_modules/playwright/index.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
-import { startMock, SESSION_INIT } from './mock.mjs';
+import { startMock, SESSION_INIT, SITE } from './mock.mjs';
 const root = path.resolve(process.argv[2] || process.cwd()), OUT = process.argv[3] || '/tmp/chain';
 fs.mkdirSync(OUT, { recursive: true });
 const m = await startMock({ root, net: { rtt: 2, bw: 1e9, lines: { cold: 5, hot: 2 }, sb: 2, sbBig: 2, stat: 1, api: 2 } });
@@ -35,7 +35,7 @@ const IND = { '24': '半導體', '25': '電腦及週邊', '26': '光電', '27': 
 async function page(WD, chain = true) {
   const ctx = await b.newContext({ ignoreHTTPSErrors: true, viewport: { width: WD, height: WD < 600 ? 760 : 900 }, isMobile: WD < 600, hasTouch: WD < 600 });
   await ctx.addInitScript(SESSION_INIT); await ctx.addInitScript(() => { try { localStorage.setItem('tf', 'd'); localStorage.removeItem('gpSort'); } catch (e) { } });
-  await ctx.route(/127\.0\.0\.1:8444\/rest\/v1\/(watchlist|settings)/, r => r.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*', 'content-type': 'application/json' }, body: '[]' }));
+  await ctx.route(/127\.0\.0\.1:\d+\/rest\/v1\/(watchlist|settings)/, r => r.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*', 'content-type': 'application/json' }, body: '[]' }));
   let hits = 0; await ctx.route(/\/data\/groups\/chain\.json/, r => { hits++; return chain ? r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(CHAIN) }) : r.fulfill({ status: 404, body: 'nf' }); });
   const p = await ctx.newPage(); const errs = [];
   p.on('pageerror', e => errs.push('pageerror ' + e.message)); p.on('console', c => { if (c.type() === 'error' && !/favicon|Failed to load resource/.test(c.text())) errs.push(c.text()); });
@@ -50,7 +50,7 @@ const rowsOf = p => p.$$eval('#gpanel .gprow', a => a.map(x => ({ c: x.dataset.g
 for (const WD of [1280, 375]) {
   console.log(`產業鏈標籤（${WD}px）`);
   const { ctx, p, errs, hits } = await page(WD);
-  await p.goto('https://localhost:8443/chart.html#' + C0); ok(await waitTitle(p, C0), `打開 ${C0}`);
+  await p.goto(`${SITE}/chart.html#` + C0); ok(await waitTitle(p, C0), `打開 ${C0}`);
   await p.waitForFunction(() => document.querySelectorAll('#gptags .gptag').length >= 3 && GroupPanel._state().P, null, { timeout: 15000 }).catch(() => { });
   let T = await tags(p);
   ok(JSON.stringify(T.filter(x => !x.more).map(x => x.t)) === JSON.stringify(['矽晶圓', 'IC/晶圓製造', '運算資源']), `名稱旁 3 個產業鏈標籤（最大的細項→它的上層→其他節點）：${T.map(x => x.t).join('、')}`);
@@ -101,7 +101,7 @@ for (const WD of [1280, 375]) {
   await ctx.close();
 }
 { console.log('產業鏈資料檔不存在');
-  const { ctx, p, errs } = await page(1280, false); await p.goto('https://localhost:8443/chart.html#' + C0); await waitTitle(p, C0);
+  const { ctx, p, errs } = await page(1280, false); await p.goto(`${SITE}/chart.html#` + C0); await waitTitle(p, C0);
   await p.waitForSelector('#gptags [data-gp]', { timeout: 15000 }).catch(() => { }); const T = await tags(p);
   ok(T.length === 1 && T[0].ind, `只顯示官方產業別：${T.map(x => x.t).join('、')}`); ok(!errs.length, '沒有 JS 錯誤' + (errs.length ? '：' + errs.slice(0, 3).join(' | ') : ''));
   await ctx.close(); }

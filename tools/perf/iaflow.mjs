@@ -7,7 +7,7 @@ import { chromium } from '/opt/npm-tools/node_modules/playwright/index.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { startMock, SESSION_INIT } from './mock.mjs';
+import { startMock, SESSION_INIT, SITE } from './mock.mjs';
 const root = path.resolve(process.argv[2] || process.cwd()), OUT = process.argv[3] || '/tmp/ia/flow';
 fs.mkdirSync(OUT, { recursive: true });
 const m = await startMock({ root, net: { rtt: 2, bw: 1e9, lines: { cold: 5, hot: 2 }, sb: 2, sbBig: 2, stat: 1, api: 2 } });
@@ -30,7 +30,7 @@ globalThis.fetch = async (u, init = {}) => { const href = String(u instanceof UR
   return INNER(u, init); };
 const PAPER = await import(pathToFileURL(path.join(root, 'functions/api/paper.js')).href);
 const ENV = { SUPABASE_SERVICE_KEY: 'test', SUPABASE_URL: 'https://db.test' };
-const callPaper = async (method, qs = '', body) => { const req = new Request('https://localhost:8443/api/paper' + qs, { method, headers: { Authorization: 'Bearer ' + 'x'.repeat(60), 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+const callPaper = async (method, qs = '', body) => { const req = new Request(`${SITE}/api/paper` + qs, { method, headers: { Authorization: 'Bearer ' + 'x'.repeat(60), 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
   return method === 'POST' ? PAPER.onRequestPost({ request: req, env: ENV }) : PAPER.onRequestGet({ request: req, env: ENV }); };
 
 // ---------- 情境資料 ----------
@@ -85,7 +85,7 @@ async function flow(name, fn) { setup({}); const { p, ctx } = await page(WD, '10
   const tap = async (sel, why) => { const el = typeof sel === 'string' ? p.locator(sel).first() : sel; await el.scrollIntoViewIfNeeded(); await el.tap(); st.taps++; st.steps.push(why); await p.waitForTimeout(600); };
   const nav = async label => { const a = p.locator('.mtab a, .mtab button').filter({ hasText: label }); if (await a.count()) return tap(a.first(), `底部「${label}」`);
     await tap('#mtMore', '底部「更多」'); return tap(p.locator('.msheet a').filter({ hasText: label }).first(), `更多→「${label}」`); };
-  await p.goto('https://localhost:8443/'); await p.waitForTimeout(3500); st.navs = 0;
+  await p.goto(`${SITE}/`); await p.waitForTimeout(3500); st.navs = 0;
   try { await fn(p, tap, nav, st); } catch (e) { st.err = String(e.message || e).split('\n')[0]; fails2++; }
   await p.screenshot({ path: `${OUT}/${name}.png` }); R.push({ name, ...st }); await ctx.close(); }
 await flow('1_today_order', async (p, tap, nav, st) => { await p.waitForSelector('.ordt', { timeout: 20000 }); await p.waitForTimeout(2500);
@@ -101,7 +101,7 @@ await flow('4_paper_order', async (p, tap, nav, st) => { await nav('模擬'); aw
 // 各頁整頁截圖（375）
 { setup({}); const { p, ctx } = await page(WD, '10:30');
   for (const [k, u, w] of [['today', '/', '.ordt'], ['radar', '/radar.html?tab=buy', '#brkNote .bwrap'], ['buy', '/buy.html', 'body'], ['watch', '/watch.html', '.lrow, .ll'], ['paper', '/paper.html', '#pbuy'], ['chart', '/chart.html#' + BRK[0], '#cv'], ['help', '/help.html', 'main']]) {
-    await p.goto('https://localhost:8443' + u); await p.waitForSelector(w, { timeout: 30000 }).catch(() => {}); await p.waitForTimeout(3000);
+    await p.goto(SITE + u); await p.waitForSelector(w, { timeout: 30000 }).catch(() => {}); await p.waitForTimeout(3000);
     await p.screenshot({ path: `${OUT}/page_${k}.png`, fullPage: true }); }
   await ctx.close(); }
 fs.writeFileSync(`${OUT}/result.json`, JSON.stringify(R, null, 1));

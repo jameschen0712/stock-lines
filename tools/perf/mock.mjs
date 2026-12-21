@@ -1,6 +1,8 @@
 // 效能量測用的本機假網站（不連外、不碰真正的資料庫／Yahoo）：
-//   https://localhost:8443  網站（web/ 靜態檔＋functions/api/ 真正的 Pages Functions 程式，Supabase／Yahoo 用假資料）
-//   https://127.0.0.1:8444  假 Supabase（REST＋auth）
+//   SITE＝https://localhost:<埠>  網站（web/ 靜態檔＋functions/api/ 真正的 Pages Functions 程式，Supabase／Yahoo 用假資料）
+//   SB  ＝https://127.0.0.1:<埠>  假 Supabase（REST＋auth）
+//   埠：環境變數 PERF_PORT／PERF_SB_PORT 指定，沒指定就自動找空的埠（多個測試同時跑不會衝突）；測試裡一律用匯出的 SITE、SB
+//   時間：用 ./fakeclock.mjs 的假時鐘（環境變數 PERF_NOW=2026-12-21T10:30 撥到那個台北時間；假資料的最後一個交易日＝撥好的「今天」前一個平日）
 // 模擬手機 4G：每個請求 RTT 80ms、新連線多 2 個 RTT、下行 10Mbps（所有回應共用，用 gzip 後大小算）
 // /api/lines：邊緣快取沒有時伺服器約 600ms、有時約 100ms（不含 RTT）
 //   用法：import { startMock } from './mock.mjs'; const m = await startMock({ root });  m.resetEdge(); m.log; m.close()
@@ -12,15 +14,22 @@ import crypto from 'node:crypto';
 import { register } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import { execSync } from 'node:child_process';
+import net from 'node:net';
+import { clock } from './fakeclock.mjs';
+export { clock };
+const freePort = () => new Promise((ok, no) => { const sv = net.createServer(); sv.unref(); sv.on('error', no); sv.listen(0, '127.0.0.1', () => { const { port } = sv.address(); sv.close(() => ok(port)); }); });
+export const PORT = +process.env.PERF_PORT || await freePort(), SB_PORT = +process.env.PERF_SB_PORT || await freePort();
+export const SITE = `https://localhost:${PORT}`, SB = `https://127.0.0.1:${SB_PORT}`;
 register('data:text/javascript,' + encodeURIComponent(`
   import { readFile } from 'node:fs/promises';
   export async function load(url, ctx, next) { if (url.endsWith('.json')) return { format: 'module', shortCircuit: true, source: 'export default ' + await readFile(new URL(url), 'utf8') }; return next(url, ctx); }`));
 
 export const NET = { rtt: 80, bw: 10e6, lines: { cold: 600, hot: 100 }, sb: 60, sbBig: 150, stat: 5, api: 40 };
 const sleep = ms => new Promise(r => setTimeout(r, Math.max(0, ms)));
+const RN = () => clock.RealDate.now(); // 模擬網路延遲用真的時間（假時鐘往回撥時不會睡上好幾個小時）
 
 // ---------- 假資料 ----------
-const TPE = () => new Date(Date.now() + 8 * 3600e3); const TODAY = TPE().toISOString().slice(0, 10);
+const TPE = () => new Date(Date.now() + 8 * 3600e3); const TODAY = TPE().toISOString().slice(0, 10); const NOWD = () => TPE().toISOString().slice(0, 10); // TODAY：載入時的今天（決定假資料的交易日）；NOWD：現在（假時鐘撥過之後的今天，給即時報價）
 const DAYS = []; for (let t = Date.parse('2015-01-05T00:00:00Z'); t < Date.parse(TODAY + 'T00:00:00Z'); t += 864e5) if (![0, 6].includes(new Date(t).getUTCDay())) DAYS.push(new Date(t).toISOString().slice(0, 10));
 const N_STOCK = 1800; export const CODES = Array.from({ length: N_STOCK }, (_, i) => String(1101 + i * 4));
 const NAME = c => '測試' + c; const KNOWN = new Set(CODES);
@@ -64,8 +73,8 @@ const codeOfSym = s => s === '^TWII' ? 't00' : s === '^TWOII' ? 'o00' : s.split(
 const srcOf = c => c === 't00' || c === 'o00' ? IDX : series(c);
 const livePx = c => { const L = srcOf(c).at(-1); return r2(L.c * (1 + ((+c.replace(/\D/g, '') || 3) % 7 - 3) / 100)); };
 const yDaily = sym => { const c = codeOfSym(sym), src = srcOf(c); const bars = src.slice(-40).map(r => ({ t: ts(r.d), o: r.o, h: r.h, l: r.l, c: r.c, v: Math.round((r.v || 0) / 1000) })); const L = src.at(-1), p = livePx(c);
-  bars.push({ t: ts(TODAY), o: L.c, h: Math.max(L.c, p) * 1.005, l: Math.min(L.c, p) * 0.995, c: p, v: 1234 }); return ychart(sym, bars); };
-const yMin = sym => { const c = codeOfSym(sym), L = srcOf(c).at(-1); return ychart(sym, Array.from({ length: 120 }, (_, i) => ({ t: ts(TODAY, '01:00') + i * 60, o: L.c + i * 0.01, h: L.c + i * 0.01 + 0.2, l: L.c + i * 0.01 - 0.2, c: L.c + i * 0.01 + 0.1, v: 10 + i }))); };
+  bars.push({ t: ts(NOWD()), o: L.c, h: Math.max(L.c, p) * 1.005, l: Math.min(L.c, p) * 0.995, c: p, v: 1234 }); return ychart(sym, bars); };
+const yMin = sym => { const c = codeOfSym(sym), L = srcOf(c).at(-1); return ychart(sym, Array.from({ length: 120 }, (_, i) => ({ t: ts(NOWD(), '01:00') + i * 60, o: L.c + i * 0.01, h: L.c + i * 0.01 + 0.2, l: L.c + i * 0.01 - 0.2, c: L.c + i * 0.01 + 0.1, v: 10 + i }))); };
 const yquote = s => { const c = codeOfSym(s), L = srcOf(c).at(-1), p = livePx(c);
   return { symbol: s.startsWith('^') ? s : `${c}.TW`, systexId: c, symbolName: c === 't00' ? '加權指數' : NAME(c), exchange: 'TAI', price: String(p), regularMarketPreviousClose: String(L.c), regularMarketOpen: String(L.c), regularMarketDayHigh: String(r2(Math.max(L.c, p) * 1.005)), regularMarketDayLow: String(r2(Math.min(L.c, p) * 0.995)), volumeK: 4321, regularMarketTime: new Date(Date.now() - 60e3).toISOString() }; };
 const J = (o, h = {}) => new Response(JSON.stringify(o), { headers: { 'Content-Type': 'application/json', ...h } });
@@ -95,8 +104,8 @@ globalThis.fetch = async (u, init = {}) => {
   if (url.includes('FinanceChartService.ApacLibraCharts')) { const sym = JSON.parse(url.split('symbols=')[1].split(';')[0])[0]; return J([url.includes('period=d') ? yDaily(sym) : yMin(sym)]); }
   if (url.startsWith('https://db.test/auth/v1/user')) return J({ id: 'u1', email: 'u@test' });
   if (url.startsWith('https://db.test/rest/v1/')) { const q = href.split('/rest/v1/')[1]; const [tbl, qs] = q.split('?'); return J(rest(tbl, qs || '', '')); }
-  const m = href.match(/^https:\/\/localhost:8443\/api\/(\w+)/); if (m && HANDLE) return HANDLE(m[1], new Request(href, init), true);
-  if (href.startsWith('https://localhost:8443/')) return new Response('', { status: 404 });
+  const m = href.startsWith(SITE + '/api/') && href.slice(SITE.length).match(/^\/api\/(\w+)/); if (m && HANDLE) return HANDLE(m[1], new Request(href, init), true);
+  if (href.startsWith(SITE + '/')) return new Response('', { status: 404 });
   throw new Error('假網站沒有準備這個網址：' + url);
 };
 // 邊緣快取（照 max-age 過期）
@@ -121,38 +130,38 @@ export async function startMock({ root, net = NET } = {}) {
   // Pages Function：internal＝從另一支 Function 呼叫（伺服器內部，不算手機的 RTT）
   HANDLE = async (name, req, internal) => {
     const m = await mod(name); if (!m || !m.onRequestGet) return new Response('not found', { status: 404 });
-    const t0 = Date.now(); const W = []; let res;
+    const t0 = Date.now(), r0 = RN(); const W = []; let res;
     try { res = await m.onRequestGet({ request: req, env: ENV, waitUntil: p => W.push(Promise.resolve(p).catch(() => {})) }); } catch (e) { res = new Response(JSON.stringify({ error: String(e) }), { status: 500 }); }
     await Promise.all(W);
     const target = name === 'lines' ? (res.headers.get('X-Lines-Cache') === 'hit' ? net.lines.hot : net.lines.cold) : net.api;
-    await sleep(target - (Date.now() - t0)); if (internal) log.push({ t: Date.now(), internal: 1, url: req.url, ms: Date.now() - t0, hit: res.headers.get('X-Lines-Cache') });
+    await sleep(target - (RN() - r0)); if (internal) log.push({ t: Date.now(), internal: 1, url: req.url, ms: RN() - r0, hit: res.headers.get('X-Lines-Cache') });
     return res;
   };
   // 回應：上行半個 RTT → 處理 → 下行半個 RTT＋共用頻寬
   const send = async (stream, hs, t0, status, headers, body, first) => {
-    const len = gzlen(body); const arrive = Date.now() + net.rtt / 2; const start = Math.max(arrive, linkFree); linkFree = start + len * 8 / net.bw * 1000;
-    await sleep(linkFree - Date.now());
+    const len = gzlen(body); const arrive = RN() + net.rtt / 2; const start = Math.max(arrive, linkFree); linkFree = start + len * 8 / net.bw * 1000;
+    await sleep(linkFree - RN());
     log.push({ t0, t: Date.now(), url: hs[':path'], host: hs[':authority'], m: hs[':method'], status, len, raw: body.length, first });
     if (stream.destroyed || stream.closed) return; stream.on('error', () => {}); if (status === 204 || status === 304) { stream.respond({ ':status': status, ...headers }, { endStream: true }); return; } stream.respond({ ':status': status, ...headers }); stream.end(body);
   };
   const pre = async (sess) => { const first = !sess.__used; sess.__used = 1; await sleep(net.rtt / 2 + (first ? net.rtt * 2 : 0)); return first; };
   const site = http2.createSecureServer(cert());
-  site.on('stream', async (stream, hs) => { const t0 = Date.now(); const first = await pre(stream.session); const p = new URL(hs[':path'], 'https://localhost:8443');
+  site.on('stream', async (stream, hs) => { stream.on('error', () => {}); const t0 = Date.now(); const first = await pre(stream.session); const p = new URL(hs[':path'], SITE);
     try {
       if (p.pathname.startsWith('/api/')) { const name = p.pathname.slice(5).replace(/\/$/, ''); const req = new Request(p.href, { headers: { Authorization: hs.authorization || '' } });
         const res = await HANDLE(name, req, false); const body = Buffer.from(await res.arrayBuffer()); const h = {}; res.headers.forEach((v, k) => { h[k] = v; });
         return send(stream, hs, t0, res.status, h, body, first); }
       let f = path.join(root, 'web', decodeURIComponent(p.pathname)); if (p.pathname === '/' ) f = path.join(root, 'web/index.html');
       if (!fs.existsSync(f) || fs.statSync(f).isDirectory()) { if (fs.existsSync(f + '.html')) f += '.html'; else return send(stream, hs, t0, 404, {}, Buffer.from('nf'), first); }
-      let body = fs.readFileSync(f); if (p.pathname === '/config.js') body = Buffer.from(body.toString().replace(/supabaseUrl: '[^']*'/, "supabaseUrl: 'https://127.0.0.1:8444'"));
+      let body = fs.readFileSync(f); if (p.pathname === '/config.js') body = Buffer.from(body.toString().replace(/supabaseUrl: '[^']*'/, `supabaseUrl: '${SB}'`));
       const et = '"' + crypto.createHash('md5').update(body).digest('hex') + '"'; await sleep(net.stat);
       if (hs['if-none-match'] === et) return send(stream, hs, t0, 304, { etag: et, 'cache-control': 'no-cache' }, Buffer.alloc(0), first);
       return send(stream, hs, t0, 200, { 'content-type': MIME[path.extname(f)] || 'application/octet-stream', etag: et, 'cache-control': 'no-cache' }, body, first);
     } catch (e) { return send(stream, hs, t0, 500, {}, Buffer.from(String(e.stack)), first); }
   });
   const sbs = http2.createSecureServer(cert());
-  const CORS = { 'access-control-allow-origin': 'https://localhost:8443', 'access-control-allow-headers': 'authorization,apikey,x-client-info,content-type,accept,accept-profile,content-profile,prefer,range,x-supabase-api-version', 'access-control-allow-methods': 'GET,POST,PATCH,DELETE,OPTIONS', 'access-control-expose-headers': 'content-range' };
-  sbs.on('stream', async (stream, hs) => { const t0 = Date.now(); const first = await pre(stream.session); const p = new URL(hs[':path'], 'https://127.0.0.1:8444');
+  const CORS = { 'access-control-allow-origin': SITE, 'access-control-allow-headers': 'authorization,apikey,x-client-info,content-type,accept,accept-profile,content-profile,prefer,range,x-supabase-api-version', 'access-control-allow-methods': 'GET,POST,PATCH,DELETE,OPTIONS', 'access-control-expose-headers': 'content-range' };
+  sbs.on('stream', async (stream, hs) => { stream.on('error', () => {}); const t0 = Date.now(); const first = await pre(stream.session); const p = new URL(hs[':path'], SB);
     if (hs[':method'] === 'OPTIONS') return send(stream, hs, t0, 204, CORS, Buffer.alloc(0), first);
     if (p.pathname.startsWith('/auth/v1/user')) { await sleep(net.sb); return send(stream, hs, t0, 200, { ...CORS, 'content-type': 'application/json' }, Buffer.from(JSON.stringify({ id: 'u1', email: 'u@test' })), first); }
     if (p.pathname.startsWith('/rest/v1/')) { const tbl = p.pathname.slice(9); if (hs[':method'] !== 'GET') { await sleep(net.sb); return send(stream, hs, t0, 201, { ...CORS, 'content-type': 'application/json' }, Buffer.from('[]'), first); }
@@ -160,12 +169,14 @@ export async function startMock({ root, net = NET } = {}) {
       return send(stream, hs, t0, 200, { ...CORS, 'content-type': 'application/json' }, Buffer.from(JSON.stringify(out)), first); }
     return send(stream, hs, t0, 404, CORS, Buffer.from('{}'), first);
   });
-  await Promise.all([new Promise(r => site.listen(8443, r)), new Promise(r => sbs.listen(8444, r))]);
+  // 瀏覽器關掉分頁時還沒回應的請求會被重設（ECONNRESET）：每個 stream 一開始就接住錯誤（上面），連線層也接住，不然假網站整個掛掉
+  for (const sv of [site, sbs]) sv.on('session', ss => ss.on('error', () => {}));
+  await Promise.all([new Promise(r => site.listen(PORT, r)), new Promise(r => sbs.listen(SB_PORT, r))]);
   return { log, resetEdge: () => { for (const k of [...CACHE.keys()]) if (/lines-cache|brkbatch/.test(k)) CACHE.delete(k); }, clearEdge: () => CACHE.clear(),
-    api: (name, qs, auth = true) => HANDLE(name, new Request('https://localhost:8443/api/' + name + '?' + qs, { headers: auth ? { Authorization: 'Bearer ' + 'x'.repeat(60) } : {} }), true),
-    warmLines: qs => HANDLE('lines', new Request('https://localhost:8443/api/lines?' + qs, { headers: { Authorization: 'Bearer ' + 'x'.repeat(60) } }), true),
+    api: (name, qs, auth = true) => HANDLE(name, new Request(SITE + '/api/' + name + '?' + qs, { headers: auth ? { Authorization: 'Bearer ' + 'x'.repeat(60) } : {} }), true),
+    warmLines: qs => HANDLE('lines', new Request(SITE + '/api/lines?' + qs, { headers: { Authorization: 'Bearer ' + 'x'.repeat(60) } }), true),
     close: () => Promise.all([new Promise(r => site.close(r)), new Promise(r => sbs.close(r))]), plan: PLAN };
 }
-// 瀏覽器端：先放好登入狀態（假的 session，過期時間很久以後）
-export const SESSION_INIT = `(() => { try { const exp = Math.floor(Date.now() / 1000) + 30 * 86400; const tok = 'eyJhbGciOiJIUzI1NiJ9.' + btoa(JSON.stringify({ sub: 'u1', exp, role: 'authenticated' })).replace(/=/g, '') + '.' + 'x'.repeat(43);
+// 瀏覽器端：先放好登入狀態（假的 session，過期時間很久以後）；也把瀏覽器的時鐘撥到和伺服器一樣（載入 mock.mjs 那一刻的假時鐘位移；之後再撥時間的測試要另外 clock.page(ctx)）
+export const SESSION_INIT = clock.script() + `(() => { try { const exp = Math.floor(Date.now() / 1000) + 30 * 86400; const tok = 'eyJhbGciOiJIUzI1NiJ9.' + btoa(JSON.stringify({ sub: 'u1', exp, role: 'authenticated' })).replace(/=/g, '') + '.' + 'x'.repeat(43);
   localStorage.setItem('sb-127-auth-token', JSON.stringify({ access_token: tok, refresh_token: 'r', token_type: 'bearer', expires_in: 3600, expires_at: exp, user: { id: 'u1', aud: 'authenticated', role: 'authenticated', email: 'u@test' } })); } catch (e) {} })();`;

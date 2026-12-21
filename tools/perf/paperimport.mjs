@@ -9,7 +9,7 @@ import { chromium } from '/opt/npm-tools/node_modules/playwright/index.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { startMock, SESSION_INIT, CODES, series } from './mock.mjs';
+import { startMock, SESSION_INIT, CODES, series, SITE } from './mock.mjs';
 const root = path.resolve(process.argv[2] || process.cwd()), OUT = process.argv[3] || '/tmp/realcost';
 fs.mkdirSync(OUT, { recursive: true });
 const m = await startMock({ root, net: { rtt: 5, bw: 1e9, lines: { cold: 10, hot: 5 }, sb: 5, sbBig: 5, stat: 1, api: 5 } });
@@ -49,7 +49,7 @@ globalThis.fetch = async (u, init = {}) => {
 const PAPER = await import(pathToFileURL(path.join(root, 'functions/api/paper.js')).href);
 const { fill, fee, tax } = await import(pathToFileURL(path.join(root, 'shared/vtrade.js')).href);
 const ENV = { SUPABASE_SERVICE_KEY: 'test', SUPABASE_URL: 'https://db.test' };
-const callPaper = async (method, qs = '', body) => { const req = new Request('https://localhost:8443/api/paper' + qs, { method, headers: { Authorization: 'Bearer ' + 'x'.repeat(60), 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+const callPaper = async (method, qs = '', body) => { const req = new Request(`${SITE}/api/paper` + qs, { method, headers: { Authorization: 'Bearer ' + 'x'.repeat(60), 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
   return method === 'POST' ? PAPER.onRequestPost({ request: req, env: ENV }) : PAPER.onRequestGet({ request: req, env: ENV }); };
 
 // ---------- 第 2 期：舊的帶入（5 檔，真實成本比帶入那天收盤高） ----------
@@ -98,7 +98,7 @@ for (const WD of [375, 1280]) {
   await ctx.addInitScript(SESSION_INIT);
   await ctx.route('**/api/paper*', async r => { const q = r.request(); const u = new URL(q.url()); const res = await callPaper(q.method(), u.search, q.method() === 'POST' ? JSON.parse(q.postData() || '{}') : null); r.fulfill({ status: res.status, headers: { 'content-type': 'application/json' }, body: await res.text() }); });
   const p = await ctx.newPage(); p.on('pageerror', e => errs.push(`[${WD}] pageerror ${e.message}`)); p.on('console', c => { if (c.type() === 'error' && !/favicon|Failed to load resource/.test(c.text())) errs.push(`[${WD}] ${c.text()}`); });
-  await p.goto('https://localhost:8443/paper.html'); await p.waitForFunction(() => { const e = document.querySelector('#vttoday'); return e && !/計算中/.test(e.textContent); }, null, { timeout: 60000 });
+  await p.goto(`${SITE}/paper.html`); await p.waitForFunction(() => { const e = document.querySelector('#vttoday'); return e && !/計算中/.test(e.textContent); }, null, { timeout: 60000 });
   await p.waitForFunction(() => !!document.querySelector('#adminBox table'), null, { timeout: 30000 }).catch(() => {}); await p.waitForTimeout(800);
   const t = await p.$eval('#vt', e => e.innerText); if (WD === 375) fs.writeFileSync(`${OUT}/paper_import.txt`, t);
   const n = v => Math.round(v).toLocaleString('zh-TW');

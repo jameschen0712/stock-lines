@@ -6,7 +6,7 @@
 import { chromium } from '/opt/npm-tools/node_modules/playwright/index.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
-import { startMock, SESSION_INIT, WATCH, series } from './mock.mjs';
+import { startMock, SESSION_INIT, WATCH, series, SITE } from './mock.mjs';
 const root = path.resolve(process.argv[2] || process.cwd()), OUT = process.argv[3] || '/tmp/highwarn';
 fs.mkdirSync(OUT, { recursive: true });
 const m = await startMock({ root, net: { rtt: 2, bw: 1e9, lines: { cold: 5, hot: 2 }, sb: 2, sbBig: 2, stat: 1, api: 2 } });
@@ -14,7 +14,9 @@ let fails = 0; const ok = (c, msg) => { console.log((c ? '  ✓ ' : '  ✗ ') + 
 
 // ---------- 假資料 ----------
 const P = m.plan, near = P.strat.near;
-const free = P.scan.map(r => r[0]).filter(c => !near.brkAll.some(z => z[0] === c) && !near.brkHeld.list.some(z => z[0] === c));
+// 新買點那 2 檔挑假即時價比上一個收盤低的（mock.mjs livePx：代號 %7 < 3）：盤中跑的時候今天這根不會又變成新的突破買點、蓋掉「上一個收盤的新買點」
+//   （假資料的走勢跟著執行日期變長，之前不挑的話有些日子的盤中會失敗）
+const free = P.scan.map(r => r[0]).filter(c => !near.brkAll.some(z => z[0] === c) && !near.brkHeld.list.some(z => z[0] === c) && +c % 7 < 3);
 const BN = [[free[0], '測試' + free[0], 120, 9e8, 0, 0, 1, 0.42], [free[1], '測試' + free[1], 80, 8e8, 0, 0, 0, 0.12]];
 near.brkNew = { d: P.d, list: BN };
 near.brkHeld.list.forEach((z, i) => { z[12] = i < 3 ? 0.38 : 0.1; });
@@ -46,7 +48,7 @@ for (const WD of [375, 1280]) {
   p.on('pageerror', e => errs.push('pageerror ' + e.message)); p.on('console', c => { if (c.type() === 'error' && !/favicon|Failed to load resource/.test(c.text())) errs.push(c.text()); });
 
   // ---- 雷達：今日買點 ----
-  await p.goto('https://localhost:8443/radar.html'); await p.waitForSelector('#brkNote .bwrap'); await p.waitForTimeout(3500);
+  await p.goto(`${SITE}/radar.html`); await p.waitForSelector('#brkNote .bwrap'); await p.waitForTimeout(3500);
   const sub = async c => p.$eval(`#brkNote .bwrap[data-bw="${c}"] .sub`, e => e.textContent).catch(() => '');
   const s0 = await sub(BN[0][0]), s1 = await sub(BN[1][0]);
   ok(/高檔 \+42%/.test(s0) && !/高檔/.test(s1), `今日買點：上一個收盤的新買點 ${BN[0][0]} 標「高檔 +42%」、+12% 的 ${BN[1][0]} 沒有（${s0.slice(0, 50)}）`);
@@ -75,7 +77,7 @@ for (const WD of [375, 1280]) {
 
   // ---- K 線圖：買點方框 ----
   let code = null, ft = [];
-  for (const c of WATCH.filter(even).slice(0, 12)) { await p.goto('https://localhost:8443/chart.html#' + c); await p.waitForTimeout(2500);
+  for (const c of WATCH.filter(even).slice(0, 12)) { await p.goto(`${SITE}/chart.html#` + c); await p.waitForTimeout(2500);
     ft = await p.evaluate(() => window.__ft.filter(x => x.id === 'cv' && /^買.*高檔 \+36%$/.test(x.t))); if (ft.length) { code = c; break; } }
   ok(!!code && ft.length >= 1, `K 線圖 ${code} 的買點方框：${ft.length ? ft.at(-1).t : '沒有'}`);
   await (await p.$('#cv')).screenshot({ path: `${OUT}/chart_${WD}.png` });
@@ -87,7 +89,7 @@ for (const WD of [375, 1280]) {
     ok(/高檔買點：收盤已高於季線 36%/.test(tip), `點買點方框：說明有高檔買點`); await p.screenshot({ path: `${OUT}/chart_tip_${WD}.png` }); }
 
   // ---- 自選股：買賣點標籤 ----
-  await p.goto('https://localhost:8443/watch.html'); await p.waitForTimeout(4500);
+  await p.goto(`${SITE}/watch.html`); await p.waitForTimeout(4500);
   const W = await p.$$eval('.lrow[data-code]', a => a.map(x => ({ c: x.dataset.code, t: (x.querySelector('.lbs, .wbs') || {}).textContent || '' })));
   const wh = W.filter(x => /高檔 \+36%/.test(x.t)), WH = WATCH.slice(1, 3); const wHold = W.filter(x => WH.includes(x.c) && /還沒賣/.test(x.t)); ok(wHold.length >= 1 && wHold.every(x => /高檔 \+36%/.test(x.t)), `自選股：持有中、買點是高檔的標「高檔 +36%」（${wHold.map(x => x.c + '：' + x.t).join('；')}）`);
   ok(!W.some(x => /賣點/.test(x.t) && /高檔/.test(x.t)), '賣點標籤不加高檔（只有買點、持有中才有）');

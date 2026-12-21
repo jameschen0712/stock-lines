@@ -8,7 +8,7 @@ import { chromium } from '/opt/npm-tools/node_modules/playwright/index.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { startMock, SESSION_INIT } from './mock.mjs';
+import { startMock, SESSION_INIT, SITE } from './mock.mjs';
 const root = path.resolve(process.argv[2] || process.cwd()), OUT = process.argv[3] || '/tmp/verwatch';
 fs.mkdirSync(OUT, { recursive: true });
 let fails = 0; const ok = (c, msg) => { console.log((c ? '  ✓ ' : '  ✗ ') + msg); if (!c) fails++; };
@@ -36,7 +36,7 @@ for (const WD of [375, 1280]) {
   await ctx.addInitScript(SESSION_INIT);
   const S = { v: 'aaa', n: 0 }; await ctx.route('**/api/ver', r => { S.n++; r.fulfill({ status: 200, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ v: S.v }) }); });
   const p = await ctx.newPage(); p.on('pageerror', e => { if (!/測試用的例外/.test(e.message)) errs.push(`[${WD}] pageerror ${e.message}`); }); p.on('console', c => { if (c.type() === 'error' && !/favicon|Failed to load resource|測試用的例外/.test(c.text())) errs.push(`[${WD}] ${c.text()}`); });
-  await p.goto('https://localhost:8443/watch.html'); await p.waitForFunction(() => window.VerWatch && VerWatch._test.state().base === 'aaa', null, { timeout: 20000 });
+  await p.goto(`${SITE}/watch.html`); await p.waitForFunction(() => window.VerWatch && VerWatch._test.state().base === 'aaa', null, { timeout: 20000 });
   ok(!(await p.$('.vwbar')), `[${WD}] 版本沒變：沒有提醒`);
   // 錯誤訊息（版本還沒變）：不加註
   await p.evaluate(() => { const e = document.createElement('p'); e.className = 'err'; e.id = 'e1'; e.textContent = '讀取失敗：x is undefined'; document.body.appendChild(e); });
@@ -63,11 +63,11 @@ for (const WD of [375, 1280]) {
   await p.evaluate(() => { document.querySelector('.vwbar').style.display = ''; });
   await Promise.all([p.waitForNavigation({ timeout: 15000 }), p.click('.vwbar span')]); ok(true, `[${WD}] 點提醒 → 重新整理`);
   // K 線圖視窗裡不顯示
-  await p.goto('https://localhost:8443/chart.html?embed=1#2330'); await p.waitForTimeout(800); S.v = 'ccc';
+  await p.goto(`${SITE}/chart.html?embed=1#2330`); await p.waitForTimeout(800); S.v = 'ccc';
   await p.evaluate(() => { document.dispatchEvent(new Event('visibilitychange')); window.dispatchEvent(new Event('focus')); }); await p.waitForTimeout(500);
   ok(!(await p.$('.vwbar')), `[${WD}] K 線圖視窗（?embed=1）裡不顯示`);
   // 外層頁面＋K 線圖 iframe：外層顯示、iframe 裡不顯示
-  await p.goto('https://localhost:8443/watch.html'); await p.waitForFunction(() => window.VerWatch && VerWatch._test.state().base, null, { timeout: 20000 });
+  await p.goto(`${SITE}/watch.html`); await p.waitForFunction(() => window.VerWatch && VerWatch._test.state().base, null, { timeout: 20000 });
   await p.evaluate(() => { const f = document.createElement('iframe'); f.id = 'vf'; f.src = 'chart.html?embed=1#2330'; f.style.cssText = 'width:300px;height:200px'; document.body.appendChild(f); });
   await p.waitForTimeout(1500); S.v = 'ddd'; await p.evaluate(() => { VerWatch._test.setBase('ccc'); return VerWatch.check(true); }); await p.waitForTimeout(300);
   const fr = p.frame({ url: /chart\.html\?embed=1/ });

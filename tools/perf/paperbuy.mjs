@@ -7,7 +7,7 @@ import { chromium } from '/opt/npm-tools/node_modules/playwright/index.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { startMock, SESSION_INIT } from './mock.mjs';
+import { startMock, SESSION_INIT, SITE } from './mock.mjs';
 const root = path.resolve(process.argv[2] || process.cwd()), OUT = process.argv[3] || '/tmp/paperbuy';
 fs.mkdirSync(OUT, { recursive: true });
 const m = await startMock({ root, net: { rtt: 2, bw: 1e9, lines: { cold: 5, hot: 2 }, sb: 2, sbBig: 2, stat: 1, api: 2 } });
@@ -30,7 +30,7 @@ globalThis.fetch = async (u, init = {}) => { const href = String(u instanceof UR
   return INNER(u, init); };
 const PAPER = await import(pathToFileURL(path.join(root, 'functions/api/paper.js')).href);
 const ENV = { SUPABASE_SERVICE_KEY: 'test', SUPABASE_URL: 'https://db.test' };
-const callPaper = async (method, qs = '', body) => { const req = new Request('https://localhost:8443/api/paper' + qs, { method, headers: { Authorization: 'Bearer ' + 'x'.repeat(60), 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+const callPaper = async (method, qs = '', body) => { const req = new Request(`${SITE}/api/paper` + qs, { method, headers: { Authorization: 'Bearer ' + 'x'.repeat(60), 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
   return method === 'POST' ? PAPER.onRequestPost({ request: req, env: ENV }) : PAPER.onRequestGet({ request: req, env: ENV }); };
 
 // ---------- 情境資料 ----------
@@ -76,7 +76,7 @@ async function page(WD, at, inst) {
   await ctx.route('**/api/brkbatch*', r => { NBB++; const cs = new URL(r.request().url()).searchParams.get('codes').split(','); J(r, { r: Object.fromEntries(cs.map(c => [c, brkOf(c)])) }); });
   const p = await ctx.newPage(); const tm = new Date(`${today}T${at}:00+08:00`); if (inst) { await p.clock.install({ time: tm }); await p.clock.resume(); } else await p.clock.setFixedTime(tm);
   p.on('pageerror', e => errs.push(`[${WD} ${at}] pageerror ${e.message}`)); p.on('console', c => { if (c.type() === 'error' && !/favicon|Failed to load resource/.test(c.text())) errs.push(`[${WD} ${at}] ${c.text()}`); });
-  await p.goto('https://localhost:8443/paper.html');
+  await p.goto(`${SITE}/paper.html`);
   await p.waitForFunction(() => { const e = document.querySelector('#pbuy'); return e && /今日買點/.test(e.textContent) && !/讀取中/.test(e.textContent); }, null, { timeout: 60000 });
   await p.waitForTimeout(1200);
   return { p, ctx };

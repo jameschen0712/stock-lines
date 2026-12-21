@@ -2,7 +2,7 @@
 //   node tools/perf/measure.mjs <網站根目錄（含 web/、functions/）> [次數=3]
 // 手機 375px、CPU 降速 4 倍、4G（見 mock.mjs）。每一輪都是新的瀏覽器資料夾，先逛一次（暖 HTTP 快取、股票清單），再量。
 import { chromium } from '/opt/npm-tools/node_modules/playwright/index.mjs';
-import { startMock, SESSION_INIT } from './mock.mjs';
+import { startMock, SESSION_INIT, SITE } from './mock.mjs';
 const root = process.argv[2] || process.cwd(), RUNS = +(process.argv[3] || 3);
 const m = await startMock({ root });
 const b = await chromium.launch({ args: ['--ignore-certificate-errors'] });
@@ -28,11 +28,11 @@ for (let run = 0; run < RUNS; run++) {
   for (const edge of ['cold', 'hot']) {
     const { ctx, p, errs, net, reset } = await newPage();
     // 暖身：逛一次雷達和個股走勢（瀏覽器快取、股票清單），之後才量
-    await p.goto('https://localhost:8443/radar.html'); await p.waitForSelector('#brkNote .bwrap', { timeout: 30000 }); await p.waitForTimeout(500);
-    await p.goto('https://localhost:8443/chart.html#2169'); await p.waitForSelector('#title .cd', { timeout: 30000 }); await p.waitForTimeout(300);
+    await p.goto(`${SITE}/radar.html`); await p.waitForSelector('#brkNote .bwrap', { timeout: 30000 }); await p.waitForTimeout(500);
+    await p.goto(`${SITE}/chart.html#2169`); await p.waitForSelector('#title .cd', { timeout: 30000 }); await p.waitForTimeout(300);
     await p.goto('about:blank'); if (edge === 'cold') m.resetEdge(); else { /* hot：剛剛別人讀過（邊緣快取熱） */ }
-    if (edge === 'hot') { const q = await newPage(); await q.p.goto('https://localhost:8443/radar.html'); await q.p.waitForSelector('#brkNote .bwrap'); await q.p.waitForTimeout(12000); await q.ctx.close(); }
-    reset(); const t0 = Date.now(); await p.goto('https://localhost:8443/radar.html');
+    if (edge === 'hot') { const q = await newPage(); await q.p.goto(`${SITE}/radar.html`); await q.p.waitForSelector('#brkNote .bwrap'); await q.p.waitForTimeout(12000); await q.ctx.close(); }
+    reset(); const t0 = Date.now(); await p.goto(`${SITE}/radar.html`);
     await p.waitForSelector('#brkNote .bwrap, #brkNote .hrow', { timeout: 30000 }); put(`radar_list_${edge}`, Date.now() - t0);
     let tFull = NaN; for (let k = 0; k < 1200; k++) { const txt = await p.textContent('#brkNote'); const n = net();
       if (!/確認買點是不是早就過了|還在檢查/.test(txt) && n.inflight === 0 && n.lastDone > 0 && !/讀取即時價中/.test(txt)) { tFull = Math.max(n.lastDone, Date.now() - 0) - t0; break; } await p.waitForTimeout(25); }

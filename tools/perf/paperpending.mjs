@@ -1,6 +1,6 @@
 // 模擬帳戶「開盤預約單」：API（functions/api/paper.js）＋畫面（模擬投資頁、K 線圖小下單視窗）檢查（本機假網站＋假資料，不連外）
 //   node tools/perf/paperpending.mjs <網站根目錄> [輸出資料夾=/tmp/paperpending]
-//   伺服器時間固定在週六 12/19 10:00（收盤後），之後撥到週一 12/21 09:30 開盤後：
+//   全程用假時間（tools/perf/fakeclock.mjs，伺服器和瀏覽器同一個時鐘，不管哪天幾點跑都一樣）：先固定在週六 12/19 10:00（收盤後），之後撥到週一 12/21 09:30 開盤後：
 //   1. 收盤後下單預設變成開盤預約單（現金不扣、保留）、可用現金不夠擋下、預約賣單保留股數、選「現在成交」馬上成交、取消預約
 //   2. 模擬投資頁：成交方式選項、開盤預約單列表（可取消）、頁首「預約單保留」；K 線圖小下單視窗：成交方式選項、預約成功畫面；375／1280 截圖、沒有 JS 錯誤
 //   3. 週一開盤後讀取：預約單用開盤價成交（先賣後買）、交易紀錄標「開盤預約成交」
@@ -8,15 +8,15 @@ import { chromium } from '/opt/npm-tools/node_modules/playwright/index.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { startMock, SESSION_INIT, CODES, series } from './mock.mjs';
+import { clock } from './fakeclock.mjs';
+// 假資料的交易日照「載入 mock.mjs 那一刻」的今天算：先撥好時間再載入（最後一個交易日＝週五 12/18）
+clock.set('2026-12-19T10:00'); const setTpe = s => clock.set(s);
+const { startMock, SESSION_INIT, CODES, series, SITE } = await import('./mock.mjs');
 const root = path.resolve(process.argv[2] || process.cwd()), OUT = process.argv[3] || '/tmp/paperpending';
 fs.mkdirSync(OUT, { recursive: true });
 const m = await startMock({ root, net: { rtt: 5, bw: 1e9, lines: { cold: 10, hot: 5 }, sb: 5, sbBig: 5, stat: 1, api: 5 } });
 let fails = 0; const ok = (c, msg) => { console.log((c ? '  ✓ ' : '  ✗ ') + msg); if (!c) fails++; };
 
-// 伺服器時間（taipei()、報價時間都用 Date.now）
-const REAL = Date.now.bind(Date); let SHIFT = 0; Date.now = () => REAL() + SHIFT; const setTpe = s => { SHIFT = Date.parse(s + ':00+08:00') - REAL(); };
-setTpe('2026-12-19T10:00');
 
 const DB = { vt_accounts: [], vt_positions: [], vt_orders: [], vt_equity: [], vt_admins: [], positions: [], settings: [] }; let ID = 100;
 const filt = (rows, qs) => { const P = new URLSearchParams(qs); let R = rows;
@@ -45,7 +45,7 @@ globalThis.fetch = async (u, init = {}) => {
 const PAPER = await import(pathToFileURL(path.join(root, 'functions/api/paper.js')).href);
 const { fee, tax } = await import(pathToFileURL(path.join(root, 'shared/vtrade.js')).href);
 const ENV = { SUPABASE_SERVICE_KEY: 'test', SUPABASE_URL: 'https://db.test' };
-const callPaper = async (method, qs = '', body) => { const req = new Request('https://localhost:8443/api/paper' + qs, { method, headers: { Authorization: 'Bearer ' + 'x'.repeat(60), 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+const callPaper = async (method, qs = '', body) => { const req = new Request(`${SITE}/api/paper` + qs, { method, headers: { Authorization: 'Bearer ' + 'x'.repeat(60), 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
   return method === 'POST' ? PAPER.onRequestPost({ request: req, env: ENV }) : PAPER.onRequestGet({ request: req, env: ENV }); };
 const post = async b => { const r = await callPaper('POST', '', b); return { status: r.status, ...(await r.json()) }; };
 const get = async () => (await callPaper('GET')).json();
@@ -76,10 +76,10 @@ ok(b3.pending && b4.pending, '再預約兩筆買單（給畫面和週一成交�
 const b = await chromium.launch({ args: ['--ignore-certificate-errors'] }); const errs = [];
 for (const WD of [375, 1280]) {
   const ctx = await b.newContext({ ignoreHTTPSErrors: true, viewport: { width: WD, height: 900 }, isMobile: WD < 600, hasTouch: WD < 600, deviceScaleFactor: 1 });
-  await ctx.addInitScript(SESSION_INIT);
+  await ctx.addInitScript(SESSION_INIT); await clock.page(ctx); // 瀏覽器也是 12/19 10:00
   await ctx.route('**/api/paper*', async r => { const q = r.request(); const u = new URL(q.url()); const res = await callPaper(q.method(), u.search, q.method() === 'POST' ? JSON.parse(q.postData() || '{}') : null); r.fulfill({ status: res.status, headers: { 'content-type': 'application/json' }, body: await res.text() }); });
   const p = await ctx.newPage(); p.on('pageerror', e => errs.push(`[${WD}] pageerror ${e.message}`)); p.on('console', c => { if (c.type() === 'error' && !/favicon|Failed to load resource/.test(c.text())) errs.push(`[${WD}] ${c.text()}`); });
-  await p.goto('https://localhost:8443/paper.html'); await p.waitForSelector('#vtpend', { timeout: 60000 }); await p.waitForTimeout(800);
+  await p.goto(`${SITE}/paper.html`); await p.waitForSelector('#vtpend', { timeout: 60000 }); await p.waitForTimeout(800);
   const t = await p.$eval('#vt', e => e.innerText); const st = await p.$eval('#status', e => e.innerText);
   ok(/下單預設 12\/21 開盤成交/.test(st) && /預約單保留/.test(t), `[${WD}] 頁首「收盤後：下單預設 12/21 開盤成交」、現金旁「預約單保留」`);
   const pend = await p.$eval('#vtpend', e => e.innerText); ok(/開盤預約單\s*3 筆/.test(pend) && /12\/21 開盤價/.test(pend) && (await p.$$('#vtpend [data-cancel]')).length === 3, `[${WD}] 開盤預約單 3 筆（2 買 1 賣），每筆可取消`);
@@ -95,13 +95,14 @@ for (const WD of [375, 1280]) {
   ok(/12\/21 開盤價/.test(ct) && /開盤預約單/.test(ct) && /預約買進/.test(ct), `[${WD}] 確認視窗：12/21 開盤價（開盤預約單），按鈕「預約買進」`);
   await (await p.$('.vtbox')).screenshot({ path: `${OUT}/paper_confirm_${WD}.png` });
   await p.click('.vtmodal [data-x="1"]'); await p.waitForFunction(() => /已預約/.test(document.querySelector('#tmsg').textContent), null, { timeout: 20000 });
+  await p.waitForFunction(() => document.querySelectorAll('#vtpend [data-cancel]').length === 4, null, { timeout: 15000 }).catch(() => {}); // 列表是送出後重新讀取才更新（機器忙的時候會比「已預約」晚一點）
   ok(/已預約.*12\/21 開盤價成交/.test(await p.$eval('#tmsg', e => e.innerText)) && (await p.$$('#vtpend [data-cancel]')).length === 4, `[${WD}] 送出：「已預約…12/21 開盤價成交」、列表變 4 筆`);
   // 取消剛剛那筆
   const last = DB.vt_orders.filter(o => o.status === 'pending').at(-1); await p.click(`[data-cancel="${last.id}"]`); await p.waitForSelector('.vtmodal'); await p.click('.vtmodal [data-x="1"]');
   await p.waitForFunction(() => document.querySelectorAll('#vtpend [data-cancel]').length === 3, null, { timeout: 20000 }); ok(DB.vt_orders.find(o => o.id === last.id).status === 'cancelled', `[${WD}] 列表按「取消」：那筆取消、剩 3 筆`);
   // K 線圖的小下單視窗
   const q = await ctx.newPage(); q.on('pageerror', e => errs.push(`[${WD}] chart pageerror ${e.message}`));
-  await q.goto(`https://localhost:8443/chart.html#${C[1]}`); await q.waitForFunction(() => !!window.QuickOrder, null, { timeout: 30000 }); await q.waitForTimeout(500);
+  await q.goto(`${SITE}/chart.html#${C[1]}`); await q.waitForFunction(() => !!window.QuickOrder, null, { timeout: 30000 }); await q.waitForTimeout(500);
   await q.evaluate(c => QuickOrder.open(c, 'buy', { name: '測試' }), C[1]); await q.waitForSelector('.qobox #qoGo', { timeout: 30000 }); await q.waitForTimeout(300);
   const qt = await q.$eval('.qobox', e => e.innerText);
   ok(/12\/21 開盤成交/.test(qt) && /現在用最新成交價成交/.test(qt) && /已保留/.test(qt) && /預約買進/.test(await q.$eval('#qoGo', e => e.textContent)), `[${WD}] 小下單視窗：成交方式（預設 12/21 開盤成交）、可用現金寫已保留、按鈕「預約買進」`);
@@ -127,9 +128,9 @@ ok(G2.reserve.out === 0 && G2.orders.filter(o => o.status === 'filled' && /^開�
 ok(await get().then(G => G.orders.filter(o => /^開盤預約成交/.test(o.reason)).length === 3), '再讀一次不會重複成交');
 // 交易紀錄標籤
 { const ctx = await b.newContext({ ignoreHTTPSErrors: true, viewport: { width: 375, height: 900 }, isMobile: true, hasTouch: true });
-  await ctx.addInitScript(SESSION_INIT); await ctx.route('**/api/paper*', async r => { const q = r.request(); const u = new URL(q.url()); const res = await callPaper(q.method(), u.search, q.method() === 'POST' ? JSON.parse(q.postData() || '{}') : null); r.fulfill({ status: res.status, headers: { 'content-type': 'application/json' }, body: await res.text() }); });
+  await ctx.addInitScript(SESSION_INIT); await clock.page(ctx); await ctx.route('**/api/paper*', async r => { const q = r.request(); const u = new URL(q.url()); const res = await callPaper(q.method(), u.search, q.method() === 'POST' ? JSON.parse(q.postData() || '{}') : null); r.fulfill({ status: res.status, headers: { 'content-type': 'application/json' }, body: await res.text() }); });
   const p = await ctx.newPage(); p.on('pageerror', e => errs.push(`[375 週一] pageerror ${e.message}`));
-  await p.goto('https://localhost:8443/paper.html'); await p.waitForSelector('#vt .tagpend', { timeout: 60000 }); const t = await p.$eval('#vt', e => e.innerText);
+  await p.goto(`${SITE}/paper.html`); await p.waitForSelector('#vt .tagpend', { timeout: 60000 }); const t = await p.$eval('#vt', e => e.innerText);
   ok((t.match(/開盤預約成交/g) || []).length >= 3 && !(await p.$('#vtpend')), '交易紀錄：3 筆標「開盤預約成交」、預約單列表沒了');
   await p.screenshot({ path: `${OUT}/paper_filled_375.png`, fullPage: true }); await ctx.close(); }
 

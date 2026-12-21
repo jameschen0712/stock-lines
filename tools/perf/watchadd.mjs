@@ -7,7 +7,7 @@
 import { chromium } from '/opt/npm-tools/node_modules/playwright/index.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
-import { startMock, SESSION_INIT, WATCH } from './mock.mjs';
+import { startMock, SESSION_INIT, WATCH, SITE } from './mock.mjs';
 const root = path.resolve(process.argv[2] || process.cwd()), OUT = process.argv[3] || '/tmp/watchadd';
 fs.mkdirSync(OUT, { recursive: true });
 const m = await startMock({ root, net: { rtt: 2, bw: 1e9, lines: { cold: 5, hot: 2 }, sb: 2, sbBig: 2, stat: 1, api: 2 } });
@@ -17,7 +17,7 @@ const b = await chromium.launch({ args: ['--ignore-certificate-errors'] });
 // 假資料庫（每個 context 一份）
 function fakeDB(seed) {
   const DB = { rows: seed.map((c, i) => ({ id: i + 1, code: c, name: '測試' + c, grp: '自選股1', note: null, created_at: '2026-12-01T00:00:00Z' })), groups: ['自選股1', '自選股2'], gets: 0, id: 100 };
-  const CORS = { 'access-control-allow-origin': 'https://localhost:8443', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'GET,POST,PATCH,DELETE,OPTIONS', 'content-type': 'application/json' };
+  const CORS = { 'access-control-allow-origin': SITE, 'access-control-allow-headers': '*', 'access-control-allow-methods': 'GET,POST,PATCH,DELETE,OPTIONS', 'content-type': 'application/json' };
   const handler = async route => { const req = route.request(), u = new URL(req.url()), P = u.searchParams, meth = req.method(), tbl = u.pathname.split('/').pop();
     if (meth === 'OPTIONS') return route.fulfill({ status: 204, headers: CORS });
     const eq = k => { const v = P.get(k); return v && v.startsWith('eq.') ? v.slice(3) : null; };
@@ -35,7 +35,7 @@ function fakeDB(seed) {
 async function page(WD, seed) {
   const ctx = await b.newContext({ ignoreHTTPSErrors: true, viewport: { width: WD, height: 800 }, isMobile: WD < 600, hasTouch: WD < 600 });
   await ctx.addInitScript(SESSION_INIT); await ctx.addInitScript(() => { try { localStorage.setItem('tf', 'd'); localStorage.removeItem('waLast'); } catch (e) { } });
-  const F = fakeDB(seed); await ctx.route(/127\.0\.0\.1:8444\/rest\/v1\/(watchlist|settings)/, F.handler);
+  const F = fakeDB(seed); await ctx.route(/127\.0\.0\.1:\d+\/rest\/v1\/(watchlist|settings)/, F.handler);
   const p = await ctx.newPage(); const errs = [];
   p.on('pageerror', e => errs.push('pageerror ' + e.message)); p.on('console', c => { if (c.type() === 'error' && !/favicon|Failed to load resource/.test(c.text())) errs.push(c.text()); });
   return { ctx, p, errs, DB: F.DB };
@@ -49,7 +49,7 @@ for (const WD of [375, 1280]) {
   console.log(`雷達今日買點（${WD}px）`);
   const { ctx, p, errs, DB } = await page(WD, WATCH.slice(0, 3));
   const tap = async (loc) => { if (WD < 600) await loc.tap(); else await loc.click(); };
-  await p.goto('https://localhost:8443/radar.html'); await p.waitForSelector('#brkNote .bwrap [data-wa]'); await p.waitForTimeout(1500);
+  await p.goto(`${SITE}/radar.html`); await p.waitForSelector('#brkNote .bwrap [data-wa]'); await p.waitForTimeout(1500);
   const codes = await p.$$eval('#brkNote .bwrap', a => a.map(x => x.dataset.bw)); const fresh = codes.filter(c => !DB.rows.some(r => r.code === c));
   ok(codes.length > 3 && (await p.$$('#brkNote .bwrap [data-wa]')).length === codes.length, `今日買點 ${codes.length} 列都有 ☆`);
   const inW = codes.find(c => DB.rows.some(r => r.code === c)); if (inW) ok(await p.$eval(`#brkNote .bwrap[data-bw="${inW}"] [data-wa]`, e => e.classList.contains('on')), `已在自選股的 ${inW} 顯示 ★`);
@@ -107,7 +107,7 @@ for (const WD of [375, 1280]) {
 
   console.log(`自選股頁：彈窗裡加入、外層即時更新（${WD}px）`);
   { const { ctx, p, errs, DB } = await page(WD, WATCH.slice(0, 4));
-    await p.goto('https://localhost:8443/watch.html'); await p.waitForSelector('#ll .lrow'); await p.waitForTimeout(800);
+    await p.goto(`${SITE}/watch.html`); await p.waitForSelector('#ll .lrow'); await p.waitForTimeout(800);
     await p.evaluate(() => { window.__mark = 1; }); const n0 = (await p.$$('#ll .lrow')).length;
     const c0 = await p.$eval('#ll .lrow', e => e.dataset.code); await (WD < 600 ? p.tap(`#ll .lrow[data-code="${c0}"] .lnm`) : p.click(`#ll .lrow[data-code="${c0}"] .lnm`));
     let f = await ready(p, c0); ok(!!f && /★ 自選股1/.test(await f.textContent('[data-wa-chart]')), `彈窗 ${c0}：${f ? await f.textContent('[data-wa-chart]') : '—'}`);
@@ -122,10 +122,10 @@ for (const WD of [375, 1280]) {
 
   console.log(`舊網址 buy.html → 雷達「今日買點」分頁（${WD}px；今日買點頁 2026-12-21 併進雷達；模擬投資今日買點的星星在 tools/perf/paperbuy.mjs 檢查）`);
   { const { ctx, p, errs } = await page(WD, []); const C = WATCH.slice(3, 6);
-    await p.route(/127\.0\.0\.1:8444\/rest\/v1\/daily_plan_public.*sells/, r => { if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 204, headers: { 'access-control-allow-origin': 'https://localhost:8443', 'access-control-allow-headers': '*' } });
-      return r.fulfill({ status: 200, headers: { 'access-control-allow-origin': 'https://localhost:8443', 'content-type': 'application/json' }, body: JSON.stringify([{ d: m.plan.d, sells: C.map((c, i) => ({ code: c, name: '測試' + c, types: i ? ['top', 'hot'] : ['top'], close: 100, chg: -0.04, val20: 5e8 })) }]) }); });
-    await p.goto('https://localhost:8443/buy.html#sell'); await p.waitForURL(/radar\.html\?tab=buy#sell$/, { timeout: 10000 }).catch(() => {});
-    ok(/radar\.html\?tab=buy#sell$/.test(p.url()), `buy.html#sell 轉到 ${p.url().replace(/^https:\/\/localhost:8443\//, '')}`);
+    await p.route(/127\.0\.0\.1:\d+\/rest\/v1\/daily_plan_public.*sells/, r => { if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 204, headers: { 'access-control-allow-origin': SITE, 'access-control-allow-headers': '*' } });
+      return r.fulfill({ status: 200, headers: { 'access-control-allow-origin': SITE, 'content-type': 'application/json' }, body: JSON.stringify([{ d: m.plan.d, sells: C.map((c, i) => ({ code: c, name: '測試' + c, types: i ? ['top', 'hot'] : ['top'], close: 100, chg: -0.04, val20: 5e8 })) }]) }); });
+    await p.goto(`${SITE}/buy.html#sell`); await p.waitForURL(/radar\.html\?tab=buy#sell$/, { timeout: 10000 }).catch(() => {});
+    ok(/radar\.html\?tab=buy#sell$/.test(p.url()), `buy.html#sell 轉到 ${p.url().replace(/^https:\/\/localhost:\d+\//, '')}`);
     await p.waitForSelector('#brkNote .bwrap', { timeout: 15000 }).catch(() => {}); await p.waitForSelector('#slist tr td', { timeout: 10000 }).catch(() => {});
     ok(await p.$eval('#rtabs [data-tab=buy]', e => e.classList.contains('on')) && !(await p.$eval('#tabBuy', e => e.classList.contains('hidden'))), '打開的是「今日買點」分頁');
     const nr = (await p.$$('#slist tr [data-risk]')).length; ok(await p.$eval('#riskBlock', e => e.open) && nr === C.length && nr > 0, `「今日風險提醒」自動展開、${nr} 檔（原本在今日買點頁）`);
@@ -133,9 +133,9 @@ for (const WD of [375, 1280]) {
     await (WD < 600 ? p.tap(`#slist [data-risk="${C[1]}"]`) : p.click(`#slist [data-risk="${C[1]}"]`)); await p.waitForTimeout(800);
     ok(await p.evaluate(() => document.body.classList.contains('svopen')) && /2 \/ 3/.test(await p.textContent('.sv .svt').catch(() => '')), `風險提醒點股票：在原頁開 K 線圖、上一檔／下一檔照這張表（${(await p.textContent('.sv .svt').catch(() => '')).trim()}）`);
     await p.evaluate(() => StockViewer.close()); await p.screenshot({ path: `${OUT}/radar_risk_${WD}.png`, fullPage: true });
-    await p.goto('https://localhost:8443/buy.html#strat'); await p.waitForURL(/radar\.html\?tab=buy#strat$/, { timeout: 10000 }).catch(() => {}); await p.waitForTimeout(2500);
+    await p.goto(`${SITE}/buy.html#strat`); await p.waitForURL(/radar\.html\?tab=buy#strat$/, { timeout: 10000 }).catch(() => {}); await p.waitForTimeout(2500);
     ok(await p.$eval('#stratBlock', e => e.open).catch(() => false) && /什麼時候買/.test(await p.textContent('#stratRules')), 'buy.html#strat：打開「策略規則與回測成績」（什麼時候買、什麼時候賣）');
-    await p.goto('https://localhost:8443/buy.html'); await p.waitForURL(/radar\.html\?tab=buy$/, { timeout: 10000 }).catch(() => {}); ok(/radar\.html\?tab=buy$/.test(p.url()), 'buy.html 轉到 radar.html?tab=buy');
+    await p.goto(`${SITE}/buy.html`); await p.waitForURL(/radar\.html\?tab=buy$/, { timeout: 10000 }).catch(() => {}); ok(/radar\.html\?tab=buy$/.test(p.url()), 'buy.html 轉到 radar.html?tab=buy');
     ok(!errs.length, '沒有 JS 錯誤' + (errs.length ? '：' + errs.slice(0, 3).join(' | ') : '')); await p.unrouteAll({ behavior: 'ignoreErrors' }); await ctx.close(); }
 }
 await b.close(); await m.close();

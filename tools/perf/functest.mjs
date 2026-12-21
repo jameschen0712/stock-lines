@@ -2,7 +2,7 @@
 //   node tools/perf/functest.mjs <網站根目錄> [寬度=375]   → 印出檢查結果，和 K 線圖畫面的雜湊（新舊版比對用）
 import { chromium } from '/opt/npm-tools/node_modules/playwright/index.mjs';
 import crypto from 'node:crypto';
-import { startMock, SESSION_INIT } from './mock.mjs';
+import { startMock, SESSION_INIT, SITE } from './mock.mjs';
 const root = process.argv[2] || process.cwd(), WD = +(process.argv[3] || 375);
 const m = await startMock({ root, net: { rtt: 20, bw: 1e8, lines: { cold: 50, hot: 10 }, sb: 10, sbBig: 20, stat: 1, api: 10 } });
 const b = await chromium.launch({ args: ['--ignore-certificate-errors'] });
@@ -19,7 +19,7 @@ const shot = async () => { const f = frame(); await p.waitForTimeout(400); retur
 const HASH = {};
 
 console.log(`雷達（${WD}px）`);
-await p.goto('https://localhost:8443/radar.html'); await p.waitForSelector('#brkNote .bwrap'); await p.waitForTimeout(3500);
+await p.goto(`${SITE}/radar.html`); await p.waitForSelector('#brkNote .bwrap'); await p.waitForTimeout(3500);
 const codes = await p.$$eval('#brkNote .bwrap', a => a.map(x => x.dataset.bw));
 ok(!/確認買點是不是早就過了/.test(await p.textContent('#brkNote')), `今日買點 ${codes.length} 檔，週三線／持有狀態都補齊`);
 HASH.radarText = crypto.createHash('md5').update((await p.textContent('#brkNote')).replace(/即時價 \d\d:\d\d/, '')).digest('hex').slice(0, 10);
@@ -50,7 +50,7 @@ await tap('#rtabs [data-tab=list]'); await p.waitForSelector('.rrow.tap'); const
 await tap('#rtabs [data-tab=buy]');
 
 console.log('自選股');
-await p.goto('https://localhost:8443/watch.html'); await p.waitForTimeout(4000);
+await p.goto(`${SITE}/watch.html`); await p.waitForTimeout(4000);
 const wl = await p.$$eval('.lrow[data-code]', a => a.map(x => x.innerText.replace(/\s+/g, ' ')));
 ok(wl.length > 0 && wl.every(t => !/— —/.test(t)), `自選股 ${wl.length} 列（第一列：${(wl[0] || '').slice(0, 60)}）`);
 HASH.watchText = crypto.createHash('md5').update(wl.join('|')).digest('hex').slice(0, 10);
@@ -63,7 +63,7 @@ if (lr.length) { await tap(`.lrow[data-code="${lr[1]}"] .lnm, .lrow[data-code="$
 else ok(false, '自選股沒有列');
 
 console.log('今日頁');
-await p.goto('https://localhost:8443/'); await p.waitForTimeout(3000);
+await p.goto(`${SITE}/`); await p.waitForTimeout(3000);
 const ix = await p.$('[data-ix="t00"]'); if (ix) { await ix.scrollIntoViewIfNeeded(); await tap('[data-ix="t00"]'); ok(await ready('t00'), '點加權指數：K 線圖畫出'); await tap('.sv [data-sv=x]'); } else console.log('  （今日頁沒有加權指數按鈕，略過）');
 const od = await p.$$eval('[data-ord]', a => a.map(x => x.dataset.ord)); if (od.length) { await tap(`[data-ord="${od[0]}"]`); ok(await ready(od[0]), `今日頁：點 ${od[0]} 打開`); await tap('.sv [data-sv=x]'); }
 

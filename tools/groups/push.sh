@@ -3,7 +3,7 @@
 set -u
 MSG=${1:?commit 訊息}
 git config user.name "gumai-bot"; git config user.email "bot@users.noreply.github.com"
-git add data/groups web/data/groups 2>/dev/null
+for d in data/groups web/data/groups; do [ -e "$d" ] && git add "$d"; done   # 不存在的路徑會讓 git add 整個失敗（之前 probe 沒 commit 就是這樣）
 if git diff --cached --quiet; then echo "沒有變更"; exit 0; fi
 git commit -qm "$MSG"
 for i in 1 2 3 4 5 6; do

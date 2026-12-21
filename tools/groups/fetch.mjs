@@ -82,6 +82,13 @@ async function probe() {
   const { list, d000 } = await chainList(); out.push(`產業鏈 ${list.length} 條：${list.map(x => x.join(' ')).join('、')}`);
   if (d000) fs.writeFileSync(P('probe', 'D000.html'), d000);
   for (const c of ['J000', '5300']) { try { const h = await getPage(url(c), chainOk); fs.writeFileSync(P('probe', c + '.html'), h); } catch (e) { out.push(`${c} 抓不到：${e.message}`); } }
+  // 細項可能在別的頁：列出 D000 頁上所有站內連結／AJAX 網址，並試抓幾個節點代碼當產業鏈頁（例 introduce.php?ic=D300）
+  if (d000) { const links = [...new Set([...d000.matchAll(/(?:href|src|url|action)\s*[=:(]\s*["']([^"'#]+\.php[^"']*)["']|["']([\w\/]*\w+\.php\?[^"']*)["']/gi)].map(m => m[1] || m[2]))].filter(u => !/company_basic\.php/.test(u));
+    out.push(`D000 頁上的 .php 連結 ${links.length} 個：${links.slice(0, 60).join('  ')}`);
+    const nodes = [...new Set([...d000.matchAll(/ic_link_(\w+)/g)].map(m => m[1]))]; out.push(`D000 節點代碼：${nodes.join(' ')}`);
+    for (const k of nodes.slice(0, 3)) { const r = await hit(url(k)); if (r.text) fs.writeFileSync(P('probe', `node_${k}.html`), r.text); out.push(`introduce.php?ic=${k}：HTTP ${r.status} ${r.bytes || 0} bytes、含 companyList ${r.text ? (r.text.match(/companyList_/g) || []).length : 0} 次、ic_link ${r.text ? (r.text.match(/ic_link_/g) || []).length : 0} 次`); }
+    const other = links.filter(u => !/introduce\.php|company_chain\.php/.test(u)).slice(0, 5);
+    for (const [i, u] of other.entries()) { const r = await hit(new URL(u, BASE + '/').href); if (r.text) fs.writeFileSync(P('probe', `link_${i}.html`), r.text); out.push(`${u}：HTTP ${r.status} ${r.bytes || 0} bytes`); } }
   for (const s of ['6488', '2454']) { const r = await hit(`${BASE}/company_chain.php?stk_code=${s}`); if (r.text) fs.writeFileSync(P('probe', `company_chain_${s}.html`), r.text); out.push(`company_chain ${s}：HTTP ${r.status} ${r.bytes || 0} bytes ${r.err || ''}`); }
   for (const f of fs.readdirSync(P('probe')).filter(f => /^\w{4}\.html$/.test(f))) { const c = f.slice(0, 4);
     try { out.push(summary(c, L.parseChain(fs.readFileSync(P('probe', f), 'utf8'), c))); } catch (e) { out.push(`${c} 解析失敗：${e.message}`); } }

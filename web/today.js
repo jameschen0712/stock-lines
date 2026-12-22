@@ -37,6 +37,7 @@
     addPos: async p => { const a = await api.positions(); a.push({ ...p, id: Date.now() }); LS.set('demo_positions', a); },
     updPos: async (id, ch) => { const a = await api.positions(); LS.set('demo_positions', a.map(p => p.id === id ? { ...p, ...ch } : p)); },
     delPos: async id => { const a = await api.positions(); LS.set('demo_positions', a.filter(p => p.id !== id)); },
+    addPosId: async p => { const a = await api.positions(), id = Date.now(); a.push({ ...p, id }); LS.set('demo_positions', a); return id; }, mentorOpen: async () => [], updAct: async () => { },
     pulse: () => fetch('demo/pulse.json').then(r => r.ok ? r.json() : null).catch(() => null), // 示範模式平常沒有這個檔（＝沒有把脈）；畫面測試時放假資料
     history: code => fetch(`demo/${code}.json`).then(r => r.ok ? r.json() : []).catch(() => []),
     recentPlans: () => fetch('demo/plan.json').then(r => r.json()).then(p => [{ d: p.d, buys: p.buys }]),
@@ -53,6 +54,10 @@
     addPos: async p => { const { error } = await sb.from('positions').insert(p); if (error) throw error; },
     updPos: async (id, ch) => { const { error } = await sb.from('positions').update(ch).eq('id', id); if (error) throw error; },
     delPos: async id => { const { error } = await sb.from('positions').delete().eq('id', id); if (error) throw error; },
+    addPosId: async p => { const { data, error } = await sb.from('positions').insert(p).select('id').single(); if (error) throw error; return data.id; },
+    // Telegram 導師還沒登記的賣出建議（等回覆、或按了已照做但還沒用開盤價登記）：回報賣出後標成已登記，worker 才不會再加一次現金
+    mentorOpen: async codes => { const { data, error } = await sb.from('mentor_actions').select('id,code,status,applied,price').neq('kind', 'buy').eq('applied', false).in('status', ['pending', 'done']).in('code', codes); if (error) throw error; return data || []; },
+    updAct: async (id, ch) => { const { error } = await sb.from('mentor_actions').update(ch).eq('id', id); if (error) throw error; },
     pulse: async () => { const r = await authFetch(sb, '/api/pulse'); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || (window.apiErrText ? apiErrText(r) : '把脈 ' + r.status)); return j; },
     history: async code => { const { data, error } = await sb.from('prices').select('d,o,h,l,c,v,ref').eq('code', code).order('d', { ascending: false }).limit(260); if (error) throw error; return data.reverse(); },
     // 最近 15 個交易日的買點：每日計畫（上線後）＋歷史練習資料（上線前的日子），再補上隔天開盤價和之後的最高價
@@ -221,8 +226,7 @@
         <p class="act">${x.lvl >= 2 ? '🔔 ' : ''}${x.act}</p>
         ${x.mine.length ? `<p class="small">我的價位：${x.mine.join('｜')}</p>` : ''}
         <p class="muted small">${esc(x.p.buy_date)} 以 ${fmt(x.p.buy_price)} 買 ${x.p.shares >= 1000 && x.p.shares % 1000 === 0 ? x.p.shares / 1000 + ' 張' : x.p.shares + ' 股'}｜已持有 ${x.n}${x.maxD ? ' / ' + x.maxD : ''} 個交易日｜未實現 ${Number.isFinite(x.price) ? fmt((x.price - x.p.buy_price) * x.p.shares, 0) + ' 元' : '—'}（未扣費用）</p>
-        <div class="btns"><a class="btnlink" href="pulse.html${demo ? '?demo' : ''}#${esc(x.p.code)}">設提醒價位</a><button class="ghost small" data-sell="${x.p.id}">已賣出</button><button class="ghost small" data-del="${x.p.id}">刪除</button>
-          <span class="sellf hidden" id="sf${x.p.id}"><input type="number" step="0.01" placeholder="賣出價" value="${Number.isFinite(x.price) ? x.price : ''}"><button class="small" data-sellok="${x.p.id}">確定</button></span></div>
+        <div class="btns"><a class="btnlink" href="pulse.html${demo ? '?demo' : ''}#${esc(x.p.code)}">設提醒價位</a>${SellReport.btn(x.p.code)}<button class="ghost small" data-del="${x.p.id}">刪除</button></div>
       </article>`).join('') : '<p class="muted">目前沒有登記的持股。買進後在下方「持股登記」填一筆，這裡就會提醒你什麼時候賣。</p>';
   }
 
@@ -232,7 +236,8 @@
   function renderBrief() {
     const el = $('#brief'); if (!el) return;
     if (!PULSE && demo) { el.innerHTML = '<p class="muted">示範模式沒有持股把脈：登入後這裡會顯示一句話結論、整體持股、導師建議和每檔病歷卡。</p>'; return; }
-    if (!PULSE) { el.innerHTML = PERR ? `<p class="err">${esc(PERR)}</p>` : '<p class="muted">把脈中…（第一次約 5 秒）</p>'; return; }
+    const nHold = new Set(POS.filter(p => !p.sell_date).map(p => p.code)).size, srBtn = nHold ? SellReport.btn('', nHold) : ''; // 回報賣出：把脈還在算或讀不到時也按得到
+    if (!PULSE) { el.innerHTML = srBtn + (PERR ? `<p class="err">${esc(PERR)}</p>` : '<p class="muted">把脈中…（第一次約 5 秒）</p>'); return; }
     const P = PULSE, pf = P.portfolio;
     const cards = P.cards.filter(c => !c.error && c.hold);
     const bad = P.cards.filter(c => c.error);
@@ -246,8 +251,9 @@
       <div class="wbar">${pf.weights.map((w, i) => `<span style="flex:${w.w};background:hsl(${190 + i * 47},55%,42%)" title="${esc(w.name)} ${p0(w.w)}">${w.w > 0.08 ? esc(w.name) + ' ' + p0(w.w) : ''}</span>`).join('')}</div>
       ${pf.notes.length ? `<ul class="notes">${pf.notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul>` : ''}</div>` : '<p class="muted">還沒有登記持股，在下方「持股登記」新增後就會開始把脈。</p>';
     const card = c => PulseUI.card(c);
-    el.innerHTML = top + (sb ? OrdUI.watchHtml(P) : '') + OrdUI.ordHtml(P) + OrdUI.mentorHtml(P, { cls: !!sb }) + `<h3>持股總覽</h3>` + port + (cards.length ? `<details class="fold"><summary><b>每檔持股病歷</b> <span class="muted small">關鍵價、籌碼、盤中狀況、歷史類似情況（${cards.length} 檔）</span></summary><div class="pcs">${cards.map(card).join('')}</div></details>` : '') + (bad.length ? `<p class="muted small">無法把脈：${bad.map(c => esc((c.name || c.code) + '（' + c.error + '）')).join('、')}</p>` : '') +
+    el.innerHTML = top + srBtn + (sb ? OrdUI.watchHtml(P) : '') + OrdUI.ordHtml(P) + OrdUI.mentorHtml(P, { cls: !!sb }) + `<h3>持股總覽</h3>` + port + (cards.length ? `<details class="fold"><summary><b>每檔持股病歷</b> <span class="muted small">關鍵價、籌碼、盤中狀況、歷史類似情況（${cards.length} 檔）</span></summary><div class="pcs">${cards.map(card).join('')}</div></details>` : '') + (bad.length ? `<p class="muted small">無法把脈：${bad.map(c => esc((c.name || c.code) + '（' + c.error + '）')).join('、')}</p>` : '') +
       (P.errors && P.errors.length ? `<p class="muted small" style="overflow-wrap:anywhere">部分資料暫時抓不到：${esc(P.errors.slice(0, 3).join('；'))}</p>` : '');
+    el.querySelectorAll('[data-cls]').forEach(b => b.insertAdjacentHTML('afterend', ' ' + SellReport.btn(b.dataset.cls))); // 導師建議每一檔旁邊
     const b = $('#pRefresh'); if (b) b.onclick = () => loadPulse(true);
     OrdUI.bindWatch(sb, P, taipeiNow()); // 「加到自選股」：建議裡要買、要賣的股票加到新分頁「導師 M/D」
     // 「改」持股類別：寫在這檔每一筆持股的備註（positions.note 的〔分類:…〕標籤），存好重新把脈
@@ -449,15 +455,20 @@
 
   function renderClosed() {
     const c = POS.filter(p => p.sell_date).sort((a, b) => b.sell_date.localeCompare(a.sell_date));
-    $('#closed').innerHTML = c.length ? `<table class="tbl"><tr><th>股票</th><th>規則</th><th>買</th><th>賣</th><th>報酬</th><th></th></tr>${c.map(p => { const r = p.sell_price / p.buy_price - 1; return `<tr><td>${esc(p.name || '')} ${esc(p.code)}</td><td>${esc(RULE(p.rule).name)}</td><td>${esc(p.buy_date)} ${fmt(+p.buy_price)}</td><td>${esc(p.sell_date)} ${fmt(+p.sell_price)}</td><td class="${cls(r)}">${pct(r)}</td><td><button class="ghost small" data-del="${p.id}">刪除</button></td></tr>`; }).join('')}</table>` : '<p class="muted small">還沒有賣出紀錄。</p>';
+    $('#closed').innerHTML = c.length ? `<table class="tbl"><tr><th>股票</th><th>規則</th><th>買</th><th>賣</th><th>報酬</th><th></th></tr>${c.map(p => { const r = p.sell_price / p.buy_price - 1; return `<tr><td>${esc(p.name || '')} ${esc(p.code)}</td><td>${esc(RULE(p.rule).name)}</td><td>${esc(p.buy_date)} ${fmt(+p.buy_price)}</td><td>${esc(p.sell_date)} ${fmt(+p.sell_price)}</td><td class="${cls(r)}">${pct(r)}</td><td><button class="ghost small" data-unsell="${p.id}">改回持有</button> <button class="ghost small" data-del="${p.id}">刪除</button></td></tr>`; }).join('')}</table>` : '<p class="muted small">還沒有賣出紀錄。</p>';
   }
+
+  // ---------- 回報賣出 ----------
+  const SELLREP = { pos: () => POS, price: c => { const q = Q[c]; if (q && q.price > 0) return q.price; const k = PULSE && PULSE.cards.find(x => x.code === c); return k && k.price; }, name: c => (POS.find(p => p.code === c && p.name) || {}).name || NAMES[c] || c, today: () => taipeiNow().date, cash: () => CASH,
+    after: async cash => { if (cash !== undefined) CASH = cash; await reloadPos(); window.dispatchEvent(new CustomEvent('mentorcash', { detail: { ...(cash !== undefined ? { cash } : {}), src: 'head' } })); load(true); },
+    store: { upd: (id, ch) => api.updPos(id, ch), del: id => api.delPos(id), setCash: v => api.setCash(v), add: r => api.addPosId(r), acts: c => api.mentorOpen(c), updAct: (id, ch) => api.updAct(id, ch) } };
 
   // ---------- 互動 ----------
   document.addEventListener('click', async e => {
     const t = e.target;
     if (t.dataset.fill) { const f = JSON.parse(t.dataset.fill); $('#pCode').value = f.code; $('#pName').value = f.name; $('#pDate').value = taipeiNow().date; $('#pPrice').value = f.price; $('#pLots').value = f.lots; $('#pOdd').value = f.odd; $('#pRule').value = f.rule; $('#posForm').scrollIntoView({ behavior: 'smooth' }); $('#pPrice').focus(); }
-    if (t.dataset.sell) $('#sf' + t.dataset.sell).classList.toggle('hidden');
-    if (t.dataset.sellok) { const id = +t.dataset.sellok; const v = +$('#sf' + id + ' input').value; if (!(v > 0)) return; await api.updPos(id, { sell_date: taipeiNow().date, sell_price: v }); await reloadPos(); }
+    if (t.dataset.sellrep != null) SellReport.open(SELLREP, t.dataset.sellrep || null); // 回報賣出（web/sellreport.js）：最上面的按鈕、導師建議每一檔、持股管理每一檔都開同一個視窗
+    if (t.dataset.unsell) { if (t.dataset.confirm !== '1') { t.dataset.confirm = '1'; t.textContent = '確定改回持有？（現金不會自動改）'; return; } await api.updPos(+t.dataset.unsell, { sell_date: null, sell_price: null }); await reloadPos(); loadPulse(true); return; }
     if (t.dataset.del) { const id = +t.dataset.del; if (t.dataset.confirm !== '1') { t.dataset.confirm = '1'; t.textContent = '確定刪除？'; return; } await api.delPos(id); await reloadPos(); }
   });
   $('#pCode').addEventListener('input', () => { const c = $('#pCode').value.trim(); if (NAMES[c]) $('#pName').value = NAMES[c]; });
@@ -531,7 +542,9 @@
   $('#impTextGo').addEventListener('click', () => useParsed(HoldingParse.parse($('#impText').value, NAMES), $('#impText').value));
 
   const readPos = async () => (await api.positions()).map(p => ({ ...p, buy_price: +p.buy_price, sell_price: p.sell_price == null ? null : +p.sell_price }));
-  async function reloadPos() { POS = await readPos(); render(); loadHistories(); }
+  // 把脈可能比持股先讀完：持股檔數變了就補畫（不然「回報賣出」的按鈕不會出現）
+  const holdN = () => new Set(POS.filter(p => !p.sell_date).map(p => p.code)).size, syncBrief = () => { const b = $('#brief .srtop'); if ((b ? +b.dataset.n : 0) !== holdN()) renderBrief(); };
+  async function reloadPos() { POS = await readPos(); render(); syncBrief(); loadHistories(); }
   async function load(force) {
     await loadLive();
     const codes = ['t00', 'o00', ...new Set([...OrdUI.list().map(x => x.code), ...(PLAN ? PLAN.buys.map(b => b.code) : []), ...POS.filter(p => !p.sell_date).map(p => p.code), ...(LIVEW && LIVEW.hits ? LIVEW.hits.map(h => h.w.code) : []), ...RECENT.flatMap(d => (d.buys || []).map(b => b.code))])].slice(0, 600);
@@ -555,7 +568,7 @@
       if (PLAN) [...PLAN.buys, ...(PLAN.watch || [])].forEach(s => NAMES[s.code] = NAMES[s.code] || s.name);
       // 「訊號紀錄」整塊是隱藏的（index.html），以前每次都為它讀十幾個查詢；露出來的時候才讀
       { const rs = $('#recent') && $('#recent').closest('section'); if (rs && !rs.classList.contains('hidden')) api.recentPlans().then(r => { RECENT = r; render(); }, () => { }); }
-      POS = await posP; READY = true; render(); stP.then(() => render()); loadHistories(); await load(); renderTg();
+      POS = await posP; READY = true; render(); syncBrief(); stP.then(() => render()); loadHistories(); await load(); renderTg();
       // 盤中每 60 秒更新一次
       timer = setInterval(() => { const t = taipeiNow(), ph = phase(t); if (ph.k === 'open' && !document.hidden) { load(); loadPulse(); loadHistories(); } else if (ph.k === 'post' && t.hm < '13:35' && !document.hidden) load(); /* 收盤後幾分鐘再抓一次，拿到最後收盤價 */ }, 60000);
       document.addEventListener('visibilitychange', () => { if (!document.hidden && phase(taipeiNow()).k === 'open') load(); });

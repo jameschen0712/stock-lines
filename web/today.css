@@ -455,3 +455,10 @@ a.helpref{color:var(--accent);white-space:nowrap}
 .foldhd{margin:18px 14px 6px;font-weight:600;letter-spacing:.05em}
 @media (max-width:700px){.ixbar{gap:6px;margin:2px 10px 8px;flex-wrap:nowrap}.ixi{padding:4px 6px;font-size:12.5px;flex:1 1 0;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ixi b{font-size:13.5px;margin:0 2px}} /* 手機：加權、櫃買擠成一列，頂端一句話往上移 */
 details.why.muted>summary{color:var(--muted)}
+
+/* 回報賣出（web/sellreport.js） */
+.srtop{margin:10px 0}.srrow{display:grid;grid-template-columns:1.4fr 1fr 1fr;gap:10px;align-items:end;padding:10px 0;border-top:1px solid rgba(148,163,184,.2);opacity:.7}.srrow.on{opacity:1}
+.srrow .srn{align-self:center}.srrow input[type=number]{display:block;width:100%;margin-top:4px;box-sizing:border-box;min-height:40px;font-size:16px}.srsum{min-height:1.5em}
+.srbox .vtbtns button{min-height:44px}.srbox [data-ok]{background:#7c3aed;color:#fff}.srbox [data-ok]:disabled{opacity:.45}
+.srbar{position:fixed;left:50%;bottom:86px;transform:translateX(-50%);z-index:900;display:flex;gap:10px;align-items:center;max-width:calc(100% - 24px);box-sizing:border-box;background:#0f2f25;border:1px solid #34d399;border-radius:12px;padding:10px 14px}
+@media(max-width:520px){.srrow{grid-template-columns:1fr 1fr}.srrow .srn{grid-column:1/-1}}

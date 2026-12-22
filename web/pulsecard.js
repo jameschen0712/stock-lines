@@ -15,6 +15,7 @@
           <span class="px ${cls(c.chg)}">${fmt(c.price)}</span><span class="${cls(c.chg)}">${pct(c.chg, 2)}</span></div>
         ${(c.sells || []).length && window.SellSig ? `<p class="sl">${c.sells.map(t => { const T = SellSig.TYPES[t]; return `<span class="tag ${T.good ? 'srisk' : 'sgray'}" title="${esc(T.stat)}">${T.good ? '▽!' : '▼'} ${esc(T.name)}</span>`; }).join(' ')}${SellSig.good(c.sells).length ? '<span class="muted small"> 風險提醒，不是賣點（照規則續抱）</span>' : '<span class="muted small"> 常見訊號，回測和繼續抱差不多，只當參考</span>'}</p>` : ''}
         <p class="hd">${esc(c.head)}</p>
+        ${c.mixDays != null ? `<p class="small muted">⚠️ 正式上市櫃才 ${c.mixDays} 天，均線還含先前的興櫃價，建議僅供參考（滿 80 天就會排除）。</p>` : ''}
         ${window.Forecast && c.ind ? (t => t ? `<p class="fcline small">📈 ${esc(t)}。<span class="muted">（歷史統計，不是預測）</span></p>` : '')(Forecast.text(c.ind.fc, c.price, 20)) : ''}
         ${n ? `<p class="nw"><b>盤中：</b>${esc(n.text)}</p>` : ''}
         <div class="meta">${c.hold ? `<span>損益 <b class="${cls(H.pnl)}">${pct(H.pnlPct)}</b>（${fmt(H.pnl, 0)}）</span><span>占 ${p0(H.weight)}</span>` : ''}<span>${esc(c.ind.stateName)}</span>${ch && ch.read[0] ? `<span>${esc(ch.read[0].replace(/（.*?）/, ''))}</span>` : ''}</div>

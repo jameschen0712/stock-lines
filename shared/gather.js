@@ -2,7 +2,7 @@
 import * as Y from './yahoo.js';
 import { diagnose, portfolio, readIndex } from './doctor.js';
 import { mentor } from './advice.js';
-import { official } from './listed.js';
+import { official, mixed } from './listed.js';
 
 export const taipeiNow = () => { const t = new Date(Date.now() + 8 * 3600e3).toISOString(); return { date: t.slice(0, 10), hm: t.slice(11, 16), dow: new Date(Date.now() + 8 * 3600e3).getUTCDay() }; };
 
@@ -26,6 +26,7 @@ export async function checkup(positions, extra = [], opts = {}) {
   const Q = await Y.quotes([...codes, 't00', 'o00'], { keep: 300 }); // Yahoo 一時限流：用 5 分鐘內的上一份（回應標 stale），不要整個把脈失敗
   const syms = codes.map(c => Q[c] && Q[c].symbol).filter(Boolean);
   const D = await Y.charts([...syms, '^TWII', '^TWOII'], 'd');
+  const MIX = {}; for (const c of codes) if (D[c]) MIX[c] = mixed(c, D[c]);
   for (const c of codes) if (D[c]) D[c] = official(c, D[c]); // 正式上市櫃以前的興櫃價不算（只影響剛上市櫃的；見 shared/listed.js）
   // 日線有快取（30 分鐘），今天那根用即時報價補上或更新
   for (const [c, bars] of Object.entries(D)) { const q = Q[c]; if (!q || !q.traded || q.date !== now.date || !bars || !bars.length) continue;
@@ -57,6 +58,7 @@ export async function checkup(positions, extra = [], opts = {}) {
         now: { ...now, indexQuote: isOtc ? Q.o00 : Q.t00 } }));
     } catch (e) { cards.push({ code: c, name: q.name, error: '分析失敗：' + e.message }); }
   }
+  for (const c of cards) if (!c.error && MIX[c.code] != null) c.mixDays = MIX[c.code]; // 上市櫃未滿 80 天：均線還含興櫃價，卡片要註明
   const okCards = cards.filter(c => !c.error);
   const marketOpen = !!(Q.t00 && Q.t00.date === now.date && Q.t00.traded);
   // 導師建議：shared/advice.js 唯一一份（網站、模擬、Telegram 都讀這個）。opts：funds { capital, cash }、planHist（急跌期間分類用）、planErr

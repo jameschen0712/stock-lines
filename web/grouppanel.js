@@ -50,7 +50,7 @@
       members: k => P ? P.scan.filter(r => String(r[K.ind] || '') === k).map(r => r[K.code]) : [] },
   };
   const gidOf = (src, k) => src + ':' + k, parse = id => { const i = String(id).indexOf(':'); return { src: id.slice(0, i), key: id.slice(i + 1) }; };
-  function groupsOf(code) { const out = []; for (const s in SRC) for (const k of SRC[s].of(code)) out.push({ id: gidOf(s, k), src: s, key: k, name: SRC[s].name(k) }); return out; }
+  function groupsOf(code) { const out = []; for (const s in SRC) for (const k of SRC[s].of(code)) { const name = SRC[s].name(k); if (out.some(g => g.name === name)) continue; /* 產業鏈和官方產業別同名（例：都是「其他」）只留一個 */ out.push({ id: gidOf(s, k), src: s, key: k, name }); } return out; }
   function members(id) { const { src, key } = parse(id); return SRC[src] ? SRC[src].members(key) : []; }
   const gname = id => { const { src, key } = parse(id); return SRC[src] ? SRC[src].name(key) : id; };
   const ginfo = id => { const { src, key } = parse(id); return SRC[src] && SRC[src].info ? SRC[src].info(key) : ''; };

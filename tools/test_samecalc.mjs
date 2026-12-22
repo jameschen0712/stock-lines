@@ -1,4 +1,4 @@
-// 效能修改的比對測試：新程式和舊程式（預設 ca7b6fd，2026-12-22 改效能之前）對同一批請求的回應要逐字相同
+// 效能修改的比對測試：新程式和舊程式（預設 475b294：2026-12-22 不再混入上市櫃前興櫃價的那一版；更早的版本遇到剛上市櫃的股票結果本來就不同）對同一批請求的回應要逐字相同
 //   node tools/test_samecalc.mjs [舊的 git ref]
 //   50 檔（長歷史、除權息多、新股、上櫃、只有資料庫沒有靜態檔的新股，其中 4 檔今天除權息），每檔 /api/lines 日K（n=61、全部、n=5）、週K、一般模式，
 //   情境：盤中（有即時那一根）、收盤後、Yahoo 讀不到（降級）、盤前、歷史練習（until）；另外 5 分 K、brkbatch（完整／摘要）、wlive 連續 3 次
@@ -9,7 +9,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const REF = process.argv[2] || process.env.SAME_BASE || 'ca7b6fd';
+const REF = process.argv[2] || process.env.SAME_BASE || '475b294';
 const OLD = fs.mkdtempSync(path.join(os.tmpdir(), 'samecalc-'));
 execSync(`git -C "${ROOT}" archive ${REF} functions shared | tar -x -C "${OLD}"`);
 fs.symlinkSync(path.join(ROOT, 'web'), path.join(OLD, 'web'));

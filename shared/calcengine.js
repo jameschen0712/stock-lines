@@ -28,7 +28,7 @@ export function makeEngine(load) {
     }
     return { meta: metaOf(B), out: cutOut(F, n) };
   }
-  const metaOf = B => ({ first: B.first, last: B.last, name: B.name, market: marketOf(B.EV, B.H, null) });
+  const metaOf = B => ({ first: B.first, last: B.last, n: B.raw.length, name: B.name, market: marketOf(B.EV, B.H, null) });
   return { calc, base };
 }
 // 給 postMessage 用的欄式格式（數值用 Float64Array 直接轉移，不用複製三千個物件）；web/linesapi.js 的 fromCols 還原

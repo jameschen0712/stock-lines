@@ -31,15 +31,17 @@ export function mergeDb({ code, H, db0, inR = () => true }) {
   const db = (H || []).filter(r => r.d < first && inR(r.d)).map(r => code === 't00' ? { d: r.d, o: r.c, h: r.c, l: r.c, c: r.c, v: 0 } : r).concat(db0);
   return db.map(r => ({ d: r.d, o: +r.o || +r.c, h: +r.h || +r.c, l: +r.l || +r.c, c: +r.c, v: +r.v || 0, ref: r.ref == null ? null : +r.ref }));
 }
-// 最新的日子（今天盤中、資料庫還沒有的）用 Yahoo 補；資料庫沒有的較早日子也補在前面。會改 IX（呼叫端給自己的一份）、不改 raw，回傳新的 raw
+// 最新的日子（今天盤中、資料庫還沒有的）用 Yahoo 補；官方日線不到 30 根的，較早的日子也補在前面。會改 IX（呼叫端給自己的一份）、不改 raw，回傳新的 raw
 //   bars、ixBars：Yahoo 日線（shared/yahoo.js charts 的一檔）；q：即時報價（quotes 的一檔，沒有就 null）
 //   today 有給＝降級（即時報價讀不到）：今天這根一律不放（沒有即時報價，盤中的 K 棒不能當成已收盤）
+export const PRE_MIN = 30;
 export function applyLive(raw, IX, { code, q = null, bars = [], ixBars = [], today = null }) {
   const old = today ? b => b.d < today : () => true;
   const yb = (bars || []).filter(old).map(b => ({ d: b.d, o: b.o, h: b.h, l: b.l, c: b.c, v: code === 't00' ? null : b.v * 1000, ref: null, yf: 1 })); // yf：Yahoo 補的（沒有參考價，不代表除權息）
   const last = raw.length ? raw.at(-1).d : '', first = raw.length ? raw[0].d : '9999';
   const v20 = raw.slice(-20).reduce((a, r) => a + r.v, 0) / Math.max(1, Math.min(20, raw.length));
-  raw = yb.filter(b => b.d < first).concat(raw, yb.filter(b => b.d > last)); for (const r of raw) if (r.v == null) r.v = v20;
+  // 上市櫃前的興櫃價（Yahoo 會一起回）不能混進來：會冒出上市前的假買賣點、和回測用的官方資料不同；只有官方日線不到 PRE_MIN 根時才借來畫圖
+  raw = yb.filter(b => b.d < first && raw.length < PRE_MIN).concat(raw, yb.filter(b => b.d > last)); for (const r of raw) if (r.v == null) r.v = v20;
   // 今天盤中的 K 棒：用即時報價（15 秒快取）蓋過日線（日線快取 30 分鐘，開盤後常常還沒有今天這根）
   if (q && !today && q.traded && q.date && q.open && q.high && q.low && q.date > last && (!raw.length || q.date >= raw.at(-1).d)) {
     const bar = { d: q.date, o: q.open, h: Math.max(q.high, q.price), l: Math.min(q.low, q.price), c: q.price, v: code === 't00' ? v20 : (q.vol || 0) * 1000, ref: code === 't00' ? null : (q.prev || null), live: 1 }; // ref：Yahoo 平盤價（除權息日是除權息後的參考價，和 /api/livescan 相同）

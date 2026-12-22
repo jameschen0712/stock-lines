@@ -6,7 +6,7 @@
 // 傳輸用精簡格式（z=1，約原本的 1/4 大小），收到後在這裡還原成原本的 J.rows、J.L、J.idx，其他檔案照舊使用
 (function (G) {
   const LOCAL_CALC = true; // 總開關：false＝全部用伺服器的 /api/lines
-  const CALC_FILE = 'calc/8b2417e3987b.js'; // tools/build_calc.mjs 會改這一行，不要手動改
+  const CALC_FILE = 'calc/b87d173486ec.js'; // tools/build_calc.mjs 會改這一行，不要手動改
   const r2 = v => Number.isFinite(v) ? Math.round(v * 100) / 100 : null; // 和伺服器的 r2 同一個算式
   function un(c) {
     if (Array.isArray(c) || c == null || typeof c !== 'object') return c;
@@ -99,7 +99,7 @@
         if (!m) { if (r.status < 500) off = Date.now() + 600e3; throw new Error('還沒有靜態行情檔'); } M = m; Mat = Date.now(); LS.set('lcVer', m); return M; } catch (e) { if (M && !force) return M; throw e; } finally { Mp = null; } })()); }
     // ---- 即時那一根（/api/livebar）：25ms 內要的合成一次，一次最多 50 檔；盤中 15 秒、其他時間 5 分鐘內不重問 ----
     const LIVE = new Map(); let Q = new Map(), QT = null; const ttl = () => inHours() ? 15e3 : 300e3;
-    const y6 = d => d.slice(2).replace(/-/g, ''), day0 = n => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10);
+    const y6 = d => d.slice(2).replace(/-/g, '');
     const ixx = m => { const x = LS.get('lcIx'); return x && x.t === m.t ? x.a : null; }; // 這一份資料版本，Yahoo 加權指數日線的日子（補日曆缺的日子用；只要一次）
     async function flush(sb) { const L = [...Q.values()]; Q = new Map(); QT = null;
       for (let i = 0; i < L.length; i += 50) (async part => { const m = M || M0;
@@ -111,11 +111,11 @@
       const x = { code, rng }; x.p = new Promise((ok, no) => { x.ok = ok; x.no = no; }); Q.set(k, x); const ent = { rng, to: m.to, t: Date.now(), ttl: ttl(), p: x.p }; LIVE.set(code, ent); if (LIVE.size > 400) LIVE.delete(LIVE.keys().next().value);
       x.p.then(v => { ent.t = Date.now(); if (v.err) ent.ttl = 5e3; }, () => { if (LIVE.get(code) === ent) LIVE.delete(code); }); if (!QT) QT = setTimeout(() => flush(sb), 25); return x.p; }
     // 靜態檔已經有應該有的最後一天，而且這檔的資料範圍正常 → 不用問即時（和問了的結果相同）
-    const may = m => !(m.to >= expected() && ixx(m)); const need = (meta, m) => may(m) || meta.last !== m.to || meta.first > day0(640) || !meta.market;
-    const RNG = new Map(); // 資料範圍和大家不同的代號（上市不久、停牌）：下次直接帶範圍問，不用問兩次
-    const rngOf = (meta, m) => meta.last !== m.to || meta.first > day0(640) ? `.${y6(meta.first)}.${y6(meta.last)}` : '';
-    // 這份即時資料能不能用：同一個靜態檔版本問的，而且範圍對得上（上市滿一年半、沒停牌的不用帶範圍）
-    const okLv = (lv, meta, m) => lv.to === m.to && (lv.rng === rngOf(meta, m) || (!lv.rng && meta.last === m.to && lv.t0 && meta.first <= lv.t0));
+    const may = m => !(m.to >= expected() && ixx(m)); const need = (meta, m) => may(m) || meta.last !== m.to || meta.n < 30 || !meta.market;
+    const RNG = new Map(); // 資料範圍和大家不同的代號（剛上市、停牌）：下次直接帶範圍問，不用問兩次
+    const rngOf = (meta, m) => meta.last !== m.to || meta.n < 30 || !meta.market ? `.${y6(meta.first)}.${y6(meta.last)}` : '';
+    // 這份即時資料能不能用：同一個靜態檔版本問的，而且範圍對得上（沒停牌、官方日線滿 30 根、知道是上市還是上櫃的不用帶範圍）
+    const okLv = (lv, meta, m) => lv.to === m.to && lv.rng === rngOf(meta, m);
     // ---- 算好的結果（最近 60 份）----
     const RES = new Map(); const put = (k, e) => { RES.delete(k); RES.set(k, e); if (RES.size > 60) RES.delete(RES.keys().next().value); return e; };
     const fresh = e => !!e && e.final && M && e.vk === vk(M) && Date.now() - e.t < (e.live ? e.ttl : 1800e3) && (!!e.live || !may(M));

@@ -87,8 +87,9 @@
       g.fillStyle = 'rgba(239,68,68,.09)'; for (const [s0, s1] of spans) { if (s1 < a || s0 >= b) continue; const xa = X(Math.max(s0, a)) - bw / 2, xb = X(Math.min(s1, b - 1)) + bw / 2; g.fillRect(xa, m0, xb - xa, m1 - m0); } }
     // K 線：顏色＝多空狀態（多頭強紅、多頭整理青、空頭反彈桃紅、空頭綠（和股神系統一樣））；資料不足時灰色
     const cw = Math.max(1, Math.min(14, bw * 0.66));
+    const NOST = !L.state.some(v => v != null); // 整張圖都算不出狀態（歷史不夠，例如上市不到 3 年的週 K）：改畫一般漲跌（暗紅漲、暗綠跌），不要整片灰
     for (let i = a; i < b; i++) {
-      const r = rows[i], s0 = L.state[i], col = s0 == null ? '#64748b' : C.state[s0], x = X(i);
+      const r = rows[i], s0 = L.state[i], col = s0 == null ? (NOST ? (r.c >= r.o ? '#b56b6b' : '#5f9478') : '#64748b') : C.state[s0], x = X(i);
       g.globalAlpha = r.ghost ? 0.55 : 1; // 模擬的 K 棒：和真的一樣用多空狀態上色，半透明區分
       g.strokeStyle = col; g.fillStyle = col; g.lineWidth = 1;
       g.beginPath(); g.moveTo(Math.round(x) + .5, Y(r.h)); g.lineTo(Math.round(x) + .5, Y(r.l)); g.stroke();

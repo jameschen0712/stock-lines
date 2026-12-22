@@ -144,7 +144,7 @@ export async function onRequestGet(ctx) {
       const [db0, ix0, H, HX, EV] = await Promise.all([dbRows(D, code, from, until), paged(D, `index_daily?select=d,c&d=gte.${from}${until ? `&d=lte.${until}` : ''}&order=d`), hist(env, request, code), hist(env, request, 't00'), evFile(env, request, code)]);
       const inR = d => d >= from && (!until || d <= until);
       let raw = mergeDb({ code, H, db0, inR }); const IX = mergeIx(HX, ix0, inR); let mkSym = null; // mkSym：Yahoo 代號（.TW 上市、.TWO 上櫃），事件表和靜態檔都沒有市場時用
-      if (!until) { // 最新的日子（今天盤中、資料庫還沒有的）用 Yahoo 補；資料庫沒有的較早日子也補在前面
+      if (!until) { // 最新的日子（今天盤中、資料庫還沒有的）用 Yahoo 補；官方日線不到 30 根的才把較早的日子也補在前面（applyLive）
         let Q = null; try { Q = await Y.quotes([code]); } catch (e) { liveErr = LIVE_ERR; } // 報價被限流（Yahoo 999）或失敗：不要整個失敗，下面改用資料庫的日線
         const q = Q && Q[code]; if (q) { symPut(code, q.symbol, waitUntil); mkSym = q.symbol; }
         if (liveErr) { // 降級：資料庫沒有的日子仍用 Yahoo 日線補（知道代號、而且讀得到才補），但今天這根一律不放

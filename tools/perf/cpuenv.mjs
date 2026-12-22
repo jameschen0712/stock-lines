@@ -17,7 +17,9 @@ const r2 = v => Math.round(v * 100) / 100;
 const ymd = x => { const s = String(x).padStart(6, '0'); return `20${s.slice(0, 2)}-${s.slice(2, 4)}-${s.slice(4)}`; };
 const cpuNow = () => { const u = process.cpuUsage(); return (u.user + u.system) / 1000; };
 
-export async function setup(root, { today, syn = [], evToday = [] } = {}) {
+export async function setup(root, { today, syn = [], evToday = [], pre: PRELIST = [] } = {}) {
+  // PRELIST：剛上櫃、Yahoo 卻有上櫃前（興櫃）日線的：第一檔 2025-12-22 上櫃（像 7777）、第二檔 2026-12-01 上櫃（官方日線不到 30 根）
+  const LISTED = new Map(PRELIST.map((c, i) => [c, i ? '2026-12-01' : '2025-12-22'])); syn = syn.concat(PRELIST);
   const SYN = new Set(syn), EVT = new Set(evToday); // syn：沒有靜態檔、只有資料庫的新股；evToday：今天除權息（Yahoo 平盤價＝昨收 × 0.95）
   const T = today || new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
   const DAYS = []; for (let t = Date.parse('2026-01-02T00:00:00Z'); t < Date.parse(T + 'T00:00:00Z'); t += 864e5) if (![0, 6].includes(new Date(t).getUTCDay())) DAYS.push(new Date(t).toISOString().slice(0, 10));
@@ -35,9 +37,10 @@ export async function setup(root, { today, syn = [], evToday = [] } = {}) {
     let p = out.length ? out.at(-1).c : 50; const drift = (rnd() - 0.5) * 0.001;
     for (const d of DAYS) { const f = evm.get(d) || 1; const ref = r2(p * f); const o = ref * (1 + (rnd() - 0.5) * 0.02); const c = Math.max(1, o * (1 + (rnd() - 0.5) * 0.04 + drift));
       out.push(code === 't00' ? { d, c: r2(c) } : { d, o: r2(o), h: r2(Math.max(o, c) * (1 + rnd() * 0.01)), l: r2(Math.min(o, c) * (1 - rnd() * 0.01)), c: r2(c), v: Math.round(1e6 + rnd() * 3e7), ref }); p = r2(c); }
+    if (LISTED.has(code)) { const d0 = LISTED.get(code); for (let i = out.length - 1; i >= 0; i--) if (out[i].d < d0) out.splice(i, 1); if (d0 < '2026-01-01') out.unshift(...['2025-12-22', '2025-12-23', '2025-12-24', '2025-12-25', '2025-12-26', '2025-12-29', '2025-12-30', '2025-12-31'].map((d, i) => ({ d, o: 48 + i, h: 50 + i, l: 47 + i, c: 49 + i, v: 2e6, ref: 48 + i }))); }
     SER.set(code, out); return out;
   }
-  const market = code => { if (SYN.has(code)) return null; const EV = readJ(path.join(root, 'web/hist/ev', code + '.json')); if (EV && EV.m) return EV.m; const H = readJ(path.join(root, 'web/hist', code + '.json')); return H && H.market || 'TWSE'; };
+  const market = code => { if (LISTED.has(code)) return 'TPEx'; if (SYN.has(code)) return null; const EV = readJ(path.join(root, 'web/hist/ev', code + '.json')); if (EV && EV.m) return EV.m; const H = readJ(path.join(root, 'web/hist', code + '.json')); return H && H.market || 'TWSE'; };
   const symOf = c => c === 't00' ? '^TWII' : c === 'o00' ? '^TWOII' : `${c}.${market(c) === 'TPEx' ? 'TWO' : 'TW'}`;
   const codeOfSym = s => s === '^TWII' ? 't00' : s === '^TWOII' ? 'o00' : s.split('.')[0];
   const last = c => { const S = series(c === 'o00' ? 't00' : c); return S ? S.at(-1) : null; };
@@ -53,6 +56,7 @@ export async function setup(root, { today, syn = [], evToday = [] } = {}) {
   const ts = d => Date.parse(`${d}T01:00:00Z`) / 1000;
   const ychart = (symbol, bars) => ({ symbol, chart: { timestamp: bars.map(b => b.t), indicators: { quote: [{ open: bars.map(b => b.o), high: bars.map(b => b.h), low: bars.map(b => b.l), close: bars.map(b => b.c), volume: bars.map(b => b.v) }] } } });
   const yDaily = sym => { const c = codeOfSym(sym), S = series(c === 'o00' ? 't00' : c) || []; const bars = S.slice(-370).map(r => ({ t: ts(r.d), o: r.o ?? r.c, h: r.h ?? r.c, l: r.l ?? r.c, c: r.c, v: Math.round((r.v || 0) / 1000) }));
+    if (LISTED.has(c)) { const d0 = LISTED.get(c); let p = 30, k = 0; const pre = []; for (let t = Date.parse('2025-07-01T00:00:00Z'); t < Date.parse(d0 + 'T00:00:00Z'); t += 864e5) { if ([0, 6].includes(new Date(t).getUTCDay())) continue; p = r2(p * (1 + ((k++ * 7) % 11 - 4.6) / 200)); pre.push({ t: ts(new Date(t).toISOString().slice(0, 10)), o: p, h: r2(p * 1.02), l: r2(p * 0.98), c: r2(p * 1.004), v: 300 + k }); } bars.unshift(...pre); } // 興櫃價
     const L = S.at(-1), qm = QMOD.has(c) ? QMOD.get(c)(L, {}) : null; if (L && !PRE_OPEN.on && !(qm && qm.price === null)) { const p = livePx(c); bars.push({ t: ts(T), o: L.c, h: Math.max(L.c, p) * 1.005, l: Math.min(L.c, p) * 0.995, c: p, v: 1234 }); } return ychart(sym, bars); };
   const yMin = sym => { const c = codeOfSym(sym), L = last(c) || { c: 100 }; return ychart(sym, Array.from({ length: 270 }, (_, i) => ({ t: ts(T) + i * 60, o: L.c + i * 0.01, h: L.c + i * 0.01 + 0.2, l: L.c + i * 0.01 - 0.2, c: L.c + i * 0.01 + 0.1, v: 10 + i }))); };
 

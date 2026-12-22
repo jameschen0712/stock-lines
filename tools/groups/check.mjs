@@ -35,4 +35,21 @@ note(leaves.length ? `細項（節點底下再分）${leaves.length} 個，例�
 for (const w of ['矽晶圓', '被動元件', 'ASIC', 'IC設計', '散熱', '伺服器']) { const f = subs.filter(s => s.name.includes(w)); note(`名稱含「${w}」：${f.length ? f.slice(0, 4).map(s => `${s.chain}›${s.name}(${s.codes.length})`).join('、') : '沒有'}`); }
 for (const c of ['2330', '2454', '6488', '2327']) note(`${c} ${B.by[c] ? B.by[c].name + '：' + B.by[c].g.map(g => g.sub).join('、') : '不在資料裡'}`);
 note(`2330 在半導體產業鏈：${B.by['2330'] && B.by['2330'].g.some(g => g.chain.includes('半導體')) ? '是' : '否'}`);
+// 解析有沒有漏：原始網頁裡每個「本國／外國 上市／上櫃公司(N家)」標題，實際連結數要等於 N，而且每一檔都要在 bycode 裡
+{ const dir = path.join(OUT, 'raw'); let heads = 0; const wrong = [], lost = new Set(), seen = new Set();
+  for (const f of fs.existsSync(dir) ? fs.readdirSync(dir).filter(f => f.endsWith('.html.gz')) : []) {
+    const h = zlib.gunzipSync(fs.readFileSync(path.join(dir, f))).toString('utf8'), bs = [...h.matchAll(/<b\b[^>]*>([\s\S]*?)<\/b>/gi)].map(m => ({ i: m.index, t: m[1].replace(/<[^>]*>|\s|&nbsp;/g, '') }));
+    for (const m of h.matchAll(/stk_code=(\w+)/g)) seen.add(m[1]);
+    bs.forEach((b, i) => { const m = /^(?:本國|外國)(?:上市|上櫃)公司\((\d+)家\)/.exec(b.t); if (!m) return; heads++;
+      const cs = new Set([...h.slice(b.i, bs[i + 1] ? bs[i + 1].i : h.length).matchAll(/stk_code=(\w+)/g)].map(x => x[1])); if (cs.size !== +m[1]) wrong.push(`${f.slice(0, 4)} ${b.t} 實際 ${cs.size}`);
+      for (const c of cs) if (/^\d{4}$/.test(c) && !B.by[c]) lost.add(c); }); }
+  if (heads) { ok(!lost.size, `原始網頁列在上市櫃（含外國 KY、創新板）的公司都有解析到${lost.size ? '，漏了：' + [...lost].join('、') : ''}`);
+    ok(wrong.length <= heads * 0.02, `原始網頁 ${heads} 個上市櫃區段，標題寫的家數和實際連結數一致${wrong.length ? `（${wrong.length} 個不同：${wrong.slice(0, 5).join('；')}）` : ''}`); }
+  // 平台沒有列的公司：目前上市櫃（最新一個月的月營收名單）＋最近仍有交易的（web/hist）→ 網站只顯示官方產業別
+  const ref = new Map(); try { const y = fs.readdirSync('data/revenue').filter(f => /^\d{4}\.status\.json$/.test(f)).sort().pop(), nm = Object.entries(J('data/revenue/' + y).names || {}), last = nm.map(x => x[1].ym).sort().pop(); for (const [c, x] of nm) if (x.ym === last && /^[1-9]\d{3}$/.test(c)) ref.set(c, [x.name, x.industry]); } catch { }
+  try { const H = 'web/hist', N = J(H + '/_names.json'), end = Math.floor(J(H + '/2330.json').d.at(-1) / 100);
+    for (const c of Object.keys(N)) if (/^[1-9]\d{3}$/.test(c) && !B.by[c] && !ref.has(c)) try { if (Math.floor(J(`${H}/${c}.json`).d.at(-1) / 100) >= end) ref.set(c, [N[c][0], '月營收名單沒有']); } catch { } } catch { }
+  const miss = [...ref].filter(([c]) => !B.by[c]).sort(), inRaw = miss.filter(([c]) => seen.has(c));
+  if (ref.size) { note(`上市櫃公司 ${ref.size} 檔裡，平台沒有列的 ${miss.length} 檔（只顯示官方產業別）${inRaw.length ? `；其中網頁上有、但列在興櫃或創櫃區段：${inRaw.map(x => x[0]).join('、')}` : '；這些代號在全部原始網頁裡一次都沒出現'}`);
+    const g = {}; for (const [c, [n, i]] of miss) (g[i || '不明'] ||= []).push(c + n); for (const [i, a] of Object.entries(g).sort((x, y) => y[1].length - x[1].length)) console.log(`      ${i}（${a.length}）：${a.join('、')}`); } }
 console.log(bad ? `\n${bad} 項沒通過` : '\n全部通過'); process.exit(bad ? 1 : 0);

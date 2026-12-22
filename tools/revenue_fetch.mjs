@@ -4,13 +4,15 @@
 // 用法：
 //   node tools/revenue_fetch.mjs probe 2024-01            試每一種來源網址，印出狀態與前幾列（不寫檔）
 //   node tools/revenue_fetch.mjs fetch 2014 2016 [輸出資料夾，預設 data/revenue]
+//   加 --months 2026-11,2026-10 --base data/revenue：只抓這幾個月，其他月份原樣沿用 base 的年檔（自動排程用，tools/auto/run.mjs）；
+//     這幾個月 base 已有、這次沒抓到的公司也保留，不會越抓越少
 // 環境變數：REV_GAP_MS 同一網站兩次請求最少間隔（預設 4000，另加 0～2 秒隨機）；REV_BACKOFF_MS 重試等待基數（預設 10000）
 //
 // 來源順序：HTML 彙總表（mopsov → mops）→ CSV 下載（mopsov → mops）；哪個成功就優先用哪個。
 // 同一個月：本國公司頁 (_0) 一定要有；外國公司頁 (_1) 沒有就算了（早年部分月份沒有）。
 import fs from 'node:fs';
 import path from 'node:path';
-import { HOSTS, MKTS, htmlURL, csvReq, decode, parseHTML, parseCSV, isBlocked, isEmptyPage, pubDate, toCSV, pad } from './revenue_lib.mjs';
+import { HOSTS, MKTS, htmlURL, csvReq, decode, parseHTML, parseCSV, isBlocked, isEmptyPage, pubDate, toCSV, fromCSV, pad } from './revenue_lib.mjs';
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36';
 const GAP = +process.env.REV_GAP_MS || 4000;
@@ -99,7 +101,7 @@ function thousand(r) {
 // 台北時間今天
 const todayTPE = () => new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
 
-async function fetchYears(y0, y1, outDir) {
+async function fetchYears(y0, y1, outDir, only = null, base = null) {
   fs.mkdirSync(outDir, { recursive: true });
   const today = todayTPE();
   for (let y = y0; y <= y1; y++) {
@@ -110,6 +112,7 @@ async function fetchYears(y0, y1, outDir) {
     for (let m = 1; m <= 12; m++) {
       const ym = `${y}-${pad(m)}`;
       if (today <= pubDate(ym)) continue; // 公告期限還沒過：資料不完整，不抓
+      if (only && !only.has(ym)) continue;
       for (const mk of Object.keys(MKTS)) jobs.push({ ym, m, mk });
     }
     const run = async j => {
@@ -133,6 +136,14 @@ async function fetchYears(y0, y1, outDir) {
     if (fails.length) {
       console.log(`第二輪：${fails.length} 個失敗的月份，等 ${6 * BK / 1000} 秒再試`); await sleep(6 * BK);
       for (const j of fails) if (!(await run(j))) status.failed.push(`${j.ym} ${MKTS[j.mk]}`);
+    }
+    if (only && base) { // 只補幾個月：其餘的從舊檔沿用
+      const bf = path.join(base, `${y}.csv`), sf = path.join(base, `${y}.status.json`);
+      if (fs.existsSync(bf)) for (const r of fromCSV(fs.readFileSync(bf, 'utf8'))) { const k = r.code + '|' + r.ym; if (!byKey.has(k)) byKey.set(k, r); }
+      const os = fs.existsSync(sf) ? JSON.parse(fs.readFileSync(sf, 'utf8')) : {};
+      status.months = Object.fromEntries(Object.entries({ ...(os.months || {}), ...status.months }).sort(([a], [b]) => (a < b ? -1 : 1)));
+      status.failed.push(...(os.failed || []).filter(f => !only.has(f.slice(0, 7))));
+      for (const [c, x] of Object.entries(os.names || {})) if (!names[c] || (x.ym || '') > names[c].ym) names[c] = x;
     }
     const rows = [...byKey.values()].sort((a, b) => (a.ym < b.ym ? -1 : a.ym > b.ym ? 1 : a.code < b.code ? -1 : a.code > b.code ? 1 : 0));
     status.names = names;
@@ -162,7 +173,9 @@ async function probe(ym) {
   }
 }
 
-const [cmd, a, b, c] = process.argv.slice(2);
+const av = process.argv.slice(2), optOf = k => { const i = av.indexOf(k); return i >= 0 ? av[i + 1] : null; };
+const [cmd, a, b, c] = av.filter((x, i) => !x.startsWith('--') && !['--months', '--base'].includes(av[i - 1]));
+const ONLY = optOf('--months') ? new Set(optOf('--months').split(',')) : null;
 if (cmd === 'probe') await probe(a || '2024-01');
-else if (cmd === 'fetch') await fetchYears(+a, +(b || a), c || 'data/revenue');
+else if (cmd === 'fetch') await fetchYears(+a, +(b || a), c || 'data/revenue', ONLY, optOf('--base'));
 else { console.log('用法：probe YYYY-MM ｜ fetch 起年 迄年 [輸出資料夾]'); process.exit(1); }

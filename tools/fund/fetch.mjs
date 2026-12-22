@@ -5,6 +5,8 @@
 //   node tools/fund/fetch.mjs valuation  2014 2016 [--freq month|day] [--out data/fund] [--budget 320] [--force]
 //   node tools/fund/fetch.mjs financials 2014 2026 [--out data/fund] [--force]
 //   node tools/fund/fetch.mjs dividends  2014 2026 [--out data/fund]
+//   自動排程（tools/auto/run.mjs）另外用：financials --q 3（只抓這一季，已有的也重抓、逐欄合併，晚報的公司補進來、舊值不會變空白）；
+//     dividends --since 2026-11（只抓這個月起，之前的月份沿用舊檔）
 //   node tools/fund/fetch.mjs probe 2024 [季，預設 1]          試每個來源，印出狀態與解析結果，公開資訊觀測站原始回應存 <out>/probe/*.html.gz
 // 環境變數：FUND_GAP_MS 同一網站兩次請求至少間隔（預設 4000，另加 0～2 秒隨機）；FUND_BACKOFF_MS 重試等待基數（預設 10000）
 //
@@ -16,9 +18,10 @@ import * as L from './lib.mjs';
 
 const argv = process.argv.slice(2);
 const flag = (k, d) => { const i = argv.indexOf('--' + k); return i < 0 ? d : (argv[i + 1] && !argv[i + 1].startsWith('--') ? argv[i + 1] : true); };
-const pos = argv.filter((x, i) => !x.startsWith('--') && !(i > 0 && argv[i - 1].startsWith('--') && ['freq', 'out', 'budget'].includes(argv[i - 1].slice(2))));
+const pos = argv.filter((x, i) => !x.startsWith('--') && !(i > 0 && argv[i - 1].startsWith('--') && ['freq', 'out', 'budget', 'q', 'since'].includes(argv[i - 1].slice(2))));
 const [PART, A0, B0] = pos;
 const OUT = flag('out', 'data/fund'); const FREQ = flag('freq', 'month'); const FORCE = !!flag('force', false);
+const ONLYQ = +flag('q', 0), SINCE = String(flag('since', ''));
 const BUDGET = (+flag('budget', 320)) * 60e3; const T0 = Date.now();
 const overtime = () => Date.now() - T0 > BUDGET;
 const GAP = +process.env.FUND_GAP_MS || 4000; const BK = +process.env.FUND_BACKOFF_MS || 10000;
@@ -80,7 +83,8 @@ async function valuation(y) {
   const status = { part, year: y, freq: FREQ, source: { L: 'https://www.twse.com.tw/rwd/zh/afterTrading/BWIBBU_d', O: 'https://www.tpex.org.tw/www/zh-tw/afterTrading/peQryDate' }, dates: {}, failed: [], todo: [] };
   const months = []; for (let m = 1; m <= 12; m++) { const ym = `${y}-${L.pad(m)}`; if (L.monthEnd(ym) < today) months.push(ym); }
   for (const mk of ['twse', 'tpex']) {
-    const cal = Object.keys(C[mk] || {}).sort(); const calMonths = new Set(cal.map(d => d.slice(0, 7)));
+    const cal = Object.keys(C[mk] || {}).sort(); const calLast = cal[cal.length - 1] || '';
+    const calMonths = new Set(cal.map(d => d.slice(0, 7)).filter(m => L.monthEnd(m) < calLast)); // 日曆只到月中的那個月不能用（會把月中當成月底），改成從月底往前試
     for (const ym of months) {
       // 這個月要抓哪幾天（候選日依序試，抓到有資料就停：month 模式只要一天）
       let cands;
@@ -147,9 +151,10 @@ async function financials(y) {
   const status = { part, year: y, source: 'https://mopsov.twse.com.tw/mops/web/t163sb04、t163sb05（彙總報表；損益表為年初至該季累計，金額千元）', quarters: {}, failed: [], todo: [], tables: {} };
   for (let q = 1; q <= 4; q++) {
     if (L.availOf(y, q) > today) continue; // 法定截止日還沒過：資料不完整，不抓
+    if (ONLYQ && q !== ONLYQ) { for (const m of ['L', 'O']) { const k = `${y}Q${q} ${m}`; if (have.has(`${q}|${m}`)) status.quarters[k] = 'already'; } continue; }
     for (const typek of ['sii', 'otc']) {
       const mkt = typek === 'sii' ? 'L' : 'O'; const key = `${y}Q${q} ${mkt}`;
-      if (have.has(`${q}|${mkt}`) && !FORCE) { status.quarters[key] = 'already'; continue; }
+      if (have.has(`${q}|${mkt}`) && !FORCE && !ONLYQ) { status.quarters[key] = 'already'; continue; }
       if (overtime()) { status.todo.push(key); continue; }
       try {
         const is = await mops('t163sb04', typek, y, q); const bs = await mops('t163sb05', typek, y, q);
@@ -159,7 +164,9 @@ async function financials(y) {
         const M = new Map();
         for (const r of is.rows) M.set(r.code, { code: r.code, y, q, mkt, fmt: r.fmt, rev: r.rev, cost: r.cost, gross: r.gross, opInc: r.opInc, pretax: r.pretax, net: r.net, netParent: r.netParent, eps: r.eps });
         for (const r of bs.rows) { const o = M.get(r.code) || { code: r.code, y, q, mkt, fmt: '' }; Object.assign(o, { fmtBS: r.fmt, curAssets: r.curAssets, assets: r.assets, curLiab: r.curLiab, liab: r.liab, capital: r.capital, equityParent: r.equityParent, equity: r.equity, bvps: r.bvps }); M.set(r.code, o); }
-        for (const o of M.values()) { o.deadline = L.deadline(y, q); o.avail = L.availOf(y, q); rows.set(`${o.code}|${q}`, o); }
+        for (const o of M.values()) { o.deadline = L.deadline(y, q); o.avail = L.availOf(y, q); const k = `${o.code}|${q}`, prev = ONLYQ && rows.get(k);
+          if (prev) for (const c of L.FIN_COLS) if (o[c] == null || o[c] === '') o[c] = prev[c]; // 只補一季：新的沒有值就留舊值
+          rows.set(k, o); }
         status.quarters[key] = M.size; log(y, `Q${q}`, mkt, '損益表', is.rows.length, '資產負債表', bs.rows.length, '（', is.host, '）');
       } catch (e) { status.failed.push(`${key}: ${e.message}`); log(y, `Q${q}`, mkt, '失敗', e.message); }
     }
@@ -177,20 +184,22 @@ async function dividends(y) {
   const oldMap = new Map(old.map(r => [r.code + '|' + r.exd, r]));
   const rows = new Map(); const status = { part, year: y, source: { L: 'https://www.twse.com.tw/rwd/zh/exRight/TWT49U（權息另查 TWT49UDetail）', O: 'https://www.tpex.org.tw/www/zh-tw/bulletin/exDailyQ' }, months: {}, failed: [], todo: [] };
   const end = `${y}-12-31` < today ? `${y}-12-31` : L.addDays(today, -1);
+  const from = SINCE > `${y}-01` ? SINCE : `${y}-01`; // --since：之前的月份沿用舊檔
+  for (const r of old) if (r.exd.slice(0, 7) < from) rows.set(r.code + '|' + r.exd, r);
   // 上櫃：一年一次；整年失敗（回應大、偶爾逾時）就改成一個月一次
   const addO = p => { for (const r of p) rows.set(r.code + '|' + r.exd, { code: r.code, mkt: 'O', exd: r.exd, kind: r.kind, cash: r.cash, stock: r.stock, value: r.value, src: 'exDailyQ', avail: r.exd }); return p.length; };
-  try { status.months.O = addO(L.parseTpexEx(await getJSON(L.tpexExURL(`${y}-01-01`, end), 3))); log(y, '上櫃除權息', status.months.O, '筆'); }
+  try { status.months.O = addO(L.parseTpexEx(await getJSON(L.tpexExURL(`${from}-01`, end), 3))); log(y, '上櫃除權息', status.months.O, '筆'); }
   catch (e) {
     log(y, '上櫃整年查詢失敗，改逐月：', e.message);
     for (let m = 1; m <= 12; m++) {
-      const a = `${y}-${L.pad(m)}-01`; if (a > end) break; let b = L.monthEnd(`${y}-${L.pad(m)}`); if (b > end) b = end;
+      const a = `${y}-${L.pad(m)}-01`; if (a > end) break; if (a.slice(0, 7) < from) continue; let b = L.monthEnd(`${y}-${L.pad(m)}`); if (b > end) b = end;
       try { status.months[`${y}-${L.pad(m)} O`] = addO(L.parseTpexEx(await getJSON(L.tpexExURL(a, b)))); }
       catch (e2) { status.failed.push(`O ${y}-${L.pad(m)}: ${e2.message}`); old.filter(r => r.mkt === 'O' && r.exd.slice(5, 7) === L.pad(m)).forEach(r => rows.set(r.code + '|' + r.exd, r)); }
     }
   }
   // 上市：一個月一次
   for (let m = 1; m <= 12; m++) {
-    const a = `${y}-${L.pad(m)}-01`; if (a > end) break; let b = L.monthEnd(`${y}-${L.pad(m)}`); if (b > end) b = end;
+    const a = `${y}-${L.pad(m)}-01`; if (a > end) break; if (a.slice(0, 7) < from) continue; let b = L.monthEnd(`${y}-${L.pad(m)}`); if (b > end) b = end;
     try {
       const j = await getJSON(L.twse49uURL(a, b)); const p = L.parseTwse49U(j);
       for (const r of p) {

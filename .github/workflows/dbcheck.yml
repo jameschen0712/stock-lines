@@ -1,0 +1,35 @@
+name: 檢查資料庫日線與籌碼完整度（手動，唯讀）
+# 只讀 prices、chips、index_daily、stocks（公開行情），不寫資料庫、不讀使用者資料；結果印在 log、存 data/check/db<年>.txt 和 .json。
+# 每個交易日上市／上櫃檔數、和官方交易日曆比缺哪些日子、和官方當天行情逐檔比缺哪些股票、籌碼缺哪些日子。
+on:
+  workflow_dispatch:
+    inputs:
+      year:
+        description: '年份'
+        default: '2026'
+      official:
+        description: '和官方每天行情逐檔比（要抓約 230 天，整年約 25 分鐘）；不勾只看檔數和中間空白，約 3 分鐘'
+        type: boolean
+        default: true
+permissions:
+  contents: write
+concurrency: { group: db-check, cancel-in-progress: false }
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 130
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: main }
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - run: node tools/dbcheck/test_check.js
+      - name: 檢查（只讀）
+        run: node tools/dbcheck/check2026.js --year "$YEAR" --official "$([ "$OFFICIAL" = true ] && echo 1 || echo 0)"
+        env:
+          YEAR: ${{ inputs.year }}
+          OFFICIAL: ${{ inputs.official }}
+          PATCH_GAP_MS: '3500'
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+      - run: tools/auto/push.sh "資料庫 ${{ inputs.year }} 年日線與籌碼完整度檢查" data/check

@@ -3,6 +3,8 @@
 上市＋上櫃公司每月營收，2014-01 起，每年一個 CSV。只給研究用，網站不讀這個資料夾。
 
 - 抓取：GitHub Actions 工作流程「月營收歷史資料（手動）」（`.github/workflows/revenue.yml`），腳本 `tools/revenue_fetch.mjs`
+- 自動更新：`.github/workflows/auto-data.yml`，每月 11 日抓上個月、17 日補晚報的；檢查沒過不覆蓋，結果在 `data/check/auto/revenue.txt`
+- 缺月補抓：`.github/workflows/revenue-gaps.yml`（手動），規則見 `tools/revenue_gaps.mjs`；補進來的列 `note` 以「［補］」開頭，結果在 `data/check/revenue_gaps.txt`。之後若手動整年重抓，這幾列會被蓋掉，要再跑一次
 - 檢查：`node tools/revenue_check.mjs data/revenue`（工作流程跑完會把結果存成 `check.txt`）
 - 解析測試（離線、假回應）：`node tools/test_revenue_parse.mjs`
 

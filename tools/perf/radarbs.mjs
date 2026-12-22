@@ -22,7 +22,7 @@ for (const [WD, badMk] of [[375, false], [1280, false], [375, true]]) {
   const BNC = m.plan.scan.map(r => r[0]).find(c => !m.plan.strat.near.brkAll.some(z => z[0] === c) && !m.plan.strat.near.brkHeld.list.some(z => z[0] === c));
   const BNZ = [BNC, '測試' + BNC, 100, 3e8, 0, 0, 1];
   if (badMk) { const P = m.plan, mk = { ...P.strat.mkt, ma60: P.strat.mkt.close * 1.05, above60: false }; // 加權在季線下
-    await ctx.route(/127\.0\.0\.1:\d+\/rest\/v1\/daily_plan_public/, r => { const u = decodeURIComponent(r.request().url()); if (r.request().method() !== 'GET' || !/scan:data->scan/.test(u)) return r.continue();
+    await ctx.route(/127\.0\.0\.1:\d+\/rest\/v1\/daily_plan_public/, r => { const u = decodeURIComponent(r.request().url()); if (r.request().method() !== 'GET' || !/scan:data->scan|near:data->strat->near/.test(u)) return r.continue();
       return r.fulfill({ status: 200, headers: { 'access-control-allow-origin': SITE, 'content-type': 'application/json' }, body: JSON.stringify([{ d: P.d, scan: P.scan, breadth: P.breadth, mkt: mk, near: { ...P.strat.near, brkNew: { d: P.d, list: [BNZ] } } }]) }); }); }
   const p = await ctx.newPage(); const errs = [];
   p.on('pageerror', e => errs.push('pageerror ' + e.message)); p.on('console', c => { if (c.type() === 'error' && !/favicon|Failed to load resource/.test(c.text())) errs.push(c.text()); });

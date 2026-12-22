@@ -1,6 +1,7 @@
 // 瀏覽器端的 K 線計算（和 /api/lines 同一份 shared/linescore.js）。load(kind, code, M) 由呼叫端給：瀏覽器用 fetch＋本機快取（calcworker.js），測試用讀檔
 import { applyLive, marketOf, toRows, calcAll, cutOut } from './linescore.js';
 import { joinIx, joinCode, shardOf } from './calcstatic.js';
+import { wone, wready, wkey, wbase, WMIN, WN } from './wlivecore.js';
 const lru = (M, k, max) => { if (M.size > max) M.delete(M.keys().next().value); return M.get(k); };
 export function makeEngine(load) {
   const BASE = new Map(), IXS = new Map(), FULL = new Map(); const vk = M => M.h + '.' + M.r + '.' + M.t;
@@ -28,8 +29,19 @@ export function makeEngine(load) {
     }
     return { meta: metaOf(B), out: cutOut(F, n) };
   }
+  // 自選股「今天這根」（和 /api/wlive 相同）：q＝{ 代號: 報價 }；回傳 { s: 算好的, miss: 算不出來的代號（沒有靜態檔…，呼叫端改問伺服器） }
+  //   到昨天為止的 K 線＝/api/lines?until=昨天&n=260 那一份（同一套計算，不接即時價），一天只算一次
+  const WB = new Map(), WMEMO = new Map(); const before = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') - n * 864e5).toISOString().slice(0, 10);
+  async function wbaseOf(code, M, today) { const key = vk(M) + '|' + today + '|' + code; if (WB.has(key)) return WB.get(key);
+    const p = (async () => { const B = await base(code, M), until = before(today, 1), from = before(until, 900), inR = d => d >= from && d <= until; const raw = B.raw.filter(r => inR(r.d)); if (raw.length < WMIN) return null;
+      const market = marketOf(B.EV, B.H, null); if (!market) throw new Error('NOMARKET'); const rows = cutOut(calcAll({ code, tf: 'd', until, ...toRows(raw, new Map([...B.IX].filter(x => inR(x[0]))), { code, tf: 'd', market, ev: B.EV && B.EV.e }) }), WN).rows;
+      return rows.length < WMIN ? null : wbase(rows); })();
+    WB.set(key, p); lru(WB, key, 200); p.catch(() => WB.delete(key)); return p; }
+  async function wlive({ q, M, today }) { const s = {}, miss = [];
+    for (const [code, x] of Object.entries(q)) { if (!x || !x.price || code === 't00' || code === 'o00') continue; try { const B = await wbaseOf(code, M, today); if (!B || !wready(B, x)) continue; const k = wkey(x), h = WMEMO.get(code); if (h && h.B === B && h.k === k) { s[code] = h.v; continue; } const v = wone(B, x); WMEMO.set(code, { B, k, v }); s[code] = v; } catch (e) { miss.push(code); } }
+    return { s, miss }; }
   const metaOf = B => ({ first: B.first, last: B.last, n: B.raw.length, name: B.name, market: marketOf(B.EV, B.H, null) });
-  return { calc, base };
+  return { calc, base, wlive };
 }
 // 給 postMessage 用的欄式格式（數值用 Float64Array 直接轉移，不用複製三千個物件）；web/linesapi.js 的 fromCols 還原
 const NUM = ['o', 'h', 'l', 'c', 'v', 'ro', 'rh', 'rl', 'rc', 'ref', 'fa', 'adj'], LN = ['trend', 'flow', 'mom', 'state', 'm26'];

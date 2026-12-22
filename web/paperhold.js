@@ -1,6 +1,6 @@
 // 模擬投資：「模擬持股」每一檔的卡片（手機一檔一張；桌面寬卡片）
 //   規則狀態標籤：和自選股同一套，判斷全部在 watchbs.js（WatchBS.prep／tag／base），這裡只拿資料、畫出來
-//   資料：/api/brkbatch?full=1&n=61 一批 12 檔（每檔就是 /api/lines?tf=d&n=61 的回應）；平日 08:55～14:35 每 90 秒重讀、其他時間 30 分鐘；頁面在背景就停
+//   資料：LinesAPI.list（在瀏覽器算，和 /api/lines?tf=d&n=61 逐位相同；算不出來的才問 /api/brkbatch?full=1）；平日 08:55～14:35 每 90 秒重讀、其他時間 30 分鐘；頁面在背景就停
 //   三顆星、週三線、K 棒狀態：和自選股一樣取最後一根（J.L、J.brk.wnow）
 //   持有期間最高曾賺：max(持有期間已收盤的日 K 最高收盤, 今天現價（還沒收盤時）) ÷ 你的平均成本 − 1；持有超過 61 根的，另外讀一次較長的日 K
 //   持股總覽（標題列下方）：持股市值、總成本、未實現損益、今天持股損益；和卡片同一個成本口徑（含買進手續費），跟著即時價一起更新
@@ -31,18 +31,13 @@
     AT[code] = Date.now();
   }
   async function load(codes) {
-    const parts = []; for (let i = 0; i < codes.length; i += 12) parts.push(codes.slice(i, i + 12)); let k = 0;
-    const one = async c => { try { use(c, await G.LinesAPI(O.sb, c, { tf: 'd', n: 61 })); } catch (e) { } };
-    await Promise.all([0, 1, 2].map(async () => { while (k < parts.length) { const L = parts[k++]; let j = null;
-      try { const r = await G.authFetch(O.sb, '/api/brkbatch?full=1&n=61&codes=' + L.join(',')); if (r.ok) j = await r.json(); } catch (e) { }
-      if (!j || !j.r) { await Promise.all(L.map(one)); continue; }
-      for (const c of L) { const x = j.r[c]; if (!x || x._s || x.error) continue; try { use(c, G.LinesUnpack(x)); } catch (e) { } } } }));
+    await G.LinesAPI.list(O.sb, codes, { n: 61, ok: (c, J) => { try { use(c, J); } catch (e) { } }, no: () => { } });
     // 持有比 61 根日 K 還久：另外讀一次夠長的日 K（只為了「持有期間最高曾賺」「持有幾天」；6 小時內不重讀）
     const P = O.positions().filter(p => +p.shares > 0);
     await Promise.all(P.map(async p => { const fb = String(p.first_buy || '').slice(0, 10), h = H[p.code]; if (!fb || !h || !h.rows.length || h.rows[0].d <= fb) return;
       const lg = LONG[p.code]; if (lg && lg.fb === fb && Date.now() - lg.t < 6 * 3600e3) return;
       const n = Math.min(3000, Math.ceil(dayDiff(fb, now().date) * 5 / 7) + 30);
-      try { const J = await G.LinesAPI(O.sb, p.code, { tf: 'd', n, basic: 1 }); LONG[p.code] = { fb, t: Date.now(), rows: (J.rows || []).map(r => ({ d: String(r.d).slice(0, 10), c: +r.c, rc: +(r.rc ?? r.c) })) }; } catch (e) { } }));
+      try { const J = await G.LinesAPI(O.sb, p.code, { tf: 'd', n }); LONG[p.code] = { fb, t: Date.now(), rows: (J.rows || []).map(r => ({ d: String(r.d).slice(0, 10), c: +r.c, rc: +(r.rc ?? r.c) })) }; } catch (e) { } }));
   }
   const hot = () => { const t = now(); return t.dow > 0 && t.dow < 6 && t.hm >= '08:55' && t.hm < '14:35'; };
   const due = c => !AT[c] || Date.now() - AT[c] > (hot() ? 90e3 : 30 * 60e3);

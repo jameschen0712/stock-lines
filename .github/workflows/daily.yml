@@ -39,5 +39,5 @@ jobs:
           git config user.name "gumai-bot"
           git config user.email "bot@users.noreply.github.com"
           git add web/data/replay
-          if [ -f web/hist/t/_ver.json ]; then git add web/hist/r web/hist/t; fi
+          if [ -f web/hist/t/_ver.json ]; then git add web/hist/r web/hist/t web/data/listed.json; fi
           if git diff --cached --quiet; then echo "沒有變更"; else git commit -qm "歷史練習資料、K 線靜態檔：每日更新" && git pull --rebase && git push; fi

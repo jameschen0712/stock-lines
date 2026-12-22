@@ -6,7 +6,7 @@
 // 傳輸用精簡格式（z=1，約原本的 1/4 大小），收到後在這裡還原成原本的 J.rows、J.L、J.idx，其他檔案照舊使用
 (function (G) {
   const LOCAL_CALC = true; // 總開關：false＝全部用伺服器的 /api/lines
-  const CALC_FILE = 'calc/b87d173486ec.js'; // tools/build_calc.mjs 會改這一行，不要手動改
+  const CALC_FILE = 'calc/9c3d3fc3cd1a.js'; // tools/build_calc.mjs 會改這一行，不要手動改
   const r2 = v => Number.isFinite(v) ? Math.round(v * 100) / 100 : null; // 和伺服器的 r2 同一個算式
   function un(c) {
     if (Array.isArray(c) || c == null || typeof c !== 'object') return c;
@@ -84,13 +84,16 @@
   const expected = () => { const t = tpe(); let x = Date.parse(t.d + 'T00:00:00Z'); if (t.wd >= 1 && t.wd <= 5 && t.hm < '08:45') x -= 864e5; while ([0, 6].includes(new Date(x).getUTCDay())) x -= 864e5; return new Date(x).toISOString().slice(0, 10); };
   function makeLC() {
     const LS = { get: k => { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }, set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { } } };
-    let W = null, seq = 0, off = 0, fails = 0; const wait = new Map();
+    let seq = 0, off = 0, fails = 0; const wait = new Map();
     const pref = () => { try { return localStorage.getItem('calcMode'); } catch (e) { return null; } };
     const on = () => LOCAL_CALC && typeof Worker !== 'undefined' && pref() !== 'server' && Date.now() >= off;
-    const die = msg => { for (const w of wait.values()) { clearTimeout(w.t); w.no(new Error(msg)); } wait.clear(); if (W) W.terminate(); W = null; };
-    function worker() { if (W) return W; W = new Worker(new URL(CALC_FILE, document.baseURI)); // 只有登入後的讀取會走到這裡
+    // Worker：平常一個；一次要算很多檔（雷達、模擬投資的名單）而且機器有 4 核以上，最多開 3 個。同一檔固定給同一個（它那裡有這檔的資料）
+    let WS = [], PN = 1; const die = msg => { for (const w of wait.values()) { clearTimeout(w.t); w.no(new Error(msg)); } wait.clear(); WS.forEach(w => w && w.terminate()); WS = []; };
+    const wide = n => { const hc = (G.navigator && navigator.hardwareConcurrency) || 2; if (n > 30 && hc >= 4 && PN === 1) PN = Math.min(3, hc - 1); };
+    const pick = code => { let h = 0; for (let i = 0; i < code.length; i++) h = (h * 31 + code.charCodeAt(i)) >>> 0; return h % PN; };
+    function worker(k) { if (WS[k]) return WS[k]; const W = WS[k] = new Worker(new URL(CALC_FILE, document.baseURI)); // 只有登入後的讀取會走到這裡
       W.onmessage = e => { const w = wait.get(e.data.id); if (!w) return; wait.delete(e.data.id); clearTimeout(w.t); w.ok(e.data); }; W.onerror = e => { if (e.preventDefault) e.preventDefault(); off = Date.now() + 600e3; die('計算程式載入失敗'); }; return W; }
-    const post = (op, a) => new Promise((ok, no) => { const id = ++seq, w = worker(); wait.set(id, { ok, no, t: setTimeout(() => { wait.delete(id); no(new Error('計算逾時')); }, 15e3) }); w.postMessage({ id, op, a }); });
+    const post = (op, a, k = 0) => new Promise((ok, no) => { const id = ++seq, w = worker(k); wait.set(id, { ok, no, t: setTimeout(() => { wait.delete(id); no(new Error('計算逾時')); }, 15e3) }); w.postMessage({ id, op, a }); });
     // ---- 靜態檔版本（hist/t/_ver.json，約 150 bytes，每次開頁確認一次）----
     const okM = m => m && m.v === 1 && m.sh === 256 && m.h && m.r && m.t && m.to && m.R ? m : null; const vk = m => m.h + '.' + m.r + '.' + m.t;
     let M = null, Mat = 0, Mp = null; const M0 = okM(LS.get('lcVer'));
@@ -116,20 +119,20 @@
     const rngOf = (meta, m) => meta.last !== m.to || meta.n < 30 || !meta.market ? `.${y6(meta.first)}.${y6(meta.last)}` : '';
     // 這份即時資料能不能用：同一個靜態檔版本問的，而且範圍對得上（沒停牌、官方日線滿 30 根、知道是上市還是上櫃的不用帶範圍）
     const okLv = (lv, meta, m) => lv.to === m.to && lv.rng === rngOf(meta, m);
-    // ---- 算好的結果（最近 60 份）----
-    const RES = new Map(); const put = (k, e) => { RES.delete(k); RES.set(k, e); if (RES.size > 60) RES.delete(RES.keys().next().value); return e; };
+    // ---- 算好的結果：整段的留最近 40 份；只有最後幾根的（名單用，很小）合計最多 300 份 ----
+    const RES = new Map(), big = k => k.endsWith('|3000'); const put = (k, e) => { RES.delete(k); RES.set(k, e); if (big(k)) { const B = [...RES.keys()].filter(big); if (B.length > 40) RES.delete(B[0]); } if (RES.size > 300) RES.delete(RES.keys().next().value); return e; };
     const fresh = e => !!e && e.final && M && e.vk === vk(M) && Date.now() - e.t < (e.live ? e.ttl : 1800e3) && (!!e.live || !may(M));
     const take = e => { const j = fromCols(e.r); return e.err ? { ...j, liveErr: e.err } : j; };
     const info = e => ({ final: !!e.final, to: e.meta.last, at: e.at || null, live: !!e.live, name: e.meta.name, market: e.meta.market });
-    async function one(code, tf, n, m, lv) { const x = await post('calc', { code, tf, n, M: m, live: lv ? lv.v : null }); if (x.err && !x.meta) throw Object.assign(new Error(x.err), { local: x.local }); return x; }
+    async function one(code, tf, n, m, lv) { const x = await post('calc', { code, tf, n, M: m, live: lv ? lv.v : null }, pick(code)); if (x.err && !x.meta) throw Object.assign(new Error(x.err), { local: x.local }); return x; }
     // 一檔：part（可省略）先拿到「到最近收盤」的結果，最後回傳接好即時那一根的
-    async function run(sb, code, { tf = 'd', n = 3000 } = {}, part = null) {
+    async function run(sb, code, { tf = 'd', n = 3000 } = {}, part = null, pre = null) {
       n = Math.min(3000, +n || 3000); const k = [code, tf, n].join('|'); let e = RES.get(k), shown = false, done = false; const show = x => { if (part && !done) { shown = true; part(take(x), info(x)); } };
       if (fresh(e)) { put(k, e); return [take(e), info(e)]; }
       try {
         if (part) { if (e) show(e); else if (!M && M0) one(code, tf, n, { ...M0, local: 1 }, null).then(x => { if (x.r && !shown && !done) { e = { r: x.r, meta: x.meta, vk: vk(M0) }; show(e); } }, () => { }); } // 上次看過的：不等版本確認，先畫本機的
         let lp = null, lv = null, s = null, x = null, meta = null; const ask = rng => { const p = live(sb, code, rng); p.catch(() => { }); return p; };
-        if ((M || M0) && may(M || M0)) { lp = ask(RNG.get(code) || ''); lp.then(v => { lv = v; }, () => { }); }
+        if (pre) { lp = pre; lp.then(v => { lv = v; }, () => { }); } /* 一批的：即時報價已經一次問好（算很久也不會過期重問） */ else if ((M || M0) && may(M || M0)) { lp = ask(RNG.get(code) || ''); lp.then(v => { lv = v; }, () => { }); }
         let m = await ver(); const calc = async v => { try { return await one(code, tf, n, m, v); } catch (err) { if (!/版本不合|不完整/.test(err.message)) throw err; m = await ver(true); return one(code, tf, n, m, v); } }; // 部署換檔的瞬間新舊檔混在一起：版本重讀一次再試
         if (!part && lp) await lp.then(() => { }, () => { }); // 不用先畫的（自選股、小圖）：等即時的到了只算一次
         if (lv && lv.to === m.to && !lv.n) { x = await calc(lv); meta = x.meta; if (!okLv(lv, meta, m)) x = null; } // 即時的已經到了：直接算最後的
@@ -144,12 +147,16 @@
         done = true; if (x.err) throw Object.assign(new Error(x.err), { data: x.err === '資料不足' }); fails = 0;
         e = put(k, { r: x.r, meta: x.meta, vk: vk(m), final: 1, live: !lv.none, t: lv.t, ttl: lv.err ? 5e3 : ttl(), at: lv.at, err: lv.err }); return [take(e), info(e)];
       } catch (err) { done = true; if (!err.data && ++fails >= 3) { off = Date.now() + 600e3; fails = 0; } throw err; } }
-    return { on, run, ver, live, may: () => { const m = M || M0; return !m || may(m); }, has: (code, tf) => fresh(RES.get([code, tf, 3000].join('|'))), warm: () => { if (on()) { ver().catch(() => { }); post('ping').catch(() => { }); } }, stat: () => ({ on: on(), M, fails, off, res: RES.size }) };
+    // 自選股「今天這根」（和 /api/wlive 相同）：q＝{ 代號: 報價 }
+    async function wlive(q) { const m = await ver(), today = tpe().d, P = new Map(); for (const [c, x] of Object.entries(q)) { const k = pick(c); if (!P.has(k)) P.set(k, {}); P.get(k)[c] = x; }
+      const R = (await Promise.all([...P].map(([k, x]) => post('wlive', { q: x, M: m, today }, k)))).map(x => { if (x.err) throw new Error(x.err); return JSON.parse(x.j); }); return { s: Object.assign({}, ...R.map(x => x.s)), miss: R.flatMap(x => x.miss) }; }
+    async function have(codes) { const m = await ver(); const x = await post('have', { codes, M: m }); return new Set(x.have || []); }
+    return { on, run, ver, live, wide, wlive, have, may: () => { const m = M || M0; return !m || may(m); }, has: (code, tf) => fresh(RES.get([code, tf, 3000].join('|'))), warm: () => { if (on()) { ver().catch(() => { }); post('ping').catch(() => { }); } }, stat: () => ({ on: on(), M, fails, off, res: RES.size }) };
   }
   // 只有一份（一個 Worker、一份快取）：K 線圖視窗（iframe）用外面那一頁的
   const LC = (TOP !== window && TOP.__lc) || (window.__lc = window.__lc || makeLC());
   const canLocal = (sb, code, o) => sb && LC.on() && !o.sim && !o.until && !o.basic && (!o.tf || o.tf === 'd' || o.tf === 'w') && code !== 't00' && code !== 'o00';
-  // LinesAPI.local＝true 的頁面（K 線圖、自選股）日 K／週 K 自己算；其他頁面照舊問伺服器
+  // LinesAPI.local＝true 的頁面（K 線圖、自選股、今日、雷達、模擬投資）日 K／週 K 自己算；其他頁面照舊問伺服器
   G.LinesAPI = async function (sb, code, o = {}) {
     if (G.LinesAPI.local && canLocal(sb, code, o)) { try { return (await LC.run(sb, code, o))[0]; } catch (e) { if (e.data) throw e; } }
     return fromServer(sb, code, o);
@@ -160,11 +167,31 @@
     return [await fromServer(sb, code, o), { final: true, api: true }];
   };
   // 一批（自選股）：use(代號, J, 說明)；early＝先給一次「到最近收盤」的。回傳沒算成的代號（呼叫端改問伺服器）
+  //   （陣列另外帶 none：資料不足、伺服器也一樣算不出來的，不用再問）
   G.LinesAPI.batch = async function (sb, codes, o, use, early = false) {
-    const bad = []; if (!sb || !LC.on()) return codes.slice(); try { await LC.ver(); } catch (e) { return codes.slice(); }
-    if (LC.may()) for (const c of codes) if (canLocal(sb, c, o)) LC.live(sb, c).catch(() => { }); // 即時報價一次問完
+    const bad = []; bad.none = []; const all = () => Object.assign(codes.slice(), { none: [] }); if (!sb || !LC.on()) return all(); try { await LC.ver(); } catch (e) { return all(); } LC.wide(codes.length);
+    const PRE = new Map(); if (LC.may()) for (const c of codes) if (canLocal(sb, c, o)) { const p = LC.live(sb, c); p.catch(() => { }); PRE.set(c, p); } // 即時報價一次問完
     let k = 0; await Promise.all([0, 1, 2].map(async () => { while (k < codes.length) { const c = codes[k++]; if (!canLocal(sb, c, o)) { bad.push(c); continue; }
-      try { const [J, x] = await LC.run(sb, c, o, early ? (j, y) => use(c, j, y) : null); use(c, J, x); } catch (e) { if (!e.data) bad.push(c); } } })); return bad; };
+      try { const [J, x] = await LC.run(sb, c, o, early ? (j, y) => use(c, j, y) : null, PRE.get(c)); use(c, J, x); } catch (e) { (e.data ? bad.none : bad).push(c); } } })); return bad; };
+  // 名單很長時（雷達、模擬投資的今日買點約 100 檔）：手機或省流量第一次來，不要一口氣下載幾 MB 歷史檔——還沒在本機的最多先下載 max 檔，其他這次照舊問伺服器，下次來就在本機了
+  //   回傳 [自己算的, 問伺服器的]
+  G.LinesAPI.split = async function (sb, codes, max = 24) { if (!sb || !LC.on()) return [[], codes.slice()];
+    const n = G.navigator && navigator.connection, few = !!(n && (n.saveData || /2g|3g/.test(n.effectiveType || ''))) || (G.matchMedia && matchMedia('(max-width: 640px)').matches); if (!few) return [codes.slice(), []];
+    try { const H = await LC.have(codes); let k = 0; const A = [], B = []; for (const c of codes) (H.has(c) || k++ < max ? A : B).push(c); return [A, B]; } catch (e) { return [[], codes.slice()]; } };
+  // 名單的買賣點（雷達、模擬投資共用）：ok(代號, J)、no(代號)；自己算不出來的問 /api/brkbatch（一批 12 檔、同時 3 批），再不行才逐檔問
+  G.LinesAPI.list = async function (sb, codes, { n = 5, ok, no, step = () => { } }) {
+    const full = n > 5; async function server(L) { const parts = []; for (let i = 0; i < L.length; i += 12) parts.push(L.slice(i, i + 12)); let k = 0;
+      await Promise.all([0, 1, 2].map(async () => { while (k < parts.length) { const P = parts[k++]; let j = null; try { const r = await authFetch(sb, `/api/brkbatch?${full ? 'full=1&' : ''}n=${n}&codes=` + P.join(',')); if (r.ok) j = await r.json(); } catch (e) { }
+        if (j && j.r) for (const c of P) { const x = j.r[c]; if (!x || x._s || x.error) no(c); else { try { ok(c, G.LinesUnpack(x)); } catch (e) { no(c); } } }
+        else await Promise.all(P.map(async c => { try { ok(c, await fromServer(sb, c, { tf: 'd', n })); } catch (e) { no(c); } })); step(); } })); }
+    const [A, B] = await G.LinesAPI.split(sb, codes); await Promise.all([A.length ? (async () => { const bad = await G.LinesAPI.batch(sb, A, { tf: 'd', n }, (c, J) => { ok(c, J); step(); }); bad.none.forEach(no); if (bad.length) await server(bad); step(); })() : null, B.length ? server(B) : null]); };
+  // 自選股的即時：先只要報價（/api/wlive?q=1），三條線自己算；算不出來的那幾檔才再問伺服器完整的。回傳和 /api/wlive 一樣的 { at, q, s, … }
+  const NOS = new Map(); // 伺服器也沒有的（剛上市不到 160 根…）：5 分鐘內不再問
+  G.LinesAPI.wlive = async function (sb, codes) { const get = async (L, only) => { const r = await authFetch(sb, `/api/wlive?${only ? 'q=1&' : ''}codes=` + L.join(',')); const j = await r.json(); if (!r.ok || j.error) throw new Error(j.error); return j; };
+    const parts = []; for (let i = 0; i < codes.length; i += 60) parts.push(codes.slice(i, i + 60)); const local = !!sb && LC.on(); const R = await Promise.all(parts.map((L, i) => get(L, local).catch(e => { if (!i) throw e; return null; }))); const j = R[0]; for (const x of R.slice(1)) if (x) { Object.assign(j.q, x.q); Object.assign(j.s, x.s); } if (!local) return j;
+    let miss; try { const x = await LC.wlive(j.q); Object.assign(j.s, x.s); miss = x.miss; } catch (e) { miss = Object.keys(j.q); }
+    miss = miss.filter(c => !(NOS.get(c) > Date.now())).slice(0, 60); if (miss.length) { try { const y = await get(miss, false); for (const c of miss) if (y.s[c]) j.s[c] = y.s[c]; else { const n = (NOS.get('n' + c) || 0) + 1; NOS.set('n' + c, n); if (n >= 6) { NOS.set(c, Date.now() + 300e3); NOS.delete('n' + c); } } } catch (e) { } }
+    return j; };
   // 上一檔／下一檔先下載、先算好（K 線圖視窗用）：靜態檔不吃伺服器額度；即時的那一根和這一檔合成同一次問
   G.LinesAPI.near = async (sb, codes, tf = 'd') => { if (!sb || !LC.on()) return false; for (const c of codes) { if (!canLocal(sb, c, { tf })) continue; try { await LC.run(sb, c, { tf }, () => { }); } catch (e) { if (!LC.on()) return false; } } return true; };
   G.LinesAPI.warm = () => LC.warm(); G.LinesAPI.ready = (code, tf = 'd') => LC.has(code, tf); G.LinesAPI.stat = () => LC.stat();

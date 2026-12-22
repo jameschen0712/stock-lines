@@ -17,11 +17,13 @@
     let box = document.getElementById('preBlock');
     if (!box) { box = document.createElement('section'); box.className = 'block'; box.id = 'preBlock'; const slot = document.getElementById('preSlot'), b = document.getElementById('briefBlock'); if (slot) slot.appendChild(box); else if (b) b.before(box); else return; }
     const t = now(); const pre = t.dow > 0 && t.dow < 6 && t.hm < '09:00';
-    const [M, plan, wl, pulse] = await Promise.all([
-      af(s, '/api/premarket').catch(() => null),
+    // 收合著的時候只需要標題列那一句（夜盤）：全市場清單（約 250 KB）、自選股等點開才讀
+    const old = box.querySelector('details'), open = !!(old && old.open);
+    const [M, plan, wl = [], pulse] = await Promise.all([
+      af(s, '/api/premarket').catch(() => null), ...(!open ? [] : [
       sb.from('daily_plan_public').select('d,scan:data->scan').order('d', { ascending: false }).limit(1).then(r => r.data && r.data[0]).catch(() => null),
       sb.from('watchlist').select('code,name').then(r => { const m = new Map(); for (const w of r.data || []) if (!m.has(w.code)) m.set(w.code, w); return [...m.values()]; }).catch(() => []), // 多組自選股：所有組合併、同代號只算一次
-      af(s, '/api/pulse').catch(() => null)]);
+      (window.pulseShared ? window.pulseShared() : af(s, '/api/pulse')).catch(() => null)])]); // 把脈：和今日頁上面用同一份，不另外打一次
     const q = (M && M.q) || {};
     // 1) 市場
     const f = q.fut; const night = f && f.chg;
@@ -38,12 +40,13 @@
     // 4) 自選股昨天的變化
     const chg = wl.map(w => byCode[w.code]).filter(r => r && r[6] !== r[7]);
     const wlh = wl.length ? (chg.length ? chg.map(r => `<div class="prew"><a href="chart.html#${esc(r[0])}">${esc(r[1])} ${esc(r[0])}</a> ${tag(r[7])} → ${tag(r[6])} <span class="${cls(r[5])}">${pct(r[5])}</span></div>`).join('') : '<p class="muted small">自選股昨天都沒有換顏色。</p>') : '<p class="muted small">還沒有自選股。</p>';
-    const body = `${mkt}
+    const body = !open ? `${mkt}<p class="muted small">持股功課、自選股變化讀取中…</p>` : `${mkt}
       <h3>今天的持股功課</h3>${hold}
       <h3>自選股昨天的變化</h3>${wlh}`;
     // 今日頁整併後一律收合（放在下方折疊區）；盤前在標題列直接寫夜盤方向，不用點開也看得到重點
     const keep = box.querySelector('details'), wasOpen = !!(keep && keep.open);
     box.innerHTML = `<details${wasOpen ? ' open' : ''}><summary><b>🌅 盤前快報</b> <span class="muted small">${pre && f && Number.isFinite(night) ? `夜盤 ${pct(night)}，${dir.replace(/<[^>]+>/g, '')}｜${t.hm} 更新` : '今天早上的夜盤、美股、持股功課'}</span></summary>${body}</details>`;
+    if (!open) box.querySelector('details').addEventListener('toggle', e => { if (e.target.open) go().catch(() => {}); }, { once: true });
   }
   const run = () => setTimeout(() => go().catch(() => {}), 800);
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', run); else run();

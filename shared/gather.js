@@ -2,6 +2,7 @@
 import * as Y from './yahoo.js';
 import { diagnose, portfolio, readIndex } from './doctor.js';
 import { mentor } from './advice.js';
+import { official } from './listed.js';
 
 export const taipeiNow = () => { const t = new Date(Date.now() + 8 * 3600e3).toISOString(); return { date: t.slice(0, 10), hm: t.slice(11, 16), dow: new Date(Date.now() + 8 * 3600e3).getUTCDay() }; };
 
@@ -25,6 +26,7 @@ export async function checkup(positions, extra = [], opts = {}) {
   const Q = await Y.quotes([...codes, 't00', 'o00'], { keep: 300 }); // Yahoo 一時限流：用 5 分鐘內的上一份（回應標 stale），不要整個把脈失敗
   const syms = codes.map(c => Q[c] && Q[c].symbol).filter(Boolean);
   const D = await Y.charts([...syms, '^TWII', '^TWOII'], 'd');
+  for (const c of codes) if (D[c]) D[c] = official(c, D[c]); // 正式上市櫃以前的興櫃價不算（只影響剛上市櫃的；見 shared/listed.js）
   // 日線有快取（30 分鐘），今天那根用即時報價補上或更新
   for (const [c, bars] of Object.entries(D)) { const q = Q[c]; if (!q || !q.traded || q.date !== now.date || !bars || !bars.length) continue;
     const bar = { d: now.date, hm: q.hm, o: q.open || q.price, h: q.high || q.price, l: q.low || q.price, c: q.price, v: q.vol || bars.at(-1).v };

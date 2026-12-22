@@ -5,7 +5,7 @@
   const params = new URLSearchParams(location.search);
   const demo = params.has('demo') || !A.supabaseUrl;
   if (demo) document.querySelectorAll('a[data-keep]').forEach(a => a.href += '?demo');
-  const sb = !demo && window.supabase ? window.supabase.createClient(A.supabaseUrl, A.supabaseAnonKey) : null;
+  const sb = !demo && window.supabase ? window.supabase.createClient(A.supabaseUrl, A.supabaseAnonKey) : null; LinesAPI.local = true; // 日 K 在瀏覽器自己算（算不出來自動改問伺服器，見 linesapi.js）
   const SLOTS = 10, PRIORITY = { P: 0, A: 1, B: 2 };
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const fmt = (v, d) => Number.isFinite(v) ? v.toLocaleString('zh-TW', { minimumFractionDigits: d ?? (Math.abs(v) >= 1000 ? 0 : 2), maximumFractionDigits: d ?? (Math.abs(v) >= 1000 ? 0 : 2) }) : '—';
@@ -260,9 +260,12 @@
   }
 
 
+  // 把脈只打一次：這一頁的盤前快報（premarket.js）也用同一份（window.pulseShared）；force＝持股、現金改了，一定重算
+  let PUP = null, PUT = 0; function pulseGet(force) { if (!PUP || force || Date.now() - PUT > 170e3) { PUT = Date.now(); const p = PUP = api.pulse(); p.catch(() => { if (PUP === p) PUP = null; }); } return PUP; }
+  if (sb) window.pulseShared = () => pulseGet(false);
   async function loadPulse(force) {
     if (!force && PULSE && Date.now() - PAT < 170e3) return; // 盤中每 3 分鐘重新把脈一次就夠（伺服器端另有快取）
-    try { PULSE = await api.pulse(); PERR = ''; PAT = Date.now(); } catch (e) { PERR = '把脈失敗：' + (e.message || e); }
+    try { PULSE = await pulseGet(force); PERR = ''; PAT = Date.now(); } catch (e) { PERR = '把脈失敗：' + (e.message || e); }
     renderBrief(); if (!(Q.t00 && Q.t00.price) || !(Q.o00 && Q.o00.price)) render(); /* 即時報價沒有指數：把脈結果裡有，頁首改用它 */
   }
 
@@ -526,7 +529,8 @@
   document.addEventListener('paste', e => { const f = [...(e.clipboardData || {}).items || []].filter(i => i.type.startsWith('image/')).map(i => i.getAsFile()); if (f.length && !$('#app').classList.contains('hidden')) { e.preventDefault(); ocr(f); } });
   $('#impTextGo').addEventListener('click', () => useParsed(HoldingParse.parse($('#impText').value, NAMES), $('#impText').value));
 
-  async function reloadPos() { POS = (await api.positions()).map(p => ({ ...p, buy_price: +p.buy_price, sell_price: p.sell_price == null ? null : +p.sell_price })); render(); loadHistories(); }
+  const readPos = async () => (await api.positions()).map(p => ({ ...p, buy_price: +p.buy_price, sell_price: p.sell_price == null ? null : +p.sell_price }));
+  async function reloadPos() { POS = await readPos(); render(); loadHistories(); }
   async function load(force) {
     await loadLive();
     const codes = ['t00', 'o00', ...new Set([...OrdUI.list().map(x => x.code), ...(PLAN ? PLAN.buys.map(b => b.code) : []), ...POS.filter(p => !p.sell_date).map(p => p.code), ...(LIVEW && LIVEW.hits ? LIVEW.hits.map(h => h.w.code) : []), ...RECENT.flatMap(d => (d.buys || []).map(b => b.code))])].slice(0, 600);
@@ -542,11 +546,15 @@
     // 帳戶現金改了（頁首或導師模式設定）：頁首總資產、開盤的單的股數馬上重算
     window.addEventListener('mentorcash', e => { if (e.detail && 'cash' in e.detail) CASH = e.detail.cash; const b = $('#cashBar'); if (b && CASH != null) b.remove(); render(); loadPulse(true); });
     try {
-      const [plan, dates, stocks, cash] = await Promise.all([api.plan(), api.dates(), api.stocks().catch(() => []), api.cash().catch(() => null)]);
-      PLAN = plan; DATES = dates; CASH = cash; stocks.forEach(s => NAMES[s.code] = s.name);
+      // 持股、把脈和計畫一起讀（以前要等計畫、再等最近買點的十幾個查詢都讀完才開始讀持股）
+      const posP = readPos(); posP.catch(() => { }); loadPulse(); if (sb) LinesAPI.warm();
+      const stP = api.stocks().catch(() => []).then(L => { L.forEach(s => { NAMES[s.code] = s.name; }); }); // 股票清單只給登記持股時帶名稱用，不擋畫面
+      const [plan, dates, cash] = await Promise.all([api.plan(), api.dates(), api.cash().catch(() => null)]);
+      PLAN = plan; DATES = dates; CASH = cash; stP.then(() => render());
       if (PLAN) [...PLAN.buys, ...(PLAN.watch || [])].forEach(s => NAMES[s.code] = NAMES[s.code] || s.name);
-      RECENT = await api.recentPlans().catch(() => []);
-      await reloadPos(); loadPulse(); await load(); renderTg();
+      // 「訊號紀錄」整塊是隱藏的（index.html），以前每次都為它讀十幾個查詢；露出來的時候才讀
+      { const rs = $('#recent') && $('#recent').closest('section'); if (rs && !rs.classList.contains('hidden')) api.recentPlans().then(r => { RECENT = r; render(); }, () => { }); }
+      POS = await posP; render(); loadHistories(); await load(); renderTg();
       // 盤中每 60 秒更新一次
       timer = setInterval(() => { const t = taipeiNow(), ph = phase(t); if (ph.k === 'open' && !document.hidden) { load(); loadPulse(); loadHistories(); } else if (ph.k === 'post' && t.hm < '13:35' && !document.hidden) load(); /* 收盤後幾分鐘再抓一次，拿到最後收盤價 */ }, 60000);
       document.addEventListener('visibilitychange', () => { if (!document.hidden && phase(taipeiNow()).k === 'open') load(); });

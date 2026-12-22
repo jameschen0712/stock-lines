@@ -189,17 +189,18 @@
     w.setAttribute('visibility', 'visible'); b.setAttribute('visibility', 'visible'); w.setAttribute('y1', Y(h)); w.setAttribute('y2', Y(l)); w.setAttribute('stroke', col);
     b.setAttribute('y', y1); b.setAttribute('height', Math.max(1.2, y2 - y1).toFixed(1)); b.setAttribute('fill', col); }
 
-  // ---- 今天的走勢小圖（1 分鐘線）：滑到才讀、存在記憶體，盤中約 90 秒重讀一次；每秒更新只把最新價接在線尾 ----
+  // ---- 今天的走勢小圖（1 分鐘線）：滑到才讀、存在記憶體，盤中每 5 分鐘重讀一次（中間每 3 秒把最新價接在線尾，線不會斷）；頁面在背景超過 1 分鐘、中間沒接到的，回來就重讀 ----
   const SP = {}; const VISIBLE = new Set(); let SPIO = null, spQ = [], spRun = 0; const SPN = 271; // 09:00～13:30 共 271 個分鐘點
   const mIdx = hm => { const m = (+hm.slice(0, 2) - 9) * 60 + +hm.slice(3, 5); return Number.isFinite(m) ? Math.max(0, Math.min(SPN - 1, m)) : -1; };
   const spGet = code => SP[code] || (SP[code] = { t: 0, ok: false, day: '', pts: new Array(SPN).fill(NaN), ver: 0 });
-  const spNeed = code => { const s = SP[code]; if (!s || !s.t) return true; const age = Date.now() - s.t; return inMkt() ? age > 90e3 : (!s.ok && age > 60e3); };
+  const spNeed = code => { const s = SP[code]; if (!s || !s.t) return true; const age = Date.now() - s.t; return inMkt() ? age > 300e3 : (!s.ok && age > 60e3); };
   function sparkWant(code) { if (!spNeed(code) || spQ.includes(code) || (SP[code] && SP[code].busy)) return; spQ.push(code); sparkPump(); }
   function sparkPump() { while (spRun < 3 && spQ.length) { const code = spQ.shift(); const s = spGet(code); s.busy = true; spRun++;
     LinesAPI(sb, code, { tf: '1m', basic: 1, n: 300 }).then(J => { const day = dnorm((Q[code] || {}).date); const pts = new Array(SPN).fill(NaN); let last = -1;
       if (day) for (const r of J.rows || []) { const d = String(r.d); if (d.slice(0, 10) !== day) continue; const k = mIdx(d.slice(11, 16)); if (k < 0) continue; const v = r.rc ?? r.c; if (v > 0) { pts[k] = v; if (k > last) last = k; } }
       if (s.day === day) for (let k = last + 1; k < SPN; k++) if (Number.isFinite(s.pts[k])) pts[k] = s.pts[k]; // 保留這段時間每秒接上的最新價
       s.pts = pts; s.day = day; s.ok = true; }).catch(() => { s.ok = false; }).finally(() => { s.t = Date.now(); s.busy = false; s.ver++; spRun--; sparkPaint(code); sparkPump(); }); } }
+  { let hid = 0; document.addEventListener('visibilitychange', () => { if (document.hidden) hid = Date.now(); else { if (hid && Date.now() - hid > 60e3) { for (const s of Object.values(SP)) s.t = Math.min(s.t, 1); sparkSweep(); } hid = 0; } }); }
   function sparkSweep() { if (MODE === 'k' || document.hidden || !inMkt()) return; for (const c of VISIBLE) sparkWant(c); }
   // 每秒更新：把最新價放到現在這一分鐘的位置（有變才動）
   function sparkTail(code) { const q = Q[code] || {}; const day = dnorm(q.date); if (!(q.price > 0) || !day || !q.time || !inMkt()) return false; const k = mIdx(String(q.time)); if (k < 0) return false;
@@ -448,8 +449,7 @@
       let busy = false, tick = 0, failN = 0, nextAt = 0; const TAB = LiveTab('sl-wlive-' + UID, { codes: () => W.map(w => w.code), got: j => use(j) }); // 開好幾個分頁時只有一個去問（livetab.js）
       async function live(force) { if (busy || document.hidden || !(mkt() || force === true) || !W.length) return; if (force !== true && Date.now() < nextAt) return; busy = true; nextAt = Date.now() + 2900;
         try { if (force !== true && !TAB.turn()) { failN = 0; return; } // 別的分頁在問：等它分過來
-          const codes = TAB.codes(), r = await authFetch(sb, '/api/wlive?codes=' + codes.slice(0, 60).join(',')); const j = await r.json(); if (!r.ok || j.error) throw new Error(j.error);
-          for (let i = 60; i < codes.length; i += 60) { const r2 = await authFetch(sb, '/api/wlive?codes=' + codes.slice(i, i + 60).join(',')).catch(() => null), k = r2 && r2.ok ? await r2.json().catch(() => null) : null; if (k) { Object.assign(j.q, k.q); Object.assign(j.s, k.s); } } // 一次最多 60 檔
+          const j = await LinesAPI.wlive(sb, TAB.codes()); // 只跟伺服器要報價，三條線在瀏覽器算（算不出來的那幾檔才問伺服器）
           TAB.send(j); use(j); failN = 0;
         } catch (e) { failN++; nextAt = Date.now() + Math.min(60e3, 3e3 * 2 ** failN); /* 失敗：等久一點再試，不要一直打 */ } finally { busy = false; } }
       function use(j) { if (STALE && Object.keys(j.q || {}).length) { STALE = ''; staleUI(); }

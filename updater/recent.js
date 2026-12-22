@@ -1,6 +1,7 @@
 // 把資料庫裡最近一年多的日線變成靜態檔（瀏覽器自己算 K 線用；格式見 updater/recentfmt.js）。只讀資料庫，不寫
 //   node updater/recent.js backfill          整批重做（第一次、或資料庫較早的日子有修正時；GitHub Actions「K 線靜態檔回補」手動按）
 //   node updater/recent.js daily             每日更新：只重寫 t/ 的 256 個小檔；每月 12 日起把上個月收進 r/。還沒 backfill 過就什麼都不做
+//   node updater/recent.js listed            不連資料庫，用現有靜態檔重做 web/data/listed.json（近兩年多才上市櫃的股票的官方首日；把脈、導師、Telegram 用它排除上市櫃前的興櫃價，見 shared/listed.js）。backfill、daily 會自動做
 //   node updater/recent.js ver               不連資料庫，只重算 hist／ev 改過之後的版本（搬舊行情、改除權息表之後用）
 // 檔案怎麼分（2026-12 量過，見 README「K 線在瀏覽器算」）：每檔一個 r/（一個月才動一次）＋每天只動 256 個小檔，瀏覽器開一檔多 2 個小請求，repo 整理後一年約多 30 MB
 const fs = require('fs'), path = require('path'), crypto = require('crypto'); const F = require('./recentfmt');
@@ -27,8 +28,19 @@ function finish(ix, by, days, codes, R) {
   for (const c of codes) if (!by.has(c)) by.set(c, new Map());
   const flag = c => (fs.existsSync(path.join(R_, c + '.json')) ? 1 : 0) + (fs.existsSync(path.join(DIR, c + '.json')) ? 2 : 0) + (fs.existsSync(path.join(DIR, 'ev', c + '.json')) ? 4 : 0);
   const out = F.tailFiles(all.map(d => ({ d, c: IX.has(d) ? IX.get(d) : null })), by, flag, R, to); for (const [k, o] of Object.entries(out)) write(path.join(T_, k + '.json'), o);
+  const nL = listed(out, to, dbFirstOf());
   write(VER, { v: F.V, sh: F.SH, R, to, h: hSum(), r: sum(jsons(R_)), t: sum(jsons(T_).filter(f => !f.endsWith('_ver.json'))) });
-  console.log(`K 線靜態檔：到 ${to}，r/ 到 ${R}，t/ ${all.length} 個交易日、${by.size} 檔，改了 ${wrote} 個檔`); }
+  console.log(`K 線靜態檔：到 ${to}，r/ 到 ${R}，t/ ${all.length} 個交易日、${by.size} 檔，近兩年多才上市櫃 ${nL} 檔，改了 ${wrote} 個檔`); }
+// 正式上市櫃首日＝官方日線最早那一天（hist → r → t）。只列 800 天內的（Yahoo 日線約一年半，更早的不用管）；
+//   官方資料從資料庫第一天才開始、又沒有更早靜態檔的，分不出是不是那天才上市 → 不列（維持原樣）
+function listed(tails, to, dbFirst) {
+  const c = {}, min = F.y6(day(to, -800)), codes = new Set(Object.values(tails).flatMap(o => Object.keys(o.s)));
+  for (const code of [...codes].sort()) { const h = read(path.join(DIR, code + '.json')); let d = h && h.d && h.d.length ? h.d[0] : null;
+    if (d == null) { const r = read(path.join(R_, code + '.json')); d = r && r.d.length ? r.d[0] : null; if (d != null && d <= dbFirst) continue; }
+    if (d == null) { const T = tails[F.shardOf(code)], k = T.s[code].findIndex(Boolean); if (k >= 0) d = T.d[k]; }
+    if (d != null && d > min) c[code] = d; }
+  write(process.env.LISTED_FILE || path.join(DIR, '..', 'data', 'listed.json'), { to, c }); return Object.keys(c).length; }
+const dbFirstOf = () => Math.min(...jsons(R_).filter(f => !f.endsWith('_ix.json')).map(f => (read(f) || { d: [] }).d[0] || 999999)); // 資料庫目前保留的第一天
 async function backfill() {
   const ix = await index(), R = F.cutR(ix.at(-1).d); const codes = (await pages('stocks?select=code&order=code')).map(r => r.code).filter(okCode);
   fs.rmSync(R_, { recursive: true, force: true }); fs.mkdirSync(R_, { recursive: true }); write(path.join(R_, '_ix.json'), F.ixFile(ix.filter(r => r.d <= R), R)); let n = 0;
@@ -46,5 +58,6 @@ async function daily() {
 module.exports = { backfill, daily };
 if (require.main === module) (async () => { const m = process.argv[2];
   if (m === 'backfill') await backfill(); else if (m === 'daily') await daily();
+  else if (m === 'listed') { const v = read(VER); if (v) console.log('listed.json', listed(Object.fromEntries(jsons(T_).filter(f => !f.endsWith('_ver.json')).map(f => [path.basename(f, '.json'), read(f)])), v.to, dbFirstOf()), '檔'); }
   else if (m === 'ver') { const v = read(VER); if (v) { write(VER, { ...v, h: hSum() }); console.log('版本已重算', wrote ? '（有變）' : '（沒變）'); } }
   else { console.log('用法見檔案開頭'); process.exitCode = 1; } })().catch(e => { console.error('K 線靜態檔失敗：', e.message); process.exit(1); });

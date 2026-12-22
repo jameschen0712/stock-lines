@@ -21,5 +21,5 @@ jobs:
       - run: |
           git config user.name "gumai-bot"
           git config user.email "bot@users.noreply.github.com"
-          git add web/hist/r web/hist/t
+          git add web/hist/r web/hist/t web/data/listed.json
           if git diff --cached --quiet; then echo "沒有變更"; else git commit -qm "K 線靜態檔：回補（到 $(node -p "require('./web/hist/t/_ver.json').to")）" && git pull -q --rebase && git push -q; fi

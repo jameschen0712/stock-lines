@@ -2,7 +2,7 @@
 (function () {
   const A = window.APP; const $ = s => document.querySelector(s);
   document.querySelectorAll('.brand').forEach(e => e.textContent = A.name);
-  const sb = window.supabase.createClient(A.supabaseUrl, A.supabaseAnonKey); window.__sb = sb;
+  const sb = window.supabase.createClient(A.supabaseUrl, A.supabaseAnonKey); window.__sb = sb; LinesAPI.local = true; // 日 K 在瀏覽器自己算（算不出來自動改問伺服器，見 linesapi.js）
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const fmt = (v, d) => Number.isFinite(v) ? v.toLocaleString('zh-TW', { minimumFractionDigits: d ?? (Math.abs(v) >= 1000 ? 0 : 2), maximumFractionDigits: d ?? (Math.abs(v) >= 1000 ? 0 : 2) }) : '—';
   const pct = (v, d = 1) => Number.isFinite(v) ? (v >= 0 ? '+' : '') + (v * 100).toFixed(d) + '%' : '—';
@@ -12,7 +12,7 @@
   const IND = { '01': '水泥', '02': '食品', '03': '塑膠', '04': '紡織纖維', '05': '電機機械', '06': '電器電纜', '08': '玻璃陶瓷', '09': '造紙', '10': '鋼鐵', '11': '橡膠', '12': '汽車', '14': '建材營造', '15': '航運', '16': '觀光餐旅', '17': '金融保險', '18': '貿易百貨', '19': '綜合', '20': '其他', '21': '化學', '22': '生技醫療', '23': '油電燃氣', '24': '半導體', '25': '電腦及週邊', '26': '光電', '27': '通信網路', '28': '電子零組件', '29': '電子通路', '30': '資訊服務', '31': '其他電子', '32': '文化創意', '33': '農業科技', '34': '電子商務', '35': '綠能環保', '36': '數位雲端', '37': '運動休閒', '38': '居家生活' };
   const indName = c => c ? (IND[c] || `產業 ${c}`) : '未分類';
 
-  async function boot() { const { data } = await sb.auth.getSession(); if (!data.session) { $('#login').classList.remove('hidden'); return; } $('#login').classList.add('hidden'); $('#app').classList.remove('hidden'); if (window.WatchAdd) WatchAdd.init(sb); if (window.BuyExtra) BuyExtra.init(); start(); }
+  async function boot() { const { data } = await sb.auth.getSession(); if (!data.session) { $('#login').classList.remove('hidden'); return; } $('#login').classList.add('hidden'); $('#app').classList.remove('hidden'); if (window.WatchAdd) WatchAdd.init(sb); if (window.BuyExtra) BuyExtra.init(); LinesAPI.warm(); start(); }
   $('#loginForm').addEventListener('submit', async e => { e.preventDefault(); const { error } = await sb.auth.signInWithPassword({ email: (v => v.includes('@') ? v : v + '@gumai.tw')($('#email').value.trim()), password: $('#password').value }); if (error) { $('#loginErr').textContent = '帳號或密碼不正確'; return; } boot(); });
   $('#logout').addEventListener('click', async () => { await sb.auth.signOut(); location.reload(); });
 
@@ -382,18 +382,12 @@
   function holdTag(x) { const H = HOLD[x.z[0]]; if (x.hs === 'yday') return `<b class="upc">${sd(H.b)} 收盤出現買點，照規則今天開盤買</b>｜`;
     if (x.hs === 'hold') { const d = H.bp ? x.p / H.bp - 1 : null; return `<b style="color:#f59e0b">買點 ${sd(H.b)}，隔天開盤買進價 ${H.bp ? fmt(H.bp) : '—'}</b>｜${d != null ? `現價比買進價 <b class="${cls(d)}">${pct(d, 1)}</b>` : `照規則那時買到現在 ${Number.isFinite(H.r) ? pct(H.r, 0) : '—'}`}，還沒出現賣點｜`; }
     if (x.hs === 'sold') return `<b style="color:#f59e0b">今天出現賣點（${sd(H.b)} 買的這次已經賣出），照規則今天不再買</b>｜`; if (x.hs === 'wait' && x.ok) return '<span class="muted">確認買點是不是早就過了…</span>｜'; return ''; }
-  // 一次問伺服器一批（/api/brkbatch：每檔就是 /api/lines 的結果，只回雷達要的部分），同時最多 3 批；每回來一批就先更新畫面
-  //   批次讀不到（例如新版還沒部署好）就退回逐檔讀 /api/lines
+  // LinesAPI.list：在瀏覽器算（和 /api/lines 逐位相同）；算不出來、或手機第一次來還沒下載的，才問伺服器 /api/brkbatch
   const wkSet = (c, J) => { WK3[c] = J.brk && J.brk.wnow ? (J.brk.wnow.na ? 'na' : J.brk.wnow.done) : null; T2060[c] = J.brk && J.brk.t2060 != null ? J.brk.t2060 : NaN; STL[c] = J.brk ? J.brk.stl : null; HOLD[c] = J.brk ? lastBS(J.brk) : null; };
   const wkFail = c => { WK3[c] = null; T2060[c] = NaN; HOLD[c] = null; };
   const WKQ = [], WKIN = new Set(); let wkAct = 0, wkRT = null;
-  async function wkChunk(L) {
-    let j = null; try { const r = await authFetch(sb, '/api/brkbatch?n=5&codes=' + L.join(',')); if (r.ok) j = await r.json(); } catch (e) { }
-    if (j && j.r) { for (const c of L) { const x = j.r[c]; if (!x || x._s || x.error) wkFail(c); else wkSet(c, x); } return; }
-    await Promise.all(L.map(async c => { try { wkSet(c, await LinesAPI(sb, c, { tf: 'd', n: 5 })); } catch (e) { wkFail(c); } }));
-  }
-  function wkPump() { while (wkAct < 3 && WKQ.length) { const L = WKQ.splice(0, 12); L.forEach(c => WKIN.add(c)); wkAct++;
-    wkChunk(L).finally(() => { L.forEach(c => WKIN.delete(c)); wkAct--; clearTimeout(wkRT); wkRT = setTimeout(() => { if (TAB === 'buy') renderBuy(); else if (TAB === 'list') renderList(); }, wkAct ? 120 : 0); wkPump(); }); } }
+  function wkPump() { if (wkAct || !WKQ.length) return; const L = WKQ.splice(0); L.forEach(c => WKIN.add(c)); wkAct++; const soon = t => { if (!wkRT) wkRT = setTimeout(() => { wkRT = null; if (TAB === 'buy') renderBuy(); else if (TAB === 'list') renderList(); }, t); }; // 算好幾檔就先更新一次畫面
+    LinesAPI.list(sb, L, { n: 5, ok: wkSet, no: wkFail, step: () => soon(200) }).catch(() => { }).finally(() => { L.forEach(c => { WKIN.delete(c); if (!(c in WK3)) wkFail(c); }); wkAct--; soon(0); wkPump(); }); }
   function loadWk(codes) { for (const c of codes) if (!(c in WK3) && !WKIN.has(c) && !WKQ.includes(c)) WKQ.push(c); wkPump(); }
   function openMini(w, code) { const m = w.querySelector('.bmini'); m.classList.remove('hidden'); MiniChart(sb, code, m.querySelector('.mini'), null, 'd'); }
   function renderBuy() { const el = $('#brkNote'); if (!el) return; el.innerHTML = brkView(); loadWk([...new Set([...PENDC, ...[...el.querySelectorAll('.bwrap')].map(w => w.dataset.bw), ...[...el.querySelectorAll('.hrow')].map(w => w.dataset.held)])]);
@@ -415,15 +409,21 @@
   async function start() {
     $('#status').innerHTML = '<span class="muted">讀取中…</span>';
     try {
-      const [{ data, error }, wl] = await Promise.all([sb.from('daily_plan_public').select('d,scan:data->scan,breadth:data->breadth,mkt:data->strat->mkt,near:data->strat->near').order('d', { ascending: false }).limit(1), sb.from('watchlist').select('code')]);
-      if (error) throw error; const p = data && data[0];
-      WL = new Set((wl.data || []).map(x => x.code));
-      if (!p || !p.scan) { $('#status').innerHTML = '<span class="muted">雷達資料會在下一次收盤更新（約 17:00）後出現。</span>'; return; }
-      S = p.scan; SBYC = new Map(S.map(r => [r[K.code], r])); B = p.breadth || []; D = p.d; MK = p.mkt || null; NEAR = p.near || null;
-      $('#status').innerHTML = `<span><b>${D.slice(5).replace('-', '/')} 收盤後的狀態</b></span><span class="muted small">共 ${S.length} 檔｜每個交易日收盤後更新</span>`;
+      // 先拿今日買點和大盤那一份（小），畫出來；全市場清單（scan，約 250 KB）隨後才讀，不擋今日買點
+      //   兩份要是同一天的計畫（剛好在每日更新的瞬間）：清單用指定日期讀
+      const wlP = sb.from('watchlist').select('code').then(wl => { WL = new Set((wl.data || []).map(x => x.code)); }, () => { });
+      const { data, error } = await sb.from('daily_plan_public').select('d,breadth:data->breadth,mkt:data->strat->mkt,near:data->strat->near').order('d', { ascending: false }).limit(1);
+      if (error) throw error; const p = data && data[0]; const none = () => { $('#status').innerHTML = '<span class="muted">雷達資料會在下一次收盤更新（約 17:00）後出現。</span>'; };
+      if (!p) { none(); return; }
+      B = p.breadth || []; D = p.d; MK = p.mkt || null; NEAR = p.near || null;
+      const want = TAB === 'buy' && NEAR; const head = n => `<span><b>${D.slice(5).replace('-', '/')} 收盤後的狀態</b></span><span class="muted small">${n ? `共 ${n} 檔｜` : ''}每個交易日收盤後更新</span>`;
+      if (want) { await wlP; $('#status').innerHTML = head(0); showTab(TAB); await new Promise(f => setTimeout(f, 0)); }
+      const r2 = await sb.from('daily_plan_public').select('d,scan:data->scan').eq('d', D).limit(1); await wlP; const sc = r2.data && r2.data[0] && r2.data[0].scan;
+      if (!sc) { if (r2.error) { if (!want) throw r2.error; $('#status').innerHTML = head(0) + '<span class="err small">全市場清單讀取失敗，重新整理再試</span>'; } else if (!want) none(); return; }
+      S = sc; SBYC = new Map(S.map(r => [r[K.code], r])); $('#status').innerHTML = head(S.length);
       const inds = [...new Set(S.map(r => r[K.ind] || ''))].sort((a, b) => indName(a).localeCompare(indName(b), 'zh-Hant'));
       $('#find').innerHTML = '<option value="">全部產業</option>' + inds.map(k => `<option value="${esc(k)}">${esc(indName(k))}</option>`).join('');
-      renderBreadth(); syncUI(); renderInds(); renderList(); showTab(TAB);
+      renderBreadth(); syncUI(); renderInds(); renderList(); if (!want || TAB !== 'buy') showTab(TAB);
       new ResizeObserver(() => drawBreadth()).observe($('#bchart'));
       const h = location.hash.slice(1); if (h && S.some(r => r[K.code] === h)) view(h); else if (h && window.BuyExtra) BuyExtra.openFromHash(h);
     } catch (e) { $('#status').innerHTML = `<span class="err">讀取失敗：${esc(e.message || e)}</span>`; }

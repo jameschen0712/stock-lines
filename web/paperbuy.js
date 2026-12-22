@@ -28,17 +28,12 @@
   // 今天的即時價（沒有就 null，用收盤價）
   const lp = c => { if (liveOn()) { const z = LIVE.q[c]; if (z && z[0]) return z[0]; } const q = QQ[c]; return q && q.price && qd(q) === tnow().date.replace(/-/g, '') ? q.price : null; };
 
-  // ---------- K 線圖的買賣點（/api/brkbatch，一批 12 檔、同時最多 3 批；讀不到批次就退回逐檔 /api/lines，和雷達相同） ----------
+  // ---------- K 線圖的買賣點（LinesAPI.list：在瀏覽器算，和伺服器同一份；算不出來的才問 /api/brkbatch，和雷達相同） ----------
   const wkSet = (c, J) => { WK3[c] = J.brk && J.brk.wnow ? (J.brk.wnow.na ? 'na' : J.brk.wnow.done) : null; T2060[c] = J.brk && J.brk.t2060 != null ? J.brk.t2060 : NaN; STL[c] = J.brk ? J.brk.stl : null; HOLD[c] = J.brk ? BP.lastBS(J.brk) : null; };
   const wkFail = c => { WK3[c] = null; T2060[c] = NaN; HOLD[c] = null; };
   const WKQ = [], WKIN = new Set(); let wkAct = 0, wkRT = null;
-  async function wkChunk(L) {
-    let j = null; try { const r = await authFetch(O.sb, '/api/brkbatch?n=5&codes=' + L.join(',')); if (r.ok) j = await r.json(); } catch (e) { }
-    if (j && j.r) { for (const c of L) { const x = j.r[c]; if (!x || x._s || x.error) wkFail(c); else wkSet(c, x); } return; }
-    await Promise.all(L.map(async c => { try { wkSet(c, await LinesAPI(O.sb, c, { tf: 'd', n: 5 })); } catch (e) { wkFail(c); } }));
-  }
-  function wkPump() { while (wkAct < 3 && WKQ.length) { const L = WKQ.splice(0, 12); L.forEach(c => WKIN.add(c)); wkAct++;
-    wkChunk(L).finally(() => { L.forEach(c => WKIN.delete(c)); wkAct--; clearTimeout(wkRT); wkRT = setTimeout(paint, wkAct ? 150 : 0); wkPump(); }); } }
+  function wkPump() { if (wkAct || !WKQ.length) return; const L = WKQ.splice(0); L.forEach(c => WKIN.add(c)); wkAct++; const soon = t => { if (!wkRT) wkRT = setTimeout(() => { wkRT = null; paint(); }, t); }; // 算好幾檔就先更新一次畫面
+    LinesAPI.list(O.sb, L, { n: 5, ok: wkSet, no: wkFail, step: () => soon(200) }).catch(() => { }).finally(() => { L.forEach(c => { WKIN.delete(c); if (!(c in HOLD)) wkFail(c); }); wkAct--; soon(0); wkPump(); }); }
   function loadWk(codes) { for (const c of codes) if (!(c in HOLD) && !WKIN.has(c) && !WKQ.includes(c)) WKQ.push(c); wkPump(); }
 
   // ---------- 資料 ----------

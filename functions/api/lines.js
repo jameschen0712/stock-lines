@@ -210,14 +210,14 @@ export async function onRequestGet(ctx) {
           try { const sy = await symGet(code) || await symDb(D, code); mkSym = sy;
             if (sy) { const YD = await Y.charts([sy, '^TWII'], 'd'); const today = tw.toISOString().slice(0, 10);
               const yb = (YD[code] || []).filter(b => b.d < today).map(b => ({ d: b.d, o: b.o, h: b.h, l: b.l, c: b.c, v: code === 't00' ? null : b.v * 1000, ref: null, yf: 1 })); // yf：Yahoo 補的（沒有參考價，不代表除權息）
-              const last = raw.length ? raw.at(-1).d : '', first = raw.length ? raw[0].d : '9999';
+              const last = raw.length ? raw.at(-1).d : '', first = raw.length ? raw[0].d : '9999'; const preOk = raw.length < 30; /* 上市櫃前的興櫃價（Yahoo 會一起回）不能混進來：會冒出上市前的假買賣點、和回測用的官方資料不同；只有官方日線不到 30 根時才借來畫圖 */
               const v20 = raw.slice(-20).reduce((a, r) => a + r.v, 0) / Math.max(1, Math.min(20, raw.length));
-              raw = yb.filter(b => b.d < first).concat(raw, yb.filter(b => b.d > last)).map(r => { if (r.v == null) r.v = v20; return r; }) /* raw、yb 都是這裡剛建的物件，直接補量（和複製一份的結果相同） */;
+              raw = yb.filter(b => b.d < first && preOk).concat(raw, yb.filter(b => b.d > last)).map(r => { if (r.v == null) r.v = v20; return r; }) /* raw、yb 都是這裡剛建的物件，直接補量（和複製一份的結果相同） */;
               for (const b of YD.t00 || []) if (b.d < today && !IX.has(b.d)) IX.set(b.d, b.c); } } catch (e) { /* 補不到就只用資料庫的 */ } }
         if (q) { const YD = await Y.charts([q.symbol, '^TWII'], 'd'); const yb = (YD[code] || []).map(b => ({ d: b.d, o: b.o, h: b.h, l: b.l, c: b.c, v: code === 't00' ? null : b.v * 1000, ref: null, yf: 1 }));
-          const last = raw.length ? raw.at(-1).d : '', first = raw.length ? raw[0].d : '9999';
+          const last = raw.length ? raw.at(-1).d : '', first = raw.length ? raw[0].d : '9999'; const preOk = raw.length < 30; /* 上市櫃前的興櫃價（Yahoo 會一起回）不能混進來：會冒出上市前的假買賣點、和回測用的官方資料不同；只有官方日線不到 30 根時才借來畫圖 */
           const v20 = raw.slice(-20).reduce((a, r) => a + r.v, 0) / Math.max(1, Math.min(20, raw.length));
-          raw = yb.filter(b => b.d < first).concat(raw, yb.filter(b => b.d > last)).map(r => { if (r.v == null) r.v = v20; return r; }) /* raw、yb 都是這裡剛建的物件，直接補量（和複製一份的結果相同） */;
+          raw = yb.filter(b => b.d < first && preOk).concat(raw, yb.filter(b => b.d > last)).map(r => { if (r.v == null) r.v = v20; return r; }) /* raw、yb 都是這裡剛建的物件，直接補量（和複製一份的結果相同） */;
           // 今天盤中的 K 棒：用即時報價（15 秒快取）蓋過日線（日線快取 30 分鐘，開盤後常常還沒有今天這根）
           if (q.traded && q.date && q.open && q.high && q.low && q.date > last && (!raw.length || q.date >= raw.at(-1).d)) {
             const bar = { d: q.date, o: q.open, h: Math.max(q.high, q.price), l: Math.min(q.low, q.price), c: q.price, v: code === 't00' ? v20 : (q.vol || 0) * 1000, ref: code === 't00' ? null : (q.prev || null), live: 1 }; // ref：Yahoo 平盤價（除權息日是除權息後的參考價，和 /api/livescan 相同）

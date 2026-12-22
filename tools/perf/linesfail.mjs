@@ -7,10 +7,11 @@
 import { chromium } from '/opt/npm-tools/node_modules/playwright/index.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
-import { startMock, SESSION_INIT, SITE, WATCH } from './mock.mjs';
+import { startMock, SESSION_INIT, SITE, WATCH, STATIC } from './mock.mjs';
 const root = path.resolve(process.argv[2] || process.cwd()), OUT = process.argv[3] || '/tmp/linesfail';
 fs.mkdirSync(OUT, { recursive: true });
 const m = await startMock({ root, net: { rtt: 2, bw: 1e9, lines: { cold: 5, hot: 2 }, sb: 2, sbBig: 2, stat: 1, api: 2 } });
+STATIC.on = false; // 測「退回伺服器算」那條路（還沒有靜態行情檔）又碰到伺服器 503；瀏覽器自己算的各種失敗在 browsercalc.mjs
 let fails = 0; const ok = (c, msg) => { console.log((c ? '  ✓ ' : '  ✗ ') + msg); if (!c) fails++; };
 const b = await chromium.launch({ args: ['--ignore-certificate-errors'] });
 const ctx = await b.newContext({ ignoreHTTPSErrors: true, viewport: { width: 375, height: 760 }, isMobile: true, hasTouch: true });

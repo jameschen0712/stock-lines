@@ -1,9 +1,11 @@
 // 在同一頁打開「完整走勢」：全螢幕視窗（裡面就是 chart.html 的全部功能），可以上一檔／下一檔，關掉回到原本位置
 // 加快打開：
 //   1. 頁面讀完、閒下來後，先在背景把 K 線圖視窗（chart.html）載入好（看不到），點股票時只換 #代號，不用重新載入整頁
-//   2. 手指按下（滑鼠按下）某一列時，就先開始讀那一檔的 K 線；打開後順便先讀下一檔（按過上一檔的話，上一檔也先讀）；K 線圖視窗直接拿來用
+//   2. 手指按下（滑鼠按下）某一列時，就先開始讀那一檔的 K 線；K 線圖視窗直接拿來用
+//   3. 打開後把前後各 2 檔先下載、先算好（手機或省流量模式各 1 檔）：在瀏覽器裡算（web/linesapi.js），不吃伺服器；
+//      退回伺服器算的時候照舊只先讀下一檔（按過上一檔的話，上一檔也先讀）
 (function (G) {
-  let ov = null, fr = null, list = [], idx = 0, scrollY = 0, ready = false, pend = null, back = false;
+  let ov = null, fr = null, list = [], idx = 0, scrollY = 0, ready = false, pend = null, back = false, dir = 1;
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const SRC = 'chart.html?embed=1';
   function key(e) {
@@ -21,18 +23,23 @@
       if (pend) { const c = pend; pend = null; try { fr.contentWindow.location.hash = c; } catch (e) { fr.src = SRC + '#' + encodeURIComponent(c); } } });
   }
   // 背景先載入 K 線圖視窗（不帶 #代號：只準備好，不讀任何一檔）
-  function warm() { if (!ov) build(); if (!fr.getAttribute('src')) { ready = false; fr.src = SRC; } }
+  function warm() { if (!ov) build(); if (!fr.getAttribute('src')) { ready = false; fr.src = SRC; } if (G.LinesAPI && G.LinesAPI.warm) G.LinesAPI.warm(); }
   // 先讀 K 線（週期照 K 線圖上次用的；分 K 不先讀）
   const sbOf = () => G.__sb || null;
-  function prefetch(code) { try { if (!code || !G.LinesAPI || !G.LinesAPI.prefetch || !sbOf()) return Promise.resolve(); const tf = (() => { try { return localStorage.getItem('tf') || 'd'; } catch (e) { return 'd'; } })();
+  const tfNow = () => { try { return localStorage.getItem('tf') || 'd'; } catch (e) { return 'd'; } };
+  const few = () => { const n = G.navigator.connection; return !!(n && (n.saveData || /2g/.test(n.effectiveType || ''))) || (G.matchMedia && matchMedia('(max-width: 640px)').matches); }; // 手機、省流量：前後各 1 檔
+  function prefetch(code) { try { if (!code || !G.LinesAPI || !G.LinesAPI.prefetch || !sbOf()) return Promise.resolve(); const tf = tfNow();
     if (tf !== 'd' && tf !== 'w') return Promise.resolve(); return G.LinesAPI.prefetch(sbOf(), code, { tf }); } catch (e) { return Promise.resolve(); } }
   function show() {
     const c = list[idx]; if (!c) return;
     ov.querySelector('.svt').innerHTML = `<b>${esc(c.name || '')}</b> ${esc(c.code)}${list.length > 1 ? ` <span class="muted small">${idx + 1} / ${list.length}${orig && glabel ? `｜族群：${esc(glabel)}` : ''}</span>` : ''}`;
     ov.querySelector('[data-sv=prev]').disabled = ov.querySelector('[data-sv=next]').disabled = list.length < 2;
-    // 這一檔先讀（K 線圖視窗會直接用）；讀完再先讀下一檔、上一檔
-    const me = c.code; prefetch(me).then(() => setTimeout(() => { if (ov.classList.contains('hidden') || !list[idx] || list[idx].code !== me || list.length < 2) return;
-      prefetch(list[(idx + 1) % list.length].code); if (back && list.length > 2) prefetch(list[(idx - 1 + list.length) % list.length].code); }, 300)); // 上一檔：按過上一檔才先讀（多數人只按下一檔，不要白讀）
+    // 這一檔先讀（K 線圖視窗會直接用）；讀完再先讀前後檔
+    const me = c.code, N = list.length, still = () => !ov.classList.contains('hidden') && list[idx] && list[idx].code === me && N > 1;
+    const span = Math.min(few() ? 1 : 2, Math.floor(N / 2)), D = []; for (let k = 1; k <= span; k++) D.push(k, -k); if (dir < 0) for (let k = 0; k < D.length; k++) D[k] = -D[k]; // 先算正在往的那個方向
+    const nb = [...new Set(D.map(k => list[(idx + k + N) % N].code))].filter(x => x !== me);
+    prefetch(me).then(async () => { if (!still()) return; const tf = tfNow(); if ((tf === 'd' || tf === 'w') && G.LinesAPI && G.LinesAPI.near && sbOf()) { let ok = true; for (const x of nb) { if (!still()) return; ok = await G.LinesAPI.near(sbOf(), [x], tf); if (!ok) break; } if (ok) return; }
+      setTimeout(() => { if (!still()) return; prefetch(list[(idx + 1) % N].code); if (back && N > 2) prefetch(list[(idx - 1 + N) % N].code); }, 300); }); // 伺服器算的：上一檔按過才先讀（多數人只按下一檔，不要白讀）
     if (!fr.getAttribute('src')) { ready = false; fr.src = SRC + '#' + encodeURIComponent(c.code); }
     else if (!ready) pend = c.code; // 背景還在載入：載入完再換
     else { try { fr.contentWindow.location.hash = c.code; } catch (e) { fr.src = SRC + '#' + encodeURIComponent(c.code); } }
@@ -46,7 +53,7 @@
       orig.gid = m.gid; glabel = String(m.label || ''); list = m.items.filter(x => x && x.code); idx = Math.max(0, list.findIndex(x => x.code === m.code)); show(); tell(); }
     else if (m.__gp === 'restore' && orig) { const cur = list[idx] && list[idx].code; list = orig.list; const k = list.findIndex(x => x.code === cur);
       idx = k >= 0 ? k : orig.idx; orig = null; glabel = ''; show(); tell(); } });
-  function step(d) { if (list.length < 2) return; if (d < 0) back = true; idx = (idx + d + list.length) % list.length; show(); }
+  function step(d) { if (list.length < 2) return; if (d < 0) back = true; dir = d; idx = (idx + d + list.length) % list.length; show(); }
   function close() { if (!ov) return; ov.classList.add('hidden'); document.body.classList.remove('svopen'); window.scrollTo(0, scrollY); }
   // code：要看的股票；items：目前名單 [{code,name}]（上一檔／下一檔照這個順序）
   function open(code, items) {

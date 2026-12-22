@@ -11,12 +11,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import crypto from 'node:crypto';
-import { register } from 'node:module';
+import { register, createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import { execSync } from 'node:child_process';
 import net from 'node:net';
 import { clock } from './fakeclock.mjs';
+const RF = createRequire(import.meta.url)('../../updater/recentfmt.js');
 export { clock };
+export const EXTRA = {}; // 測試另外塞的資料表（例如 EXTRA.positions = [...]），瀏覽器和伺服器端都讀得到
 const freePort = () => new Promise((ok, no) => { const sv = net.createServer(); sv.unref(); sv.on('error', no); sv.listen(0, '127.0.0.1', () => { const { port } = sv.address(); sv.close(() => ok(port)); }); });
 export const PORT = +process.env.PERF_PORT || await freePort(), SB_PORT = +process.env.PERF_SB_PORT || await freePort();
 export const SITE = `https://localhost:${PORT}`, SB = `https://127.0.0.1:${SB_PORT}`;
@@ -86,13 +88,13 @@ function rest(table, q, accept) {
   let rows;
   if (table === 'prices') { const c = eq('code'); rows = c && KNOWN.has(c) ? dr(series(c)) : []; }
   else if (table === 'index_daily') rows = dr(IDX);
-  else if (table === 'stocks') { const c = eq('code'); rows = CODES.filter(x => !c || x === c).map((x, i) => ({ code: x, name: NAME(x), market: i % 3 ? 'TWSE' : 'TPEx' })); }
+  else if (table === 'stocks') { const c = eq('code'); rows = CODES.filter(x => !c || x === c).map((x, i) => ({ code: x, name: NAME(x), market: c || i % 3 ? 'TWSE' : 'TPEx' })); } // 查單一檔時和假 Yahoo 的 .TW 一致（不然同一檔還原方式會看誰先被查到而不同）
   else if (table === 'daily_plan_public' || table === 'daily_plan') {
     const all = [{ d: PLAN.d, data: { scan: PLAN.scan, breadth: PLAN.breadth, strat: PLAN.strat, buys: [], generated: '', market: {}, rules: {}, signals: [], sells: [], swing: [], strong: [] } }];
     rows = dr(all).map(r => { const o = {}; for (const it of sel.split(',')) { const m = it.match(/^(?:(\w+):)?(\w+)((?:->\w+)*)$/); if (!m) continue; const name = m[1] || m[2]; let v = r[m[2]]; for (const k of m[3].split('->').filter(Boolean)) v = v == null ? null : v[k]; if (!m[1] && m[3]) { o[m[3].split('->').pop()] = v; } else o[name] = v ?? null; } return o; });
   }
   else if (table === 'watchlist') rows = WATCH.map((c, i) => ({ id: i + 1, code: c, name: NAME(c), grp: '自選股1', note: null, created_at: '2026-12-01' }));
-  else rows = [];
+  else rows = EXTRA[table] || [];
   rows = rows.slice(off, off + lim);
   if (/vnd\.pgrst\.object/.test(accept || '')) return rows[0] || null;
   return rows;
@@ -114,6 +116,22 @@ globalThis.caches = { default: {
   async match(k) { const e = CACHE.get(keyOf(k)); if (!e || e.exp <= Date.now()) return undefined; return new Response(e.body, { headers: e.headers }); },
   async put(k, res) { const body = await res.text(); const age = +((res.headers.get('Cache-Control') || '').match(/max-age=(\d+)/) || [0, 0])[1]; CACHE.set(keyOf(k), { body, headers: [...res.headers], exp: Date.now() + age * 1000 }); },
   async delete(k) { return CACHE.delete(keyOf(k)); } } };
+
+// ---------- 靜態行情檔（瀏覽器計算用，格式見 updater/recentfmt.js）：同一批假股票；DB_FROM 起是「資料庫」那一段 ----------
+const TO = DAYS.at(-1), R_ = RF.cutR(TO), DB_FROM = '2025-08-01', HIST_TO = '2025-12-31'; const VF = new Map(); let TAIL = null;
+export const STATIC = { on: true, miss: null, ver: 1 }; // on:false＝還沒回補（整組 404）；miss(path)＝這個檔讀不到；ver 改了＝有新資料
+function vfile(p) {
+  if (p.startsWith('/calc/') && STATIC.miss && STATIC.miss(p)) return null;
+  const M = p.match(/^\/hist\/(r\/|t\/|ev\/|)([0-9A-Za-z_]+)\.json$/); if (!M) return undefined; const [, dir, k] = M;
+  if (dir === '' && (k.startsWith('_') || !KNOWN.has(k))) return undefined; if (!STATIC.on && dir !== '') return null; if (STATIC.miss && STATIC.miss(p)) return null;
+  const key = p + '|' + (dir === 't/' ? STATIC.ver : ''); if (VF.has(key)) return VF.get(key); let o = null; const raw = rows => rows.map(r => ({ ...r }));
+  if (dir === '') { const { r, ...x } = RF.rFile(k, raw(series(k).filter(r => r.d <= HIST_TO)), null); delete x.to; o = { code: k, name: NAME(k), market: 'TWSE', ...x, r }; }
+  else if (dir === 'ev/') o = null;
+  else if (dir === 'r/') o = k === '_ix' ? RF.ixFile(IDX.filter(r => r.d <= R_), R_) : KNOWN.has(k) ? RF.rFile(k, raw(series(k).filter(r => r.d >= DB_FROM && r.d <= R_)), R_) : null;
+  else if (k === '_ver') o = { v: RF.V, sh: RF.SH, R: R_, to: TO, h: 'h1', r: 'r1', t: 't' + STATIC.ver };
+  else { if (!TAIL) TAIL = RF.tailFiles(IDX.filter(r => r.d > R_), new Map(CODES.map(c => [c, new Map(series(c).filter(r => r.d > R_).map(r => [r.d, r]))])), () => 3, R_, TO); o = TAIL[k] || null; }
+  const b = o ? Buffer.from(JSON.stringify(o)) : null; VF.set(key, b); return b;
+}
 
 // ---------- 伺服器 ----------
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon' };
@@ -156,11 +174,12 @@ export async function startMock({ root, net = NET } = {}) {
         const res = await HANDLE(name, req, false); const body = Buffer.from(await res.arrayBuffer()); const h = {}; res.headers.forEach((v, k) => { h[k] = v; });
         return send(stream, hs, t0, res.status, h, body, first); }
       let f = path.join(root, 'web', decodeURIComponent(p.pathname)); if (p.pathname === '/' ) f = path.join(root, 'web/index.html');
-      if (!fs.existsSync(f) || fs.statSync(f).isDirectory()) { if (fs.existsSync(f + '.html')) f += '.html'; else return send(stream, hs, t0, 404, {}, Buffer.from('nf'), first); }
-      let body = fs.readFileSync(f); if (p.pathname === '/config.js') body = Buffer.from(body.toString().replace(/supabaseUrl: '[^']*'/, `supabaseUrl: '${SB}'`));
+      const vf = vfile(p.pathname); if (vf === null) return send(stream, hs, t0, 404, {}, Buffer.from('nf'), first);
+      if (vf === undefined) if (!fs.existsSync(f) || fs.statSync(f).isDirectory()) { if (fs.existsSync(f + '.html')) f += '.html'; else return send(stream, hs, t0, 404, {}, Buffer.from('nf'), first); }
+      let body = vf || fs.readFileSync(f); if (p.pathname === '/config.js') body = Buffer.from(body.toString().replace(/supabaseUrl: '[^']*'/, `supabaseUrl: '${SB}'`));
       const et = '"' + crypto.createHash('md5').update(body).digest('hex') + '"'; await sleep(net.stat);
       if (hs['if-none-match'] === et) return send(stream, hs, t0, 304, { etag: et, 'cache-control': 'no-cache' }, Buffer.alloc(0), first);
-      return send(stream, hs, t0, 200, { 'content-type': MIME[path.extname(f)] || 'application/octet-stream', etag: et, 'cache-control': 'no-cache' }, body, first);
+      return send(stream, hs, t0, 200, { 'content-type': MIME[path.extname(f)] || 'application/octet-stream', etag: et, 'cache-control': p.pathname.startsWith('/calc/') ? 'public, max-age=31536000, immutable' : 'no-cache' }, body, first); // /calc/：檔名帶雜湊，web/_headers 設長效
     } catch (e) { return send(stream, hs, t0, 500, {}, Buffer.from(String(e.stack)), first); }
   });
   const sbs = http2.createSecureServer(cert());

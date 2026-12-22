@@ -31,3 +31,12 @@
 - 設定：Supabase 建一個模擬帳號 → 跑最新的 `supabase/schema.sql` → 在 `paper_accounts` 填一列（模擬帳號、要複製持股的原帳號）。
 - 第一次執行會把原帳號的未賣持股與總資金複製到模擬帳號（現金＝總資金 − 持股成本），之後模擬帳號的持股會出現在它自己登入後的今日操作頁。
 - 紀錄：`paper_trades`（每筆買賣與原因）、`paper_orders`（等反彈的掛單）、`paper_equity`（每天總資產、加權指數）。每天的結果傳到原帳號綁定的 Telegram。
+
+## K 線在瀏覽器算（2026-12）
+Cloudflare 免費方案每次請求只有 10ms CPU，/api/lines 要 15～30ms，常被擋成 503。日 K／週 K 改在瀏覽器的 Web Worker 算，靜態檔不吃請求額度。
+- **計算只有一份**：`shared/linescore.js`（和它用到的 calc、adjust2、brkstate、sellsig、highbuy、forecast），伺服器 `functions/api/lines.js` 直接用，瀏覽器用打包檔 `web/calc/<雜湊>.js`。**改了 shared/ 的計算程式，commit 前要跑 `node tools/build_calc.mjs`**（要 esbuild），再跑 `node tools/test_calc_bundle.mjs`、`node tools/test_samecalc.mjs`（瀏覽器對伺服器逐位相同）。
+- **行情**：2025 以前 `web/hist/<代號>.json`；資料庫那一段由 `updater/recent.js` 變成 `web/hist/r/`（每檔一個，每月 12 日起收一次）和 `web/hist/t/`（256 個小檔，每天更新）；`t/_ver.json` 是版本，瀏覽器照它換快取。第一次（或資料庫較早的日子有修正）要手動跑 GitHub Actions「K 線靜態檔回補（手動）」。改了 `web/hist` 或 `web/hist/ev` 之後跑 `node updater/recent.js ver`（每日更新也會自動重算）。
+- **今天那一根**：`/api/livebar`（只轉 Yahoo 報價，約 0.5～1ms CPU）。
+- **退回**：缺檔、還沒回補、計算失敗 → 自動改用 `/api/lines`。全站切回：`web/linesapi.js` 的 `LOCAL_CALC` 改 `false`；自己的瀏覽器：網址加 `?calc=server`（切回來 `?calc=browser`）。
+- 公式檔登入後才載入、有壓縮，但它是公開的靜態檔，**只擋得住一般人**，懂技術的人找得到。
+- 目前用在 K 線圖、K 線圖彈窗、自選股；雷達、模擬投資、今日頁還是伺服器算。

@@ -1,0 +1,12 @@
+// 瀏覽器用的計算打包檔（web/calc/*.js）是不是和 shared/ 同步；分檔算法、靜態檔版本和每日更新那一份一致
+//   node tools/test_calc_bundle.mjs     不過就跑 node tools/build_calc.mjs
+import { check, sources } from './build_calc.mjs'; import { createRequire } from 'node:module'; import fs from 'node:fs'; import crypto from 'node:crypto'; import path from 'node:path';
+import { register } from 'node:module';
+register('data:text/javascript,' + encodeURIComponent(`import { readFile } from 'node:fs/promises'; export async function load(url, ctx, next) { if (url.endsWith('.json')) return { format: 'module', shortCircuit: true, source: 'export default ' + await readFile(new URL(url), 'utf8') }; return next(url, ctx); }`)); // node 直接 import .json 要多寫屬性，網站（Cloudflare、esbuild）不用
+const { shardOf, SH } = await import('../shared/calcstatic.js'); const F = createRequire(import.meta.url)('../updater/recentfmt.js'); let fails = 0; const ok = (c, m) => { console.log((c ? '  ✓ ' : '  ✗ ') + m); if (!c) fails++; };
+const c = check(); ok(c.ok, c.ok ? `web/${c.file} 和 shared/ 同步（${c.bytes} bytes）` : c.why + '（請跑 node tools/build_calc.mjs）');
+const S = sources().map(f => path.basename(f)); ok(['linescore.js', 'calc.js', 'adjust2.js', 'brkstate.js', 'sellsig.js', 'highbuy.js', 'forecast.js'].every(f => S.includes(f)), '買賣點、還原、三條線都用 shared/ 那一份：' + S.join('、')); ok(!S.includes('forecast_paths.json') && !S.includes('mentor.js') && !S.includes('doctor.js'), '類似例子走勢檔、把脈、導師沒有打包進去');
+ok(F.SH === SH && ['2330', '00631L', '0050', '6488', '910322', 't00'].every(x => F.shardOf(x) === shardOf(x)), '代號分檔算法兩邊相同');
+const lines = fs.readFileSync(new URL('../functions/api/lines.js', import.meta.url), 'utf8'); ok(/from '..\/..\/shared\/linescore.js'/.test(lines) && !/brkMachine|function brkCalc|compute\(/.test(lines), '/api/lines 沒有另外一份計算');
+const V = new URL('../web/hist/t/_ver.json', import.meta.url); if (fs.existsSync(V)) { const v = JSON.parse(fs.readFileSync(V, 'utf8')); const D = new URL('../web/hist/', import.meta.url).pathname, js = d => fs.readdirSync(d).filter(f => f.endsWith('.json')).map(f => path.join(d, f)); const h = crypto.createHash('sha1'); for (const f of js(D).filter(f => !path.basename(f).startsWith('_')).concat(js(D + 'ev')).sort()) { h.update(path.relative(D, f)); h.update(fs.readFileSync(f)); } ok(h.digest('hex').slice(0, 10) === v.h, 'hist／ev 的版本是最新的（不是就跑 node updater/recent.js ver）'); } else console.log('  － 還沒回補靜態檔（web/hist/t），略過版本檢查');
+console.log(fails ? `\n有 ${fails} 項沒過` : '\n全部通過'); process.exit(fails ? 1 : 0);

@@ -22,6 +22,7 @@ jobs:
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+      - run: node updater/recent.js ver # hist 變了：瀏覽器的本機快取要換新
       - run: |
           git config user.name "github-actions" && git config user.email "actions@users.noreply.github.com"
           git add web/hist && (git commit -qm "舊行情併入靜態檔（到 $(cat /tmp/arch_to)）" && git pull -q --rebase && git push -q || echo "沒有新的靜態資料")

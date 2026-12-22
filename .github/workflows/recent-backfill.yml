@@ -1,0 +1,25 @@
+name: K 線靜態檔回補（手動）
+# 把資料庫裡的日線匯出成 web/hist/r、web/hist/t（瀏覽器自己算 K 線用）。只讀資料庫、不寫資料庫。
+# 第一次上線時按一次；之後每日更新會自己接下去。資料庫比較早的日子有修正時，再按一次。
+on:
+  workflow_dispatch: {}
+permissions:
+  contents: write
+concurrency: { group: daily-update, cancel-in-progress: false }
+jobs:
+  backfill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - run: node updater/recent.js backfill
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+      - run: |
+          git config user.name "gumai-bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add web/hist/r web/hist/t
+          if git diff --cached --quiet; then echo "沒有變更"; else git commit -qm "K 線靜態檔：回補（到 $(node -p "require('./web/hist/t/_ver.json').to")）" && git pull -q --rebase && git push -q; fi

@@ -6,9 +6,10 @@
 import { chromium } from '/opt/npm-tools/node_modules/playwright/index.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
-import { startMock, SESSION_INIT, WATCH, series, SITE } from './mock.mjs';
+import { startMock, SESSION_INIT, WATCH, series, SITE, STATIC } from './mock.mjs';
 const root = path.resolve(process.argv[2] || process.cwd()), OUT = process.argv[3] || '/tmp/highwarn';
 fs.mkdirSync(OUT, { recursive: true });
+STATIC.on = false; // 這支測試改的是伺服器回應（brk.hi），所以走「退回伺服器算」那條路
 const m = await startMock({ root, net: { rtt: 2, bw: 1e9, lines: { cold: 5, hot: 2 }, sb: 2, sbBig: 2, stat: 1, api: 2 } });
 let fails = 0; const ok = (c, msg) => { console.log((c ? '  ✓ ' : '  ✗ ') + msg); if (!c) fails++; };
 

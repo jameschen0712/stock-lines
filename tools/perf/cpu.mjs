@@ -33,6 +33,8 @@ await scen('brkbatch full=1 n=61 12 檔（邊緣沒快取）', async () => { E.c
 await scen('brkbatch full=1 n=61 12 檔（邊緣全命中）', async () => E.call('brkbatch', 'full=1&n=61&codes=' + WATCH.slice(0, 12).join(',')), 3);
 await scen('wlive 51 檔（輪詢，isolate 暖，報價有變）', async i => { E.bumpQuotes(); return E.call('wlive', 'codes=' + WATCH.join(',')); });
 await scen('wlive 51 檔（輪詢，isolate 暖，報價沒變）', async () => E.call('wlive', 'codes=' + WATCH.join(',')));
+{ const l = E.days.at(-1), LB = c => E.call('livebar', `l=${l}&codes=${c.join(',')}`); await E.call('livebar', `l=${l}&codes=2330`).then(async r => { if (r.status >= 500 && /onRequestGet/.test(r.body)) return; // 舊版沒有這支
+  await scen('livebar 1 檔（瀏覽器自己算時的即時那一根；邊緣沒快取）', async () => { E.clearCache(); return LB(['2330']); }); await scen('livebar 5 檔（這一檔＋前後各 2 檔）', async () => { E.clearCache(); return LB(WATCH.slice(0, 5)); }); await scen('livebar 50 檔（自選股）', async () => { E.clearCache(); return LB(WATCH.slice(0, 50)); }); }); }
 await scen('quotes 51 檔', async () => { E.clearCache(); return E.call('quotes', 'codes=' + WATCH.join(',')); });
 await scen('livescan 約 500 檔（邊緣沒快取）', async () => { E.clearCache(); return E.call('livescan', ''); });
 await scen('pulse 12 檔持股', async () => { E.clearCache(); return E.call('pulse', ''); }, 3);
@@ -40,6 +42,7 @@ await scen('ver', async () => E.call('ver', ''), 3);
 // 冷 isolate（模組重新載入：記憶體快取是空的、程式還沒被 JIT 最佳化），放最後（重新載入會讓前面的暖身失效）
 for (const c of [...LONG, '6488']) await scen(`lines 日K n=61 z=1 ${c}（冷 isolate）`, async () => { cold(); return E.call('lines', `code=${c}&tf=d&n=61&z=1`); }, RUNS, 0);
 await scen('wlive 51 檔（冷 isolate、邊緣沒快取：第一次）', async () => { cold(); return E.call('wlive', 'codes=' + WATCH.join(',')); }, 2, 0);
+await scen('livebar 1 檔（冷 isolate）', async () => { cold(); return E.call('livebar', `l=${E.days.at(-1)}&codes=2330`); }, RUNS, 0);
 console.log('\n| 情境 | 最小 | 中位數 | 最大 | 子請求 /api CPU | 子請求數 | 狀態 |\n|---|---|---|---|---|---|---|');
 for (const r of OUT) console.log(`| ${r.情境} | ${r.最小} | ${r['CPU ms（中位數）']} | ${r.最大} | ${r['子請求 /api CPU']} | ${r.子請求數} | ${r.狀態} |`);
 process.exit(0);

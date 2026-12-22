@@ -11,9 +11,10 @@
   const now = () => { const t = new Date(Date.now() + 8 * 3600e3).toISOString(); return { date: t.slice(0, 10), hm: t.slice(11, 16), dow: new Date(Date.now() + 8 * 3600e3).getUTCDay() }; };
   const RN = { A: '強勢股急殺', B: '超跌跳空', P: '恐慌反轉日' };
 
-  async function boot() { const { data } = await sb.auth.getSession(); if (!data.session) { $('#login').classList.remove('hidden'); return; } $('#login').classList.add('hidden'); $('#app').classList.remove('hidden'); start(); }
+  async function boot() { const { data } = await sb.auth.getSession(); if (!data.session) { $('#login').classList.remove('hidden'); return; } $('#login').classList.add('hidden'); $('#app').classList.remove('hidden'); start((data.session.user || {}).id || ''); }
   $('#loginForm').addEventListener('submit', async e => { e.preventDefault(); const { error } = await sb.auth.signInWithPassword({ email: (v => v.includes('@') ? v : v + '@gumai.tw')($('#email').value.trim()), password: $('#password').value }); if (error) { $('#loginErr').textContent = '帳號或密碼不正確'; return; } boot(); });
-  $('#logout').addEventListener('click', async () => { await sb.auth.signOut(); location.reload(); });
+  $('#logout').addEventListener('click', async () => { try { localStorage.removeItem('wsnap'); } catch (e) {} await sb.auth.signOut(); location.reload(); });
+  LinesAPI.local = true; // 日 K 在瀏覽器自己算（算不出來自動改問伺服器，見 linesapi.js）
 
   let STARS = {};
   const STARN = ['趨勢線', '資金線', '動能線'];
@@ -25,10 +26,12 @@
   const nUp = code => (STARS[code] || []).filter(v => v > 0).length;
   const wUp = code => Array.isArray(WSTARS[code]) ? WSTARS[code].filter(v => v > 0).length : -1;
   // 每檔讀一次日 K（最後 61 根＋買賣點 brk）：三顆星、週三線、買賣點標籤都從這一份來；盤中每 5 分鐘重讀目前這一組（見 bsTimer）
-  async function loadStars(only) { const codes = only || W.map(w => w.code);
+  //   在瀏覽器裡算（LinesAPI.batch：靜態行情檔＋一次即時報價）；算不出來的那幾檔才問伺服器（/api/brkbatch）
+  async function loadStars(only) { let codes = only || W.map(w => w.code);
     const use = (c, J) => { if (J.L) { STARS[c] = [J.L.trend.at(-1), J.L.flow.at(-1), J.L.mom.at(-1)]; { const n = J.brk && J.brk.wnow; WSTARS[c] = !n ? null : n.na ? 'na' : [n.t, n.f, n.m]; } refFromRows(c, J); BS[c] = window.WatchBS ? WatchBS.prep(J, now().hm) : null; BSAT[c] = Date.now(); patchSoon(); } };
     // 一次問伺服器一批（/api/brkbatch?full=1：每檔就是和 /api/lines?tf=d&n=61 一模一樣的回應），同時最多 3 批；批次讀不到就退回逐檔讀
     const one = async c => { try { use(c, await LinesAPI(sb, c, { tf: 'd', n: 61 })); } catch (e) {} };
+    if (LinesAPI.batch) codes = await LinesAPI.batch(sb, codes, { tf: 'd', n: 61 }, (c, J, x) => { if (x && !x.final && STARS[c]) return; use(c, J); }, codes.some(c => !STARS[c])); // 第一次：先用到最近收盤的，即時的隨後補上
     const parts = []; for (let i = 0; i < codes.length; i += 12) parts.push(codes.slice(i, i + 12)); let k = 0;
     await Promise.all([0, 1, 2].map(async () => { while (k < parts.length) { const L = parts[k++]; let j = null;
       try { const r = await authFetch(sb, '/api/brkbatch?full=1&n=61&codes=' + L.join(',')); if (r.ok) j = await r.json(); } catch (e) { }
@@ -371,9 +374,9 @@
 
   const emptyMsg = () => `<p class="muted">${MULTI && GROUPS.length > 1 ? `「${esc(CUR)}」還沒有股票` : '還沒有自選股'}。在上面輸入代號或名稱加入，例如 2330。</p>`;
   async function reload() {
-    MULTI = await WG.detect(sb);
-    const { data, error } = await sb.from('watchlist').select('*').order('created_at'); if (error) throw error; ALL = data || [];
-    if (MULTI) { if (SAVED === undefined) { SAVED = await WG.loadSaved(sb); GROUPS = SAVED || []; } GROUPS = WG.groupsFrom(ALL, GROUPS); } // 第一次用存起來的順序，之後用畫面上的（新增、改名、刪除都會先改 GROUPS）
+    const [mu, { data, error }, sv] = await Promise.all([WG.detect(sb), sb.from('watchlist').select('*').order('created_at'), SAVED === undefined ? WG.loadSaved(sb) : null]); // 三個互不相干，一起讀
+    MULTI = mu; if (error) throw error; ALL = data || [];
+    if (MULTI) { if (SAVED === undefined) { SAVED = sv; GROUPS = SAVED || []; } GROUPS = WG.groupsFrom(ALL, GROUPS); } // 第一次用存起來的順序，之後用畫面上的（新增、改名、刪除都會先改 GROUPS）
     else { ALL.forEach(r => { r.grp = DEF; }); GROUPS = [DEF]; }
     if (!GROUPS.includes(CUR)) { CUR = GROUPS[0]; loadPrefs(); }
     W = ALL.filter(r => r.grp === CUR);
@@ -422,18 +425,34 @@
   function bsTimer() { if (document.hidden || !W.length) return; patchList(); bsPaintK(); // 時段換了（例如 09:00 開盤、13:30 收盤）標籤文字跟著變
     const due = W.map(w => w.code).filter(bsDue); if (!due.length || BSBUSY) return; BSBUSY = true; loadStars(due).finally(() => { BSBUSY = false; }); }
   let LIVE = null;
-  async function quotes(only) { const codes = only || W.map(w => w.code); if (!codes.length) return; try { const r = await authFetch(sb, '/api/quotes?codes=' + codes.join(',')); const j = await r.json(); Q = { ...Q, ...(j.quotes || {}) }; QAT = j.at ? new Date(j.at).toLocaleTimeString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false }) : ''; } catch (e) { QAT = '讀取失敗'; } }
-  async function start() {
-    try {
-      const [st, pl] = await Promise.all([cachedStocks(() => all(() => sb.from('stocks').select('code,name,market').order('code'))).catch(() => []), sb.from('daily_plan_public').select('d,swing:data->swing,buys:data->buys').order('d', { ascending: false }).limit(10)]);
-      STOCKS = st; PLANS = (pl.data || []); await reload(); await quotes(); render();
-      BSBUSY = true; loadStars().finally(() => { BSBUSY = false; });
+  async function quotes(only) { const codes = only || W.map(w => w.code); if (!codes.length) return; try { const r = await authFetch(sb, '/api/quotes?codes=' + codes.join(',')); const j = await r.json(); if (!r.ok || !j.quotes) throw new Error(j.error || r.status); Q = { ...Q, ...j.quotes }; if (STALE) { STALE = ''; staleUI(); } QAT = j.at ? new Date(j.at).toLocaleTimeString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false }) : ''; } catch (e) { QAT = '讀取失敗' + (STALE ? `（畫面是 ${STALE} 的價格）` : ''); } }
+  // 上次看到的清單和價格（只存在這台裝置、登出就清掉）：再打開時先畫出來並變淡、標明時間，背景更新
+  let STALE = ''; const staleUI = () => { for (const s of ['#ll', '#wl']) { const e = $(s); if (e) e.style.opacity = STALE ? '.55' : ''; } };
+  let UID = '', SNAPT = 0;
+  function snapSave(force) { if (!UID || STALE || !ALL.length || (!force && Date.now() - SNAPT < 20e3)) return; SNAPT = Date.now(); const pick = M => Object.fromEntries(ALL.filter(r => M[r.code]).map(r => [r.code, M[r.code]])); const t = now();
+    try { localStorage.setItem('wsnap', JSON.stringify({ v: 1, u: UID, t: Date.now(), lab: `${+t.date.slice(5, 7)}/${+t.date.slice(8)} ${String(QAT).slice(0, 5)}`, ALL, GROUPS, MULTI, Q: pick(Q), S: pick(STARS), WS: pick(WSTARS) })); } catch (e) {} }
+  function snapLoad() { try { const s = JSON.parse(localStorage.getItem('wsnap')); if (!s || s.v !== 1 || s.u !== UID || !(Date.now() - s.t < 7 * 864e5)) return false;
+      ALL = s.ALL; GROUPS = s.GROUPS; MULTI = s.MULTI; if (!GROUPS.includes(CUR)) return false; W = ALL.filter(r => r.grp === CUR); Q = s.Q; Object.assign(STARS, s.S); Object.assign(WSTARS, s.WS); STALE = s.lab; QAT = `${s.lab}（上次看的，更新中…）`; return W.length > 0; } catch (e) { return false; } }
+  async function start(uid) {
+    try { UID = uid; const had = snapLoad(); if (had) { render(); staleUI(); } if (LinesAPI.warm) LinesAPI.warm();
+      // 股票清單（搜尋用）、最近的計畫（標籤用）不擋清單：讀到了再補
+      cachedStocks(() => all(() => sb.from('stocks').select('code,name,market').order('code'))).then(st => { STOCKS = st; }, () => { });
+      const plP = sb.from('daily_plan_public').select('d,swing:data->swing,buys:data->buys').order('d', { ascending: false }).limit(10).then(pl => { PLANS = pl.data || []; }, () => { });
+      const q0 = had ? quotes() : null; // 上次的清單多半沒變：報價和清單一起問
+      await reload(); if (!had) render(); else if (STALE) { render(); staleUI(); }
+      if (q0) await q0; const miss = W.map(w => w.code).filter(c => !Q[c] || STALE); if (miss.length) await quotes(miss); render(); staleUI(); plP.then(() => { if (PLANS.some(p => (p.swing || []).length || (p.buys || []).length)) render(); });
+      BSBUSY = true; loadStars().finally(() => { BSBUSY = false; snapSave(true); });
       // 停在這頁就持續更新：盤中每 3 秒向伺服器要一次「價格＋三顆星＋今天這根 K 棒」，三樣同時更新
       //   （伺服器那邊的報價 2 秒才更新一次；以前每秒問，一個分頁一天就用掉約 1.6 萬次免費請求額度）；讀不到就隔久一點再試（6、12、24…最多 60 秒）
       const mkt = () => { const t = now(); return t.dow > 0 && t.dow < 6 && t.hm >= '08:59' && t.hm < '13:36'; };
-      let busy = false, tick = 0, failN = 0, nextAt = 0;
+      let busy = false, tick = 0, failN = 0, nextAt = 0; const TAB = LiveTab('sl-wlive-' + UID, { codes: () => W.map(w => w.code), got: j => use(j) }); // 開好幾個分頁時只有一個去問（livetab.js）
       async function live(force) { if (busy || document.hidden || !(mkt() || force === true) || !W.length) return; if (force !== true && Date.now() < nextAt) return; busy = true; nextAt = Date.now() + 2900;
-        try { const r = await authFetch(sb, '/api/wlive?codes=' + W.map(w => w.code).join(',')); const j = await r.json(); if (!r.ok || j.error) throw new Error(j.error);
+        try { if (force !== true && !TAB.turn()) { failN = 0; return; } // 別的分頁在問：等它分過來
+          const codes = TAB.codes(), r = await authFetch(sb, '/api/wlive?codes=' + codes.slice(0, 60).join(',')); const j = await r.json(); if (!r.ok || j.error) throw new Error(j.error);
+          for (let i = 60; i < codes.length; i += 60) { const r2 = await authFetch(sb, '/api/wlive?codes=' + codes.slice(i, i + 60).join(',')).catch(() => null), k = r2 && r2.ok ? await r2.json().catch(() => null) : null; if (k) { Object.assign(j.q, k.q); Object.assign(j.s, k.s); } } // 一次最多 60 檔
+          TAB.send(j); use(j); failN = 0;
+        } catch (e) { failN++; nextAt = Date.now() + Math.min(60e3, 3e3 * 2 ** failN); /* 失敗：等久一點再試，不要一直打 */ } finally { busy = false; } }
+      function use(j) { if (STALE && Object.keys(j.q || {}).length) { STALE = ''; staleUI(); }
           for (const [c, q] of Object.entries(j.q || {})) Q[c] = { ...(Q[c] || {}), ...q, traded: q.price != null };
           for (const [c, x] of Object.entries(j.s || {})) { STARS[c] = [x.trend, x.flow, x.mom]; LV[c] = { d: x.d, state: x.state, g: x.g, f: x.f }; REF[c] = { ...(REF[c] || {}), state: x.state, ...(x.yh != null ? { yh: x.yh, yl: x.yl, h20: x.h20 } : {}) }; }
           // liveErr：這一秒完全讀不到報價（畫面保留原本的數字）；stale：拿到的是稍早的報價，時間顯示那份報價抓到的時間
@@ -445,8 +464,7 @@
             if (seen && m._last !== key) { m._last = key; MiniChart.live(m, x); } });
           // 分 K 每分鐘重讀一次（分 K 的棒子要照時間切，交給伺服器）
           if (WTF !== 'd' && ++tick % 20 === 0) document.querySelectorAll('.buyc.open').forEach(c => MiniChart(sb, c.dataset.code, c.querySelector('.mini'), PLANS, WTF, true));
-          failN = 0;
-        } catch (e) { failN++; nextAt = Date.now() + Math.min(60e3, 3e3 * 2 ** failN); /* 失敗：等久一點再試，不要一直打 */ } finally { busy = false; } }
+          snapSave(); }
       LIVE = live; setInterval(live, 1000); live(true); setInterval(sparkSweep, 15000); setInterval(bsTimer, 15000); document.addEventListener('visibilitychange', bsTimer); addEventListener('scroll', () => document.querySelectorAll('.buyc.open .mini').forEach(m => { m._last = ''; }), { passive: true });
       document.addEventListener('visibilitychange', live);
     } catch (e) { $('#status').innerHTML = `<span class="err">讀取失敗：${esc(e.message || e)}</span>`; }

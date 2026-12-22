@@ -10,7 +10,7 @@ const [root, dataRoot, mode] = process.argv.slice(2);
 export const CODES = JSON.parse(fs.readFileSync(new URL('./samecodes.json', import.meta.url), 'utf8'));
 const T = { session: '2026-12-22T10:30', after: '2026-12-22T20:00', yfail: '2026-12-22T10:30', until: '2026-12-20T15:00', pre: '2026-12-22T08:30' }[mode];
 clock.set(T);
-const E = await setup(root, { syn: CODES.syn, evToday: CODES.evToday });
+const E = await setup(root, { syn: CODES.syn, evToday: CODES.evToday, pre: CODES.pre });
 if (mode === 'yfail') E.YFAIL.on = true;
 const all = [...new Set(Object.values(CODES).flat())];
 const out = (k, r) => process.stdout.write(JSON.stringify([k, r.status, r.body]) + '\n');

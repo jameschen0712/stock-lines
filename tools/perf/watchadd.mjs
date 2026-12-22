@@ -110,7 +110,7 @@ for (const WD of [375, 1280]) {
     await p.goto(`${SITE}/watch.html`); await p.waitForSelector('#ll .lrow'); await p.waitForTimeout(800);
     await p.evaluate(() => { window.__mark = 1; }); const n0 = (await p.$$('#ll .lrow')).length;
     const c0 = await p.$eval('#ll .lrow', e => e.dataset.code); await (WD < 600 ? p.tap(`#ll .lrow[data-code="${c0}"] .lnm`) : p.click(`#ll .lrow[data-code="${c0}"] .lnm`));
-    let f = await ready(p, c0); ok(!!f && /★ 自選股1/.test(await f.textContent('[data-wa-chart]')), `彈窗 ${c0}：${f ? await f.textContent('[data-wa-chart]') : '—'}`);
+    let f = await ready(p, c0); if (f) await f.waitForFunction(() => { const b = document.querySelector('[data-wa-chart]'); return b && b.textContent !== '☆ 自選股'; }, null, { timeout: 5000 }).catch(() => { }); /* 圖比自選股清單先到 */ ok(!!f && /★ 自選股1/.test(await f.textContent('[data-wa-chart]')), `彈窗 ${c0}：${f ? await f.textContent('[data-wa-chart]') : '—'}`);
     // 在彈窗裡換到不在清單的股票（#代號），加入自選股1
     const nc = WATCH[10]; await f.evaluate(c => { location.hash = c; }, nc); f = await ready(p, nc); ok(!!f && /☆/.test(await f.textContent('[data-wa-chart]')), `換到 ${nc}：☆（不在自選股）`);
     await f.click('[data-wa-chart]'); await f.click('.wapop [data-wag="0"]'); await p.waitForTimeout(1200);

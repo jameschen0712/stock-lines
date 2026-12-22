@@ -73,13 +73,14 @@
   }
 
   // ---------- 畫面 ----------
+  // 還不知道有沒有加過（清單讀取中，圖現在比清單先到）：先寫中性的「☆ 自選股」，不要說成還沒加
   function chartBtn(code, name) { if (!SB) return ''; load(); const on = groupsOf(code).length > 0;
-    return `<button type="button" class="wachart${on ? ' on' : ''}" data-wa-chart="${esc(code)}" data-wan="${esc(name || '')}" aria-haspopup="menu" title="加入或移除自選股（可選分頁）">${esc(S ? label(code) : '☆ 加入自選股')}</button>`; }
+    return `<button type="button" class="wachart${on ? ' on' : ''}" data-wa-chart="${esc(code)}" data-wan="${esc(name || '')}" aria-haspopup="menu" title="加入或移除自選股（可選分頁）">${esc(S ? label(code) : '☆ 自選股')}</button>`; }
   const tipOf = gs => gs.length ? `已在 ${gs.join('、')}（點一下管理）` : '點一下加入自選股；長按或右鍵選分頁';
   function rowStar(code, name) { if (!SB) return ''; load(); const gs = groupsOf(code), on = gs.length > 0;
     return `<span class="wa"><button type="button" class="wa-s${on ? ' on' : ''}" data-wa="${esc(code)}" data-wan="${esc(name || '')}" aria-label="${esc(on ? '已在自選股：' + gs.join('、') : '加入自選股')}" title="${esc(tipOf(gs))}"></button><button type="button" class="wa-m" data-wa-m="${esc(code)}" data-wan="${esc(name || '')}" aria-label="選擇自選股分頁" title="選擇自選股分頁"></button></span>`; }
   function paint(root) { root = root || document; if (!root.querySelectorAll) return;
-    root.querySelectorAll('[data-wa-chart]').forEach(b => { const c = b.dataset.waChart, t = S ? label(c) : '☆ 加入自選股', on = groupsOf(c).length > 0; if (b.textContent !== t) b.textContent = t; b.classList.toggle('on', on); });
+    root.querySelectorAll('[data-wa-chart]').forEach(b => { const c = b.dataset.waChart, t = S ? label(c) : '☆ 自選股', on = groupsOf(c).length > 0; if (b.textContent !== t) b.textContent = t; b.classList.toggle('on', on); });
     root.querySelectorAll('[data-wa]').forEach(b => { const c = b.dataset.wa, gs = groupsOf(c), on = gs.length > 0; b.classList.toggle('on', on);
       b.setAttribute('aria-label', on ? '已在自選股：' + gs.join('、') : '加入自選股'); b.title = tipOf(gs); }); }
 

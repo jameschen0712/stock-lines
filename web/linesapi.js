@@ -6,7 +6,7 @@
 // 傳輸用精簡格式（z=1，約原本的 1/4 大小），收到後在這裡還原成原本的 J.rows、J.L、J.idx，其他檔案照舊使用
 (function (G) {
   const LOCAL_CALC = true; // 總開關：false＝全部用伺服器的 /api/lines
-  const CALC_FILE = 'calc/92b604df8a48.js'; // tools/build_calc.mjs 會改這一行，不要手動改
+  const CALC_FILE = 'calc/8b2417e3987b.js'; // tools/build_calc.mjs 會改這一行，不要手動改
   const r2 = v => Number.isFinite(v) ? Math.round(v * 100) / 100 : null; // 和伺服器的 r2 同一個算式
   function un(c) {
     if (Array.isArray(c) || c == null || typeof c !== 'object') return c;
@@ -92,7 +92,7 @@
       W.onmessage = e => { const w = wait.get(e.data.id); if (!w) return; wait.delete(e.data.id); clearTimeout(w.t); w.ok(e.data); }; W.onerror = e => { if (e.preventDefault) e.preventDefault(); off = Date.now() + 600e3; die('計算程式載入失敗'); }; return W; }
     const post = (op, a) => new Promise((ok, no) => { const id = ++seq, w = worker(); wait.set(id, { ok, no, t: setTimeout(() => { wait.delete(id); no(new Error('計算逾時')); }, 15e3) }); w.postMessage({ id, op, a }); });
     // ---- 靜態檔版本（hist/t/_ver.json，約 150 bytes，每次開頁確認一次）----
-    const okM = m => m && m.v === 1 && m.sh === 64 && m.h && m.r && m.t && m.to && m.R ? m : null; const vk = m => m.h + '.' + m.r + '.' + m.t;
+    const okM = m => m && m.v === 1 && m.sh === 256 && m.h && m.r && m.t && m.to && m.R ? m : null; const vk = m => m.h + '.' + m.r + '.' + m.t;
     let M = null, Mat = 0, Mp = null; const M0 = okM(LS.get('lcVer'));
     function ver(force) { if (M && !force && Date.now() - Mat < (M.to >= expected() ? 1800e3 : 300e3)) return Promise.resolve(M);
       return Mp || (Mp = (async () => { try { const r = await fetch('hist/t/_ver.json', { cache: 'no-cache' }); const m = r.ok && /json/.test(r.headers.get('content-type') || '') ? okM(await r.json()) : null;
@@ -118,7 +118,7 @@
     const okLv = (lv, meta, m) => lv.to === m.to && (lv.rng === rngOf(meta, m) || (!lv.rng && meta.last === m.to && lv.t0 && meta.first <= lv.t0));
     // ---- 算好的結果（最近 60 份）----
     const RES = new Map(); const put = (k, e) => { RES.delete(k); RES.set(k, e); if (RES.size > 60) RES.delete(RES.keys().next().value); return e; };
-    const fresh = e => e && e.final && M && e.vk === vk(M) && Date.now() - e.t < (e.live ? e.ttl : 1800e3) && (e.live || !may(M));
+    const fresh = e => !!e && e.final && M && e.vk === vk(M) && Date.now() - e.t < (e.live ? e.ttl : 1800e3) && (!!e.live || !may(M));
     const take = e => { const j = fromCols(e.r); return e.err ? { ...j, liveErr: e.err } : j; };
     const info = e => ({ final: !!e.final, to: e.meta.last, at: e.at || null, live: !!e.live, name: e.meta.name, market: e.meta.market });
     async function one(code, tf, n, m, lv) { const x = await post('calc', { code, tf, n, M: m, live: lv ? lv.v : null }); if (x.err && !x.meta) throw Object.assign(new Error(x.err), { local: x.local }); return x; }

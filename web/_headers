@@ -6,3 +6,7 @@
   Cache-Control: no-cache
 /
   Cache-Control: no-cache
+# K 線計算的打包檔：檔名帶內容雜湊，內容變檔名就變，可以長期快取（! 先拿掉上面 /*.js 的 no-cache）
+/calc/*
+  ! Cache-Control
+  Cache-Control: public, max-age=31536000, immutable

@@ -24,4 +24,6 @@ for (const mode of ['session', 'after', 'yfail', 'pre', 'until']) {
   console.log(`${ok ? '  ✓' : '  ✗'} ${mode}：${same}／${A.length} 個回應逐字相同（狀態 ${JSON.stringify(st)}）${bad.length ? ' 不同：' + bad.slice(0, 8).join('、') : ''}`);
 }
 fs.rmSync(OLD, { recursive: true, force: true });
+// 瀏覽器自己算的（web/linesapi.js＋web/calc/*.js）對伺服器 /api/lines：同樣 50 檔 × 盤中／特殊情況／收盤後／Yahoo 讀不到／盤前／晚上／週末，日 K、週 K 逐位相同
+console.log('瀏覽器 對 伺服器'); try { process.stdout.write(execFileSync(process.execPath, ['--import', path.join(ROOT, 'tools/perf/fakeclock.mjs'), path.join(ROOT, 'tools/test_browsercalc.mjs')], { encoding: 'utf8', maxBuffer: 1 << 28 })); } catch (e) { fails++; process.stdout.write(e.stdout || String(e)); }
 console.log(fails ? `\n${fails} 個情境不同` : `\n全部通過（共 ${n} 個回應）`); process.exit(fails ? 1 : 0);

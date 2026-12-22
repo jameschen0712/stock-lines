@@ -7,7 +7,7 @@ export function makeEngine(load) {
   async function base(code, M) {
     const done = vk(M) + '|' + code; if (BASE.has(done)) return BASE.get(done); const key = done + (M.local ? '~' : ''); if (BASE.has(key)) return BASE.get(key); // M.local：只用本機快取（先畫上次看過的），沒有就算了，不能讓正常的讀取接到它的失敗
     const p = (async () => { const sh = shardOf(code);
-      const T = load('t', sh, M), known = await Promise.race([T, null]); // 分檔已經在手上：照旗標只讀有的檔；還沒有就一起讀（少等一趟）
+      const T = load('t', sh, M), known = await (M.local ? T : Promise.race([T, new Promise(f => setTimeout(f, 12, null))])); // 分檔在手上或在本機快取（幾毫秒就到）：照旗標只讀有的檔；要從網路拿就不等它、一起讀（少等一趟）
       const f = known ? known.f[code] : 7; if (known && f == null) throw new Error('靜態檔沒有這一檔');
       const [tail, ix, r, hist, ev] = await Promise.all([T, load('ix', '_ix', M), f & 1 ? load('r', code, M) : null, f & 2 ? load('h', code, M) : null, f & 4 ? load('ev', code, M) : null]);
       if (!tail) throw new Error('沒有靜態檔'); if (tail.to !== M.to || tail.R !== M.R) throw new Error('靜態檔版本不合');

@@ -15,7 +15,7 @@ function load(kind, code, M) {
     if (!r.ok) throw new Error('靜態檔 ' + r.status); const t = await r.text(), j = JSON.parse(t);
     if (C) (async () => { try { const u = url.split('?')[0]; await C.delete(u, { ignoreSearch: true }); await C.put(url, new Response(t, { headers: { 'Content-Type': 'application/json' } })); if (++puts % 60 === 1) trim(C); } catch (e) { } })();
     return j; })();
-  if ((kind === 't' || kind === 'ix') && !M.local) { MEM.set(url, p); if (MEM.size > 80) MEM.delete(MEM.keys().next().value); p.catch(() => MEM.delete(url)); }
+  if ((kind === 't' || kind === 'ix') && !M.local) { MEM.set(url, p); if (MEM.size > 260) MEM.delete(MEM.keys().next().value); p.catch(() => MEM.delete(url)); }
   return p; }
 const E = makeEngine(load);
 self.onmessage = async e => { const { id, op, a } = e.data;

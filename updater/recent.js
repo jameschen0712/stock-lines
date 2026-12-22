@@ -1,8 +1,8 @@
 // 把資料庫裡最近一年多的日線變成靜態檔（瀏覽器自己算 K 線用；格式見 updater/recentfmt.js）。只讀資料庫，不寫
 //   node updater/recent.js backfill          整批重做（第一次、或資料庫較早的日子有修正時；GitHub Actions「K 線靜態檔回補」手動按）
-//   node updater/recent.js daily             每日更新：只重寫 t/ 的 64 個小檔；每月 12 日起把上個月收進 r/。還沒 backfill 過就什麼都不做
+//   node updater/recent.js daily             每日更新：只重寫 t/ 的 256 個小檔；每月 12 日起把上個月收進 r/。還沒 backfill 過就什麼都不做
 //   node updater/recent.js ver               不連資料庫，只重算 hist／ev 改過之後的版本（搬舊行情、改除權息表之後用）
-// 檔案怎麼分（2026-12 量過，見 README「K 線在瀏覽器算」）：每檔一個 r/（一個月才動一次）＋每天只動 64 個小檔，瀏覽器開一檔多 2 個小請求，repo 一年約多幾十 MB
+// 檔案怎麼分（2026-12 量過，見 README「K 線在瀏覽器算」）：每檔一個 r/（一個月才動一次）＋每天只動 256 個小檔，瀏覽器開一檔多 2 個小請求，repo 整理後一年約多 30 MB
 const fs = require('fs'), path = require('path'), crypto = require('crypto'); const F = require('./recentfmt');
 const DIR = process.env.HIST_DIR || path.join(__dirname, '..', 'web', 'hist'), R_ = path.join(DIR, 'r'), T_ = path.join(DIR, 't'), VER = path.join(T_, '_ver.json');
 const day = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10), back = x => { const s = String(x).padStart(6, '0'); return `20${s.slice(0, 2)}-${s.slice(2, 4)}-${s.slice(4)}`; };

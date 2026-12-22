@@ -47,6 +47,7 @@
     try { const r = await authFetch(sb, '/api/chart?code=' + encodeURIComponent(code)); return r.ok ? r.json() : null; } catch (e) { return null; }
   }
 
+  if (sb) try { if (Object.keys(localStorage).some(k => /^sb-.*-auth-token$/.test(k))) LinesAPI.warm(); } catch (e) { } // 這台裝置登入過：確認登入的同時先把計算程式準備好
   LinesAPI.local = true; // 日 K／週 K 在瀏覽器自己算（算不出來自動改問伺服器，見 linesapi.js）
 
   // ---------- 登入 ----------

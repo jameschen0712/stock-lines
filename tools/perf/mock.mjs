@@ -121,6 +121,7 @@ globalThis.caches = { default: {
 const TO = DAYS.at(-1), R_ = RF.cutR(TO), DB_FROM = '2025-08-01', HIST_TO = '2025-12-31'; const VF = new Map(); let TAIL = null;
 export const STATIC = { on: true, miss: null, ver: 1 }; // on:false＝還沒回補（整組 404）；miss(path)＝這個檔讀不到；ver 改了＝有新資料
 function vfile(p) {
+  if (p.startsWith('/calc/') && STATIC.miss && STATIC.miss(p)) return null;
   const M = p.match(/^\/hist\/(r\/|t\/|ev\/|)([0-9A-Za-z_]+)\.json$/); if (!M) return undefined; const [, dir, k] = M;
   if (dir === '' && (k.startsWith('_') || !KNOWN.has(k))) return undefined; if (!STATIC.on && dir !== '') return null; if (STATIC.miss && STATIC.miss(p)) return null;
   const key = p + '|' + (dir === 't/' ? STATIC.ver : ''); if (VF.has(key)) return VF.get(key); let o = null; const raw = rows => rows.map(r => ({ ...r }));
@@ -178,7 +179,7 @@ export async function startMock({ root, net = NET } = {}) {
       let body = vf || fs.readFileSync(f); if (p.pathname === '/config.js') body = Buffer.from(body.toString().replace(/supabaseUrl: '[^']*'/, `supabaseUrl: '${SB}'`));
       const et = '"' + crypto.createHash('md5').update(body).digest('hex') + '"'; await sleep(net.stat);
       if (hs['if-none-match'] === et) return send(stream, hs, t0, 304, { etag: et, 'cache-control': 'no-cache' }, Buffer.alloc(0), first);
-      return send(stream, hs, t0, 200, { 'content-type': MIME[path.extname(f)] || 'application/octet-stream', etag: et, 'cache-control': 'no-cache' }, body, first);
+      return send(stream, hs, t0, 200, { 'content-type': MIME[path.extname(f)] || 'application/octet-stream', etag: et, 'cache-control': p.pathname.startsWith('/calc/') ? 'public, max-age=31536000, immutable' : 'no-cache' }, body, first); // /calc/：檔名帶雜湊，web/_headers 設長效
     } catch (e) { return send(stream, hs, t0, 500, {}, Buffer.from(String(e.stack)), first); }
   });
   const sbs = http2.createSecureServer(cert());

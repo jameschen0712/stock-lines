@@ -67,9 +67,10 @@ function compute(rows) {
 
 
 // 日 K（adjust 之後的）併成週 K（fa 取那一週最後一天的）：K 線圖的週線、週三線，以及每日更新的「新買點週三線」共用
-function weekly(rows) { const out = []; let w = null, key = '';
-  for (const r of rows) { const t = new Date(r.d + 'T00:00:00Z'); const mon = new Date(t - ((t.getUTCDay() + 6) % 7) * 864e5).toISOString().slice(0, 10);
-    if (mon !== key) { if (w) out.push(w); key = mon; w = { ...r, ref: null }; } else { w.h = Math.max(w.h, r.h); w.l = Math.min(w.l, r.l); w.rh = Math.max(w.rh, r.rh); w.rl = Math.min(w.rl, r.rl); w.c = r.c; w.rc = r.rc; w.v += r.v; w.d = r.d; if (r.fa != null) w.fa = r.fa; } }
+//   週一的日期：同一週（和上一個週一相差不到 7 天）就不再轉字串（只省時間，結果相同）
+function weekly(rows) { const out = []; let w = null, key = '', km = NaN;
+  for (const r of rows) { const t = new Date(r.d + 'T00:00:00Z'); const mt = t - ((t.getUTCDay() + 6) % 7) * 864e5; const mon = mt === km ? key : new Date(mt).toISOString().slice(0, 10);
+    if (mon !== key) { km = mt; if (w) out.push(w); key = mon; w = { ...r, ref: null }; } else { w.h = Math.max(w.h, r.h); w.l = Math.min(w.l, r.l); w.rh = Math.max(w.rh, r.rh); w.rl = Math.min(w.rl, r.rl); w.c = r.c; w.rc = r.rc; w.v += r.v; w.d = r.d; if (r.fa != null) w.fa = r.fa; } }
   if (w) out.push(w); return out; }
 
 export { adjust, adjustSub, extEvents, compute, sma, ema, weekly };

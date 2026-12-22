@@ -22,7 +22,7 @@ export async function checkup(positions, extra = [], opts = {}) {
   }
   const codes = [...new Set([...Object.keys(held), ...extra])];
   const errors = [];
-  const Q = await Y.quotes([...codes, 't00', 'o00']);
+  const Q = await Y.quotes([...codes, 't00', 'o00'], { keep: 300 }); // Yahoo 一時限流：用 5 分鐘內的上一份（回應標 stale），不要整個把脈失敗
   const syms = codes.map(c => Q[c] && Q[c].symbol).filter(Boolean);
   const D = await Y.charts([...syms, '^TWII', '^TWOII'], 'd');
   // 日線有快取（30 分鐘），今天那根用即時報價補上或更新
@@ -63,5 +63,5 @@ export async function checkup(positions, extra = [], opts = {}) {
   // 病歷卡上的一句話也照導師的結論（不能一邊說「續抱」一邊單子叫賣）；「加碼」那句只在續抱時保留
   for (const r of M.rows) { const c = okCards.find(x => x.code === r.code); if (!c) continue; c.act = r.action; if (r.action !== 'hold') c.head = r.short;
     if (r.action !== 'hold' && Array.isArray(c.plan)) c.plan = c.plan.filter(x => !/^加碼/.test(x)); }
-  return { at: new Date().toISOString(), now, marketOpen, market, quotes: { t00: Q.t00, o00: Q.o00 }, cards, portfolio: portfolio(okCards), mentor: M, errors };
+  return { at: new Date().toISOString(), ...(Q.stale ? { stale: true } : {}), now, marketOpen, market, quotes: { t00: Q.t00, o00: Q.o00 }, cards, portfolio: portfolio(okCards), mentor: M, errors };
 }

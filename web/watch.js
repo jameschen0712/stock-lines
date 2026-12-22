@@ -24,7 +24,7 @@
     return st3('日', s, tip('日 K', s)) + (w === 'na' ? '<span class="wstars muted" title="上市太短，週 K 三條線算不出來"><small>週</small>新股</span>' : w ? st3('週', w, tip('週 K（上一個收完的週）', w)) : '<span class="wstars muted"><small>週</small>☆☆☆</span>'); };
   const nUp = code => (STARS[code] || []).filter(v => v > 0).length;
   const wUp = code => Array.isArray(WSTARS[code]) ? WSTARS[code].filter(v => v > 0).length : -1;
-  // 每檔讀一次日 K（最後 61 根＋買賣點 brk）：三顆星、週三線、買賣點標籤都從這一份來；盤中每 90 秒重讀目前這一組（見 bsTimer）
+  // 每檔讀一次日 K（最後 61 根＋買賣點 brk）：三顆星、週三線、買賣點標籤都從這一份來；盤中每 5 分鐘重讀目前這一組（見 bsTimer）
   async function loadStars(only) { const codes = only || W.map(w => w.code);
     const use = (c, J) => { if (J.L) { STARS[c] = [J.L.trend.at(-1), J.L.flow.at(-1), J.L.mom.at(-1)]; { const n = J.brk && J.brk.wnow; WSTARS[c] = !n ? null : n.na ? 'na' : [n.t, n.f, n.m]; } refFromRows(c, J); BS[c] = window.WatchBS ? WatchBS.prep(J, now().hm) : null; BSAT[c] = Date.now(); patchSoon(); } };
     // 一次問伺服器一批（/api/brkbatch?full=1：每檔就是和 /api/lines?tf=d&n=61 一模一樣的回應），同時最多 3 批；批次讀不到就退回逐檔讀
@@ -147,7 +147,7 @@
   const stateOf = code => { const s = (REF[code] || {}).state; return s === 0 || s === 1 || s === 2 || s === 3 ? s : null; };
 
   // ---- 今天的買賣點標籤（規則和 K 線圖、雷達同一套；判斷寫在 watchbs.js，這裡只負責拿資料、畫出來）----
-  //   「是不是買點」的狀態：loadStars 讀 /api/lines（盤中每 90 秒重讀目前這一組）；盤中即時判斷：每秒用現價重算
+  //   「是不是買點」的狀態：loadStars 讀 /api/lines（盤中每 5 分鐘重讀目前這一組）；盤中即時判斷：每 3 秒用現價重算
   const BS = {}, BSAT = {}, LV = {}; // 代號 → WatchBS.prep 的結果、讀到的時間、wlive 今天這根 { d, state, g }
   const bsCtx = code => { const t = now(), q = Q[code] || {}, lv = LV[code] || {}, r = REF[code] || {}, today = lv.d === t.date;
     return { today: t.date, hm: t.hm, dow: t.dow, qDate: dnorm(q.date), price: q.price, st: today ? lv.state : undefined, h20: r.h20, f: today && lv.f > 0 ? lv.f : 1 }; };
@@ -415,9 +415,9 @@
     if (!GEDIT) GDEL = 0; await reload(); render();
     const miss = W.map(w => w.code).filter(c => !Q[c]); if (miss.length) { await quotes(miss); render(); }
     const ns = W.map(w => w.code).filter(c => !STARS[c] || bsDue(c)); if (ns.length) loadStars(ns); if (LIVE) LIVE(true); }
-  // 買賣點狀態多久重讀一次：平日 08:55～14:35 每 90 秒（盤中訊號、13:31 後的收盤確認），其他時間 30 分鐘；只讀目前這一組，頁面在背景就停
+  // 買賣點狀態多久重讀一次：平日 08:55～14:35 每 5 分鐘（盤中訊號、13:31 後的收盤確認），其他時間 30 分鐘；只讀目前這一組，頁面在背景就停
   const bsHot = () => { const t = now(); return t.dow > 0 && t.dow < 6 && t.hm >= '08:55' && t.hm < '14:35'; };
-  const bsDue = c => !BSAT[c] || Date.now() - BSAT[c] > (bsHot() ? 90e3 : 30 * 60e3);
+  const bsDue = c => !BSAT[c] || Date.now() - BSAT[c] > (bsHot() ? 300e3 : 30 * 60e3); // 盤中 5 分鐘（以前 90 秒：每次整組幾十檔都要伺服器重算 K 線，太吃 CPU 和請求額度；盤中即時的變化另外每 3 秒由 wlive 更新）
   let BSBUSY = false;
   function bsTimer() { if (document.hidden || !W.length) return; patchList(); bsPaintK(); // 時段換了（例如 09:00 開盤、13:30 收盤）標籤文字跟著變
     const due = W.map(w => w.code).filter(bsDue); if (!due.length || BSBUSY) return; BSBUSY = true; loadStars(due).finally(() => { BSBUSY = false; }); }
@@ -428,10 +428,11 @@
       const [st, pl] = await Promise.all([cachedStocks(() => all(() => sb.from('stocks').select('code,name,market').order('code'))).catch(() => []), sb.from('daily_plan_public').select('d,swing:data->swing,buys:data->buys').order('d', { ascending: false }).limit(10)]);
       STOCKS = st; PLANS = (pl.data || []); await reload(); await quotes(); render();
       BSBUSY = true; loadStars().finally(() => { BSBUSY = false; });
-      // 停在這頁就持續更新：盤中每秒向伺服器要一次「價格＋三顆星＋今天這根 K 棒」，三樣同時更新
+      // 停在這頁就持續更新：盤中每 3 秒向伺服器要一次「價格＋三顆星＋今天這根 K 棒」，三樣同時更新
+      //   （伺服器那邊的報價 2 秒才更新一次；以前每秒問，一個分頁一天就用掉約 1.6 萬次免費請求額度）；讀不到就隔久一點再試（6、12、24…最多 60 秒）
       const mkt = () => { const t = now(); return t.dow > 0 && t.dow < 6 && t.hm >= '08:59' && t.hm < '13:36'; };
-      let busy = false, tick = 0;
-      async function live(force) { if (busy || document.hidden || !(mkt() || force === true) || !W.length) return; busy = true;
+      let busy = false, tick = 0, failN = 0, nextAt = 0;
+      async function live(force) { if (busy || document.hidden || !(mkt() || force === true) || !W.length) return; if (force !== true && Date.now() < nextAt) return; busy = true; nextAt = Date.now() + 2900;
         try { const r = await authFetch(sb, '/api/wlive?codes=' + W.map(w => w.code).join(',')); const j = await r.json(); if (!r.ok || j.error) throw new Error(j.error);
           for (const [c, q] of Object.entries(j.q || {})) Q[c] = { ...(Q[c] || {}), ...q, traded: q.price != null };
           for (const [c, x] of Object.entries(j.s || {})) { STARS[c] = [x.trend, x.flow, x.mom]; LV[c] = { d: x.d, state: x.state, g: x.g, f: x.f }; REF[c] = { ...(REF[c] || {}), state: x.state, ...(x.yh != null ? { yh: x.yh, yl: x.yl, h20: x.h20 } : {}) }; }
@@ -443,8 +444,9 @@
             const m = c.querySelector('.mini'); const rc = m.getBoundingClientRect(); const seen = rc.bottom > 0 && rc.top < innerHeight; // 只重畫有變動、而且看得到的圖
             if (seen && m._last !== key) { m._last = key; MiniChart.live(m, x); } });
           // 分 K 每分鐘重讀一次（分 K 的棒子要照時間切，交給伺服器）
-          if (WTF !== 'd' && ++tick % 60 === 0) document.querySelectorAll('.buyc.open').forEach(c => MiniChart(sb, c.dataset.code, c.querySelector('.mini'), PLANS, WTF, true));
-        } catch (e) { /* 這一秒失敗就下一秒再試 */ } finally { busy = false; } }
+          if (WTF !== 'd' && ++tick % 20 === 0) document.querySelectorAll('.buyc.open').forEach(c => MiniChart(sb, c.dataset.code, c.querySelector('.mini'), PLANS, WTF, true));
+          failN = 0;
+        } catch (e) { failN++; nextAt = Date.now() + Math.min(60e3, 3e3 * 2 ** failN); /* 失敗：等久一點再試，不要一直打 */ } finally { busy = false; } }
       LIVE = live; setInterval(live, 1000); live(true); setInterval(sparkSweep, 15000); setInterval(bsTimer, 15000); document.addEventListener('visibilitychange', bsTimer); addEventListener('scroll', () => document.querySelectorAll('.buyc.open .mini').forEach(m => { m._last = ''; }), { passive: true });
       document.addEventListener('visibilitychange', live);
     } catch (e) { $('#status').innerHTML = `<span class="err">讀取失敗：${esc(e.message || e)}</span>`; }

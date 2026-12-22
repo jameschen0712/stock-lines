@@ -9,7 +9,9 @@ const brkPx = (rows, C, E) => i => { const n = i + 1 < E ? rows[i + 1] : null; r
 const brkMa = (A, n, i) => { if (i < n - 1) return NaN; let t = 0; for (let k = i - n + 1; k <= i; k++) { if (!Number.isFinite(A[k])) return NaN; t += A[k]; } return t / n; };
 
 // 回傳 { ev: [[第幾根, 'b'] 或 [第幾根, 's', 賣出原因]]（照時間順序）, holding: 最後是不是還在持有, b0: 最後一個買點是第幾根 }
-function brkMachine(rows, C, state, E) { const px = brkPx(rows, C, E), ma = brkMa; const ev = []; let holding = false, b0 = -1, pk = -Infinity, e0 = null;
+// 同一個 C 的均線記住算過的值（同一個 brkMa 算出來的，結果完全相同；只是同一天的季線、月線不用重算好幾次）
+const brkMaMemo = C => { const M = new Map(); return (A, n, i) => { if (A !== C) return brkMa(A, n, i); let a = M.get(n); if (!a) M.set(n, a = []); const v = a[i]; if (v !== undefined) return v; return (a[i] = brkMa(A, n, i)); }; };
+function brkMachine(rows, C, state, E, ma = brkMaMemo(C)) { const px = brkPx(rows, C, E); const ev = []; let holding = false, b0 = -1, pk = -Infinity, e0 = null;
   for (let i = 61; i < E; i++) { const m60 = ma(C, 60, i), m20 = ma(C, 20, i), p20 = ma(C, 20, i - 1); const ok = true, stop = false; // 圖上買賣點只看個股自己的 K 線（大盤濾網由使用者自己判斷，今日操作／雷達另外提醒）
     const hi = k => { let h = -Infinity; for (let q = k - 20; q < k; q++) h = Math.max(h, C[q]); return C[k] > h && C[k] > ma(C, 60, k) && ma(C, 20, k) > ma(C, 60, k) && state[k] !== 2; }; // K 棒還在空頭反彈的突破不算買點
     if (!holding && ok && hi(i)) { ev.push([i, 'b']); holding = true; b0 = i; pk = -Infinity; e0 = null; }
@@ -19,4 +21,4 @@ function brkMachine(rows, C, state, E) { const px = brkPx(rows, C, E), ma = brkM
       if (m20 < m60 || stop || big || wk) { ev.push([i, 's', m20 < m60 ? 'm2060' : big ? 'weak2' : 'weakma']); holding = false; } } }
   return { ev, holding, b0 }; }
 
-export { brkMachine, brkPx, brkMa };
+export { brkMachine, brkPx, brkMa, brkMaMemo };

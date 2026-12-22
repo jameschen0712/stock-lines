@@ -7,7 +7,9 @@ const HB = globalThis.HighBuy; // 高檔買點的字（shared/highbuy.js）
 const WD = ['週日', '週一', '週二', '週三', '週四', '週五', '週六'];
 const md = d => `${+d.slice(5, 7)}/${+d.slice(8, 10)}`;
 const dow = d => new Date(d + 'T00:00:00Z').getUTCDay();
-const fmt = v => Number.isFinite(+v) ? (+v).toLocaleString('zh-TW', { maximumFractionDigits: Math.abs(v) >= 1000 ? 0 : 2 }) : '—';
+// 數字格式：toLocaleString 每次都要重建格式器（很慢）；先建好兩個（和 toLocaleString('zh-TW', 同樣選項) 的結果相同）
+const NF0 = new Intl.NumberFormat('zh-TW', { maximumFractionDigits: 0 }), NF2 = new Intl.NumberFormat('zh-TW', { maximumFractionDigits: 2 });
+const fmt = v => Number.isFinite(+v) ? (Math.abs(v) >= 1000 ? NF0 : NF2).format(+v) : '—';
 const esc = s => String(s ?? '').replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
 const SITE = 'https://stock-lines.pages.dev';
 const MAXLIST = 30;

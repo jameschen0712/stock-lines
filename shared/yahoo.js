@@ -10,7 +10,14 @@ export const sym = c => SPECIAL[c] || (String(c).includes('.') ? c : `${c}.TW`);
 export const codeOf = s => BACK[s] || String(s).split('.')[0];
 const num = x => { if (x == null) return null; const v = parseFloat(typeof x === 'object' ? x.raw : x); return Number.isFinite(v) ? v : null; };
 const pos = x => { const v = num(x); return v != null && v > 0 ? v : null; };
-const tpeISO = ms => new Date(ms + 8 * 3600e3).toISOString();
+// 台北時間的 ISO 字串（和 new Date(ms + 8h).toISOString() 完全相同）：K 線每一根都要轉，用整數算日期比建 Date 物件快很多；超出範圍或不是整數毫秒就照原本的算法
+const p2 = n => (n < 10 ? '0' : '') + n, p3 = n => (n < 10 ? '00' : n < 100 ? '0' : '') + n;
+const tpeISO = ms => { const t = ms + 8 * 3600e3; if (!Number.isInteger(t) || t < 0 || t >= 253402300800000) return new Date(t).toISOString();
+  const z = Math.floor(t / 864e5), r = t - z * 864e5; // 1970-01-01 起第幾天（Howard Hinnant 的 civil_from_days）
+  const zz = z + 719468, era = Math.floor(zz / 146097), doe = zz - era * 146097, yoe = Math.floor((doe - Math.floor(doe / 1460) + Math.floor(doe / 36524) - Math.floor(doe / 146096)) / 365);
+  const doy = doe - (365 * yoe + Math.floor(yoe / 4) - Math.floor(yoe / 100)), mp = Math.floor((5 * doy + 2) / 153), d = doy - Math.floor((153 * mp + 2) / 5) + 1, m = mp < 10 ? mp + 3 : mp - 9, y = yoe + era * 400 + (m <= 2 ? 1 : 0);
+  if (y > 9999) return new Date(t).toISOString();
+  return `${String(y).padStart(4, '0')}-${p2(m)}-${p2(d)}T${p2(Math.floor(r / 3600e3))}:${p2(Math.floor(r / 60e3) % 60)}:${p2(Math.floor(r / 1e3) % 60)}.${p3(r % 1000)}Z`; };
 
 // 快取：同一個請求在有效時間內直接用上次的結果（Cloudflare 邊緣快取，所有使用者共用；本機另有記憶體快取）
 // 盤中會變的（報價、同類股）快取短；一天才變一次的（日線、法人、融資）快取長。
@@ -29,8 +36,10 @@ async function J(path, ttl = 0) {
     const m = MEM.get(url); if (m && m.exp > Date.now()) return m.data;
     const cache = typeof caches !== 'undefined' ? caches.default : null;
     if (cache) { try { const hit = await cache.match(url); if (hit) { const data = await hit.json(); MEM.set(url, { exp: Date.now() + ttl * 1000, data }); return data; } } catch (e) { /* 快取壞了就重抓 */ } }
-    const r = await yfetch(url, retry);
-    if (!r.ok) throw new Error(`Yahoo ${r.status}（${path.split(';')[0]}）`);
+    // 讀不到（限流 999、逾時）時：記憶體裡還有 6 小時內的舊資料就先用（日線、法人這些盤中幾乎不變），不要讓整個把脈失敗
+    const old = MEM.get(url); const stale = e => { if (old && Date.now() - old.exp < 6 * 3600e3) return old.data; throw e; };
+    let r; try { r = await yfetch(url, retry); } catch (e) { return stale(e); }
+    if (!r.ok) return stale(new Error(`Yahoo ${r.status}（${path.split(';')[0]}）`));
     const text = await r.text(); const data = JSON.parse(text);
     MEM.set(url, { exp: Date.now() + ttl * 1000, data }); if (MEM.size > 500) MEM.delete(MEM.keys().next().value);
     if (cache) { try { await cache.put(url, new Response(text, { headers: { 'Content-Type': 'application/json', 'Cache-Control': `public, max-age=${ttl}` } })); } catch (e) { /* 寫不進快取不影響結果 */ } }
@@ -86,14 +95,15 @@ export async function stockList(syms, { fresh = 2, keep = 60, retry = true, wait
 }
 
 // 即時報價：codes 可用 2330、6488、t00（加權）、o00（櫃買）
-export async function quotes(codes, { keep = 0 } = {}) { // keep：Yahoo 限流時可以用幾秒前的上一份（預設 0＝不用，直接丟錯；模擬投資等頁面傳 300）
-  const out = {};
+export async function quotes(codes, { keep = 0 } = {}) { // keep：Yahoo 限流時可以用幾秒前的上一份（預設 0＝不用，直接丟錯；模擬投資、把脈傳 300）
+  const out = {}; let stale = false;
   for (let i = 0; i < codes.length; i += 50) {
     const syms = codes.slice(i, i + 50).map(sym);
     // 走共用快取：同一組代號 15 秒內共用一次（和原本的快取時間一樣）；Yahoo 限流（999）時，呼叫端有給 keep 才回上一份
-    const r = await stockList(syms, { fresh: TTL.quote, keep }); const j = r.list; if (!j) throw new Error(r.err || 'Yahoo 報價讀不到');
+    const r = await stockList(syms, { fresh: TTL.quote, keep }); const j = r.list; if (!j) throw new Error(r.err || 'Yahoo 報價讀不到'); if (r.stale) stale = true;
     if (Array.isArray(j)) for (const m of j) { const q = parseQuote(m); out[q.code] = q; }
   }
+  if (stale) Object.defineProperty(out, 'stale', { value: true }); // 用到稍早的報價：不可列舉（不會出現在 Object.keys、JSON 裡），呼叫端自己看 Q.stale
   return out;
 }
 

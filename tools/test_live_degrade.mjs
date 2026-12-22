@@ -59,7 +59,7 @@ globalThis.fetch = async (u, init = {}) => {
 const AUTH = { Authorization: 'Bearer ' + 'x'.repeat(60) };
 async function call(mod, qs, pathName = 'lines') { PUTS.length = 0; nQuote = 0; nChart = 0; const r = await mod.onRequestGet(ctxOf(new Request(`https://site.test/api/${pathName}?${qs}`, { headers: AUTH }))); await Promise.all(WAIT.splice(0));
   const text = await r.text(); return { status: r.status, text, j: JSON.parse(text), cc: r.headers.get('Cache-Control'), xc: r.headers.get('X-Lines-Cache'), puts: PUTS.slice(), nQuote, nChart }; }
-let STEP = 0; const reset = () => { CACHE.clear(); T = T0 + (++STEP) * 180e3; YQ = 'ok'; }; // 清快取、時間往後 3 分鐘（記憶體裡 15 秒的報價、60 秒的分 K 都過期；整個測試都還在盤中）
+let STEP = 0; const reset = () => { CACHE.clear(); T = T0 + (++STEP) * 310e3; YQ = 'ok'; }; // 清快取、時間往後 310 秒（記憶體裡 15 秒的報價、60 秒的分 K 都過期；整個測試都還在盤中）
 const load = async (root, f, tag = '') => import(pathToFileURL(path.join(root, f)).href + tag); // tag：要一份全新的模組（記憶體是空的）時用
 
 const CASES = ['code=2330&demo=1&tf=d', 'code=2330&demo=1&tf=d&z=1', 'code=2330&demo=1&tf=d&n=22&z=1', 'code=2330&demo=1&tf=d&basic=1&z=1', 'code=2330&demo=1&tf=w&z=1', 'code=2330&demo=1&tf=1m&basic=1&n=300&z=1', 'code=2330&demo=1&tf=5m&z=1', 'code=2330&demo=1&tf=d&sim=mid&simn=20&z=1', 'code=t00&demo=1&tf=d&z=1'];
@@ -102,10 +102,12 @@ console.log('四、/api/wlive');
   T += 1000; const b = await call(W, 'codes=t00,2330', 'wlive'); ok(b.nQuote === 0 && JSON.stringify(b.j.q) === JSON.stringify(a.j.q), '1 秒後同一組代號（順序不同）：共用快取，不打 Yahoo');
   T += 1500; YQ = '999'; const c = await call(W, 'codes=2330,t00', 'wlive'); ok(c.status === 200 && c.j.stale === true && JSON.stringify(c.j.q) === JSON.stringify(a.j.q) && c.j.s['2330'] && c.nQuote === 2, `Yahoo 回 999：回上一份並標 stale（qAt ${c.j.qAt}），不丟錯`);
   T += 500; const c2 = await call(W, 'codes=2330,t00', 'wlive'); ok(c2.j.stale === true && c2.nQuote === 0, '剛失敗的 1.5 秒內：直接回上一份，不再打 Yahoo');
-  T += 61e3; const d = await call(W, 'codes=2330,t00', 'wlive'); ok(d.status === 200 && d.j.liveErr && !Object.keys(d.j.q).length && !d.j.error, '超過 60 秒都讀不到：回 liveErr、q 是空的，仍然不是錯誤'); }
+  T += 61e3; const d0 = await call(W, 'codes=2330,t00', 'wlive'); ok(d0.status === 200 && d0.j.stale === true && JSON.stringify(d0.j.q) === JSON.stringify(a.j.q), '61 秒後還是讀不到：5 分鐘內照樣回上一份（標 stale）');
+  T += 240e3; const d = await call(W, 'codes=2330,t00', 'wlive'); ok(d.status === 200 && d.j.liveErr && !Object.keys(d.j.q).length && !d.j.error, '超過 5 分鐘都讀不到：回 liveErr、q 是空的，仍然不是錯誤'); }
 console.log('五、/api/quotes');
 { reset(); const Qm = await load(ROOT, 'functions/api/quotes.js'); const a = await call(Qm, 'codes=2330,t00', 'quotes'); ok(a.status === 200 && a.j.quotes['2330'].price > 0 && a.j.failed === 0 && !a.j.stale && a.cc === 'max-age=15', '正常：有報價，快取 15 秒');
   if (OLD) { const Qo = await load(OLD, 'functions/api/quotes.js'); CACHE.clear(); const o = await call(Qo, 'codes=2330,t00', 'quotes'); ok(JSON.stringify(o.j.quotes) === JSON.stringify(a.j.quotes), '報價內容和舊版相同'); CACHE.clear(); T += 100; await call(Qm, 'codes=2330,t00', 'quotes'); }
   T += 20e3; YQ = '999'; const b = await call(Qm, 'codes=2330,t00', 'quotes'); ok(b.status === 200 && b.j.stale === true && b.j.quotes['2330'].price === a.j.quotes['2330'].price && b.cc === 'max-age=3', 'Yahoo 回 999：回上一份並標 stale，只快取 3 秒');
-  T += 70e3; const c = await call(Qm, 'codes=2330,t00', 'quotes'); ok(c.status === 200 && c.j.failed === 1 && c.j.missing === 2, '超過 60 秒都讀不到：failed＝1、quotes 是空的（和原本失敗時的格式相同）'); }
+  T += 70e3; const c0 = await call(Qm, 'codes=2330,t00', 'quotes'); ok(c0.status === 200 && c0.j.stale === true && c0.j.quotes['2330'].price === a.j.quotes['2330'].price, '70 秒後還是讀不到：5 分鐘內照樣回上一份（標 stale）');
+  T += 240e3; const c = await call(Qm, 'codes=2330,t00', 'quotes'); ok(c.status === 200 && c.j.failed === 1 && c.j.missing === 2, '超過 5 分鐘都讀不到：failed＝1、quotes 是空的（和原本失敗時的格式相同）'); }
 console.log(fails ? `\n有 ${fails} 項沒過` : '\n全部通過'); process.exit(fails ? 1 : 0);

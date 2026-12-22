@@ -127,11 +127,20 @@
     n.textContent = '即時報價暫時讀不到，圖只到上一個交易日'; }
   // 族群標籤（官方產業別，web/grouppanel.js）：標題畫好後放進標題裡的空位；點了在原畫面展開同族群名單
   function gpMount(s) { if (window.GroupPanel && sb) { if (s.market === 'IDX') GroupPanel.close(); else GroupPanel.mount(s.code, s.name); } }
+  // 讀取失敗：清掉圖上原本那一檔（不能留著上一檔的 K 線、價格，會看錯），標題寫讀取失敗＋重試按鈕
+  function failView(s, e, my) {
+    if (my !== SEQ) return; cur = null; chart.data = null; chart.draw(); $('#cv').style.opacity = '';
+    liveNote(null); $('#info').innerHTML = ''; brkStat(null); if ($('#fc')) $('#fc').innerHTML = ''; { const w = document.getElementById('warm'); if (w) w.textContent = ''; }
+    $('#title').innerHTML = `<span class="nm">${esc(s.name || '')}</span><span class="cd">${esc(s.code)}</span><span class="err">讀取失敗：${esc(e && e.message || e)}</span> <button class="small" id="retryLoad">重試</button>`;
+    const b = $('#retryLoad'); if (b) b.onclick = () => open(s);
+  }
+  // 開始讀另一檔：圖先變淡（還沒讀到前，看到的是上一檔）
+  const fadeOld = s => { if (cur && cur.s && cur.s.code !== s.code) $('#cv').style.opacity = '0.25'; };
   async function openTF(s) {
     const my = ++SEQ; OPENING = s.code;
-    $('#sugg').classList.add('hidden'); $('#q').value = ''; $('#q').blur(); $('#loading').classList.remove('hidden'); tfBar();
+    $('#sugg').classList.add('hidden'); $('#q').value = ''; $('#q').blur(); $('#loading').classList.remove('hidden'); tfBar(); fadeOld(s);
     try {
-      const J = await LinesAPI(sb, s.code, { tf: TF }); if (my !== SEQ) return; /* 讀的時候已經換到別檔：不要蓋掉 */ if (J.error || !J.rows) throw new Error(J.error || '資料不足'); liveNote(J);
+      const J = await LinesAPI(sb, s.code, { tf: TF }); if (my !== SEQ) return; /* 讀的時候已經換到別檔：不要蓋掉 */ if (J.error || !J.rows) throw new Error(J.error || '資料不足'); liveNote(J); $('#cv').style.opacity = '';
       const rows = J.rows, idx = J.idx.map(v => v ?? undefined);
       const L = J.L; cur = { s, rows, L, rules: {}, swing: {}, sells: null }; chart.set({ rows, L, idx, rules: {}, swing: {}, brk: J.brk, tf: TF, noCross: TF !== 'd', user: USERLINES(s.code) }); drawBar();
       if ($('#fc')) $('#fc').innerHTML = TF === 'w' ? '' : '';
@@ -140,16 +149,16 @@
       $('#title').innerHTML = `<span class="nm">${s.name}</span><span class="cd">${s.code}　${(TFS.find(x => x[0] === TF) || [])[1]} K</span><span class="px ${ch >= 0 ? 'upc' : 'dnc'}">${fmt(last.rc)}</span><span class="${ch >= 0 ? 'upc' : 'dnc'}">${ch >= 0 ? '▲' : '▼'} ${fmt(Math.abs(ch))} (${pct.toFixed(2)}%，和前一根比)</span><span class="muted small">${last.d}</span>${s.market !== 'IDX' && window.GroupPanel && sb ? GroupPanel.slot() : ''}${s.market !== 'IDX' && window.WatchAdd ? WatchAdd.chartBtn(s.code, s.name) : ''}`; gpMount(s);
       { const k = L.state.findIndex(v => v != null); const n = document.getElementById('warm') || Object.assign(document.createElement('p'), { id: 'warm', className: 'muted small warm' }); $('#info').after(n); n.textContent = k > 0 ? `前面 ${k} 根是灰色：三條線需要約 143 根 K 線的歷史才算得出來，這個週期目前有 ${rows.length} 根。` : ''; }
       history.replaceState(null, '', `#${s.code}`);
-    } catch (e) { if (my === SEQ) $('#title').innerHTML = `<span class="err">讀取失敗：${e.message || e}</span>`; }
+    } catch (e) { failView(s, e, my); }
     finally { if (my === SEQ) { $('#loading').classList.add('hidden'); OPENING = null; } }
   }
   async function open(s) {
     if (TF !== 'd' && s) return openTF(s);
     if (!s) return; const my = ++SEQ; OPENING = s.code; $('#sugg').classList.add('hidden'); $('#q').value = ''; $('#q').blur();
-    $('#loading').classList.remove('hidden');
+    $('#loading').classList.remove('hidden'); fadeOld(s);
     try {
-      const [J, rules] = await Promise.all([LinesAPI(sb, s.code, { tf: 'd' }), ruleSignals(s.code)]); if (my !== SEQ) return; /* 讀的時候已經換到別檔：不要蓋掉 */ liveNote(J); // 回測過的買點和 K 線同時讀
-      if (!J.rows) { $('#title').innerHTML = `<span class="nm">${s.name}</span><span class="cd">${s.code}</span><span class="muted">資料不足</span>`; return; }
+      const [J, rules] = await Promise.all([LinesAPI(sb, s.code, { tf: 'd' }), ruleSignals(s.code)]); if (my !== SEQ) return; /* 讀的時候已經換到別檔：不要蓋掉 */ liveNote(J); $('#cv').style.opacity = ''; // 回測過的買點和 K 線同時讀
+      if (!J.rows) { failView(s, '資料不足', my); return; }
       const rows = J.rows, L = J.L; const idx = J.idx.map(v => v ?? undefined); tfBar();
       const swing = {}; for (const [d, r, ret] of ((SIGS && SIGS.w) || {})[s.code] || []) swing[d] = { r, ret }; const sells = J.sells; cur = { s, rows, L, rules, swing, sells }; chart.set({ rows, L, idx, rules, swing, sells, brk: J.brk, user: USERLINES(s.code) }); drawBar(); brkStat(J.brk);
       if (window.Forecast && $('#fc')) { if (s.market === 'IDX') $('#fc').innerHTML = ''; else Forecast.mount($('#fc'), J.fc, rows.at(-1).rc ?? rows.at(-1).c, 'fcN', async (on, n, prev, keep) => {
@@ -162,7 +171,7 @@
         n.textContent = k > 0 && k > rows.length - 130 ? `前面 ${k} 根 K 線是灰色、沒有趨勢線：三條線需要大約 143 個交易日（約 7 個月）的歷史才算得出來，這檔目前只有 ${rows.length} 天的資料（從 ${rows[0].d} 開始）。` : ''; }
       localStorage && (() => { try { localStorage.setItem('last', s.code); } catch (e) {} })();
       history.replaceState(null, '', `#${s.code}`);
-    } catch (e) { if (my === SEQ) $('#title').innerHTML = `<span class="err">讀取失敗：${e.message || e}</span>`; }
+    } catch (e) { failView(s, e, my); }
     finally { if (my === SEQ) { $('#loading').classList.add('hidden'); OPENING = null; } }
   }
 

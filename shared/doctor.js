@@ -18,7 +18,9 @@ const sum = a => a.reduce((x, y) => x + (Number.isFinite(y) ? y : 0), 0);
 const median = a => { const b = a.filter(Number.isFinite).sort((x, y) => x - y); if (!b.length) return NaN; const m = b.length >> 1; return b.length % 2 ? b[m] : (b[m - 1] + b[m]) / 2; };
 export const tick = p => p < 10 ? 0.01 : p < 50 ? 0.05 : p < 100 ? 0.1 : p < 500 ? 0.5 : p < 1000 ? 1 : 5;
 export const rnd = p => Number.isFinite(p) ? +(Math.round(p / tick(p)) * tick(p)).toFixed(2) : NaN;
-export const fmt = v => Number.isFinite(+v) ? (+v).toLocaleString('zh-TW', { maximumFractionDigits: Math.abs(v) >= 1000 ? 0 : 2 }) : '—';
+// 數字格式：toLocaleString 每次都要重建格式器（很慢）；先建好兩個（和 toLocaleString('zh-TW', 同樣選項) 的結果相同）
+const NF0 = new Intl.NumberFormat('zh-TW', { maximumFractionDigits: 0 }), NF2 = new Intl.NumberFormat('zh-TW', { maximumFractionDigits: 2 });
+export const fmt = v => Number.isFinite(+v) ? (Math.abs(v) >= 1000 ? NF0 : NF2).format(+v) : '—';
 export const pct = (v, d = 1) => Number.isFinite(v) ? (v >= 0 ? '+' : '') + (v * 100).toFixed(d) + '%' : '—';
 const p0 = v => Number.isFinite(v) ? Math.round(v * 100) + '%' : '—';
 const zhang = v => Number.isFinite(v) ? (v >= 0 ? '買超 ' : '賣超 ') + Math.abs(Math.round(v)).toLocaleString() + ' 張' : '—';

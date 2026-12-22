@@ -50,7 +50,7 @@
     if (cv.width !== W * dpr || cv.height !== H * dpr) { cv.width = W * dpr; cv.height = H * dpr; }
     const g = this.ctx; g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.fillStyle = C.bg; g.fillRect(0, 0, W, H);
-    if (!this.data) return;
+    if (!this.data) { this._hits = []; this._lines = null; this.view = null; this._hideTip && this._hideTip(); return; } // 清空（讀取失敗）：圖上舊的標記位置也一起清掉
     const { rows, L, idx } = this.data;
     const lay = this._layout(W, H); this.lay = lay;
     const a = Math.max(0, this.end - this.n), b = this.end; // 可見範圍 [a,b)

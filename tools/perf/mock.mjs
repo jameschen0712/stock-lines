@@ -124,14 +124,16 @@ function cert() {
   return { key: fs.readFileSync(dir + '/key.pem'), cert: fs.readFileSync(dir + '/cert.pem'), allowHTTP1: true };
 }
 export async function startMock({ root, net = NET } = {}) {
-  const log = []; let linkFree = 0; const MODS = new Map();
+  const log = []; let linkFree = 0; const MODS = new Map(); let FAIL = null; const m_fails = []; // FAIL(url) → 狀態碼：這個 /api 請求改回 Cloudflare 式的錯誤
   const mod = async name => { if (!MODS.has(name)) { const f = path.join(root, 'functions/api', name + '.js'); MODS.set(name, fs.existsSync(f) ? await import(pathToFileURL(f).href) : null); } return MODS.get(name); };
   const ENV = { SUPABASE_SERVICE_KEY: 'test', SUPABASE_URL: 'https://db.test', ASSETS: { fetch: async () => new Response('', { status: 404 }) } };
   // Pages Function：internal＝從另一支 Function 呼叫（伺服器內部，不算手機的 RTT）
   HANDLE = async (name, req, internal) => {
     const m = await mod(name); if (!m || !m.onRequestGet) return new Response('not found', { status: 404 });
     const t0 = Date.now(), r0 = RN(); const W = []; let res;
-    try { res = await m.onRequestGet({ request: req, env: ENV, waitUntil: p => W.push(Promise.resolve(p).catch(() => {})) }); } catch (e) { res = new Response(JSON.stringify({ error: String(e) }), { status: 500 }); }
+    // 和正式網站一樣經過 functions/api/_middleware.js（加 X-Fn、5xx 的 X-Err-Src）
+    const mw = await mod('_middleware'); const run = () => m.onRequestGet({ request: req, env: ENV, waitUntil: p => W.push(Promise.resolve(p).catch(() => {})) });
+    try { res = mw && mw.onRequest ? await mw.onRequest({ request: req, env: ENV, next: run }) : await run(); } catch (e) { res = new Response(JSON.stringify({ error: String(e) }), { status: 500 }); }
     await Promise.all(W);
     const target = name === 'lines' ? (res.headers.get('X-Lines-Cache') === 'hit' ? net.lines.hot : net.lines.cold) : net.api;
     await sleep(target - (RN() - r0)); if (internal) log.push({ t: Date.now(), internal: 1, url: req.url, ms: RN() - r0, hit: res.headers.get('X-Lines-Cache') });
@@ -148,6 +150,8 @@ export async function startMock({ root, net = NET } = {}) {
   const site = http2.createSecureServer(cert());
   site.on('stream', async (stream, hs) => { stream.on('error', () => {}); const t0 = Date.now(); const first = await pre(stream.session); const p = new URL(hs[':path'], SITE);
     try {
+      if (p.pathname.startsWith('/api/') && FAIL) { const st = FAIL(p); if (st) { m_fails.push(p.href); // 模擬 Cloudflare 自己擋下來（Error 1102 等）：HTML、沒有 X-Fn
+          return send(stream, hs, t0, st, { 'content-type': 'text/html' }, Buffer.from('<html><body>error code: 1102</body></html>'), first); } }
       if (p.pathname.startsWith('/api/')) { const name = p.pathname.slice(5).replace(/\/$/, ''); const req = new Request(p.href, { headers: { Authorization: hs.authorization || '' } });
         const res = await HANDLE(name, req, false); const body = Buffer.from(await res.arrayBuffer()); const h = {}; res.headers.forEach((v, k) => { h[k] = v; });
         return send(stream, hs, t0, res.status, h, body, first); }
@@ -175,6 +179,7 @@ export async function startMock({ root, net = NET } = {}) {
   return { log, resetEdge: () => { for (const k of [...CACHE.keys()]) if (/lines-cache|brkbatch/.test(k)) CACHE.delete(k); }, clearEdge: () => CACHE.clear(),
     api: (name, qs, auth = true) => HANDLE(name, new Request(SITE + '/api/' + name + '?' + qs, { headers: auth ? { Authorization: 'Bearer ' + 'x'.repeat(60) } : {} }), true),
     warmLines: qs => HANDLE('lines', new Request(SITE + '/api/lines?' + qs, { headers: { Authorization: 'Bearer ' + 'x'.repeat(60) } }), true),
+    setFail: f => { FAIL = f; }, fails: m_fails,
     close: () => Promise.all([new Promise(r => site.close(r)), new Promise(r => sbs.close(r))]), plan: PLAN };
 }
 // 瀏覽器端：先放好登入狀態（假的 session，過期時間很久以後）；也把瀏覽器的時鐘撥到和伺服器一樣（載入 mock.mjs 那一刻的假時鐘位移；之後再撥時間的測試要另外 clock.page(ctx)）

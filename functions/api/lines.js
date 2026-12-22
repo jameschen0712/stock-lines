@@ -7,11 +7,14 @@ import * as Y from '../../shared/yahoo.js';
 import { authorized } from '../../shared/edgeauth.js';
 import { vdb } from '../../shared/vtrade.js';
 import { adjust, compute, weekly } from '../../shared/calc.js';
-import { brkMachine, brkPx, brkMa } from '../../shared/brkstate.js';
+import { makeCal } from '../../shared/adjust2.js';
+import { brkMachine, brkPx, brkMaMemo } from '../../shared/brkstate.js';
 import { linesCacheKey } from '../../shared/lineskey.js';
 import '../../shared/sellsig.js';
 import '../../shared/highbuy.js';
 const SellSig = globalThis.SellSig, HighBuy = globalThis.HighBuy;
+// 賣點標記只留回測有效的；現在只有 top（高檔爆量長黑）一種，它一定要「收黑超過 3%」，其他天可以直接跳過（只省時間，結果相同；有效的種類改了就不跳）
+const ONLY_TOP = Object.keys(SellSig.TYPES).filter(k => SellSig.TYPES[k].good).join() === 'top';
 const URL_ = 'https://diifvlgkysbikxqkvnxc.supabase.co';
 const r2 = v => Number.isFinite(v) ? Math.round(v * 100) / 100 : null, r4 = v => Number.isFinite(v) ? Math.round(v * 1e4) / 1e4 : null;
 // 回應裡的還原因子 fa（原始價 × fa＝還原價，最後一根＝1）取 10 位有效數字；adj＝原始收盤 − 還原收盤（舊欄位，相容用；網頁改用 fa）
@@ -50,6 +53,9 @@ async function evFile(env, request, code) {
     const ct = r.headers.get('Content-Type') || ''; if (!/json/.test(ct) && ct) { EVF.set(code, null); return null; } // 找不到檔案時 Pages 可能回首頁（200 text/html）
     const j = await r.json(); EVF.set(code, j); if (EVF.size > 500) EVF.delete(EVF.keys().next().value); return j; } catch (e) { return null; }
 }
+// 市場日曆（makeCal 的結果，只讀）：同一份交易日＋同一個市場在同一個 isolate 裡只建一次（多數請求的日曆完全一樣）
+const CALS = new Map();
+function calOf(dates, market) { const k = market + '|' + dates.join(','); let c = CALS.get(k); if (!c) { c = makeCal(dates, market); CALS.set(k, c); if (CALS.size > 6) CALS.delete(CALS.keys().next().value); } return c; }
 async function paged(D, q) { const out = []; for (let f = 0; f < 6000; f += 1000) { const r = await D.get(`${q}&offset=${f}&limit=1000`); out.push(...r); if (r.length < 1000) break; } return out; }
 // weekly（日 K 併成週 K）搬到 shared/calc.js：每日更新算「新買點的週三線」也用同一份
 
@@ -124,8 +130,8 @@ function pack(o) {
 // 日期（brk.b／brk.s 的 key）一律是「訊號日」（收盤出現買點／賣點的那天）；成交在隔天開盤：brk.bp／brk.sp 是那一筆的實際成交價（隔天開盤的原始價；還沒有隔天資料的不給），brk.sw 是賣出原因（m2060／weak2／weakma，和模擬帳號同一組代碼）
 function brkCalc(rows, L, E, idx) { const brk = { b: {}, s: {}, sw: {}, bp: {}, sp: {} }; const C = rows.map(r => r.c);
       // 買賣點的持有狀態機在 shared/brkstate.js（每日更新的「買點已過、還沒賣」名單共用同一份，才不會和圖對不上）
-      const px = brkPx(rows, C, E), ma = brkMa;
-      for (const [i, t, w] of brkMachine(rows, C, L.state, E).ev) { const d = rows[i].d; if (t === 'b') brk.b[d] = 1; else { brk.s[d] = 1; brk.sw[d] = w; } }
+      const px = brkPx(rows, C, E), ma = brkMaMemo(C); // 均線記住算過的值（同一個算式，結果相同）
+      for (const [i, t, w] of brkMachine(rows, C, L.state, E, ma).ev) { const d = rows[i].d; if (t === 'b') brk.b[d] = 1; else { brk.s[d] = 1; brk.sw[d] = w; } }
       for (const [M, P] of [[brk.b, brk.bp], [brk.s, brk.sp]]) for (let i = 61; i < E; i++) if (M[rows[i].d]) { const p = px(i); if (p.nx) P[rows[i].d] = r2(p.r); }
       // 高檔買點（只是提醒，不改規則；見 shared/highbuy.js）：買點那天收盤離季線 30% 以上的，記下離季線多少（比例）
       brk.hi = {}; for (let i = 61; i < E; i++) if (brk.b[rows[i].d]) { const r = HighBuy.ratio(C[i], ma(C, 60, i)); if (HighBuy.is(r)) brk.hi[rows[i].d] = r; }
@@ -196,7 +202,7 @@ export async function onRequestGet(ctx) {
       const db = (H || []).filter(r => r.d < first && inR(r.d)).map(r => code === 't00' ? { d: r.d, o: r.c, h: r.c, l: r.c, c: r.c, v: 0 } : r).concat(db0);
       const ixF = ix0.length ? ix0[0].d : '9999-99-99'; const ix = (HX || []).filter(r => r.d < ixF && inR(r.d)).concat(ix0);
       let raw = db.map(r => ({ d: r.d, o: +r.o || +r.c, h: +r.h || +r.c, l: +r.l || +r.c, c: +r.c, v: +r.v || 0, ref: r.ref == null ? null : +r.ref }));
-      const IX = Object.fromEntries(ix.map(r => [r.d, +r.c])); let mkSym = null; // mkSym：Yahoo 代號（.TW 上市、.TWO 上櫃），事件表和靜態檔都沒有市場時用
+      const IX = new Map(ix.map(r => [r.d, +r.c])); let mkSym = null; // mkSym：Yahoo 代號（.TW 上市、.TWO 上櫃），事件表和靜態檔都沒有市場時用
       if (!until) { // 最新的日子（今天盤中、資料庫還沒有的）用 Yahoo 補；資料庫沒有的較早日子也補在前面
         let Q = null; try { Q = await Y.quotes([code]); } catch (e) { liveErr = LIVE_ERR; } // 報價被限流（Yahoo 999）或失敗：不要整個失敗，下面改用資料庫的日線
         const q = Q && Q[code]; if (q) { symPut(code, q.symbol, waitUntil); mkSym = q.symbol; }
@@ -206,24 +212,24 @@ export async function onRequestGet(ctx) {
               const yb = (YD[code] || []).filter(b => b.d < today).map(b => ({ d: b.d, o: b.o, h: b.h, l: b.l, c: b.c, v: code === 't00' ? null : b.v * 1000, ref: null, yf: 1 })); // yf：Yahoo 補的（沒有參考價，不代表除權息）
               const last = raw.length ? raw.at(-1).d : '', first = raw.length ? raw[0].d : '9999';
               const v20 = raw.slice(-20).reduce((a, r) => a + r.v, 0) / Math.max(1, Math.min(20, raw.length));
-              raw = yb.filter(b => b.d < first).concat(raw, yb.filter(b => b.d > last)).map(r => ({ ...r, v: r.v == null ? v20 : r.v }));
-              for (const b of YD.t00 || []) if (b.d < today && !(b.d in IX)) IX[b.d] = b.c; } } catch (e) { /* 補不到就只用資料庫的 */ } }
+              raw = yb.filter(b => b.d < first).concat(raw, yb.filter(b => b.d > last)).map(r => { if (r.v == null) r.v = v20; return r; }) /* raw、yb 都是這裡剛建的物件，直接補量（和複製一份的結果相同） */;
+              for (const b of YD.t00 || []) if (b.d < today && !IX.has(b.d)) IX.set(b.d, b.c); } } catch (e) { /* 補不到就只用資料庫的 */ } }
         if (q) { const YD = await Y.charts([q.symbol, '^TWII'], 'd'); const yb = (YD[code] || []).map(b => ({ d: b.d, o: b.o, h: b.h, l: b.l, c: b.c, v: code === 't00' ? null : b.v * 1000, ref: null, yf: 1 }));
           const last = raw.length ? raw.at(-1).d : '', first = raw.length ? raw[0].d : '9999';
           const v20 = raw.slice(-20).reduce((a, r) => a + r.v, 0) / Math.max(1, Math.min(20, raw.length));
-          raw = yb.filter(b => b.d < first).concat(raw, yb.filter(b => b.d > last)).map(r => ({ ...r, v: r.v == null ? v20 : r.v }));
+          raw = yb.filter(b => b.d < first).concat(raw, yb.filter(b => b.d > last)).map(r => { if (r.v == null) r.v = v20; return r; }) /* raw、yb 都是這裡剛建的物件，直接補量（和複製一份的結果相同） */;
           // 今天盤中的 K 棒：用即時報價（15 秒快取）蓋過日線（日線快取 30 分鐘，開盤後常常還沒有今天這根）
           if (q.traded && q.date && q.open && q.high && q.low && q.date > last && (!raw.length || q.date >= raw.at(-1).d)) {
             const bar = { d: q.date, o: q.open, h: Math.max(q.high, q.price), l: Math.min(q.low, q.price), c: q.price, v: code === 't00' ? v20 : (q.vol || 0) * 1000, ref: code === 't00' ? null : (q.prev || null), live: 1 }; // ref：Yahoo 平盤價（除權息日是除權息後的參考價，和 /api/livescan 相同）
             if (raw.length && raw.at(-1).d === q.date) raw[raw.length - 1] = bar; else raw.push(bar);
           }
-          for (const b of YD.t00 || []) if (!(b.d in IX)) IX[b.d] = b.c; }
+          for (const b of YD.t00 || []) if (!IX.has(b.d)) IX.set(b.d, b.c); }
       }
       if (raw.length < 30) return json({ error: '資料不足', n: raw.length }, 200);
       // 比例還原：日曆＝加權指數有的日子；市場＝事件表／靜態檔／Yahoo 代號；外部事件表＝官方除權息、減資表
       if (!(EV && EV.m) && !(H && H.market) && !mkSym && code !== 't00') mkSym = await symGet(code) || await symDb(D, code);
       const market = (EV && EV.m) || (H && H.market) || (/\.TWO$/.test(mkSym || '') ? 'TPEx' : /\.TW$/.test(mkSym || '') ? 'TWSE' : null);
-      rows = adjust(raw, { cal: Object.keys(IX).sort(), market, code, ev: EV && EV.e }); if (tf === 'w') { dayRows = rows; dayIdx = rows.map(r => IX[r.d] ?? null); rows = weekly(rows); } idx = rows.map(r => IX[r.d] ?? null);
+      rows = adjust(raw, { cal: calOf([...IX.keys()].sort(), market), market, code, ev: EV && EV.e }); if (tf === 'w') { dayRows = rows; dayIdx = rows.map(r => IX.get(r.d) ?? null); rows = weekly(rows); } idx = rows.map(r => IX.get(r.d) ?? null);
     } else {
       // 分 K 只需要 Yahoo 的真正代號：記得就直接抓 K 線（少打一次報價）；不記得、或用記得的代號抓不到，才查報價
       const sy = await symGet(code); let YD = sy ? await Y.charts([sy, '^TWII'], tf).catch(() => null) : null;
@@ -256,7 +262,7 @@ export async function onRequestGet(ctx) {
           const G = ghost(rows, PP, pk, Math.min(60, +P.get('simn') || 20)); if (G.length) { ghostFrom = rows.length; ghostPick = pk; rows = rows.concat(G); idx = idx.concat(G.map(() => null)); L = compute(rows); } } }
     }
     // 賣點（只留回測有效的，給圖上標記）
-    const sells = {}; if (tf === 'd') { const C = rows.map(r => r.c), O = rows.map(r => r.o), V = rows.map(r => r.v); for (let i = 60; i < (ghostFrom ?? rows.length); i++) { const t = SellSig.detect(C, O, V, i, false).filter(x => SellSig.TYPES[x].good); if (t.length) sells[rows[i].d] = t; } }
+    const sells = {}; if (tf === 'd') { const C = rows.map(r => r.c), O = rows.map(r => r.o), V = rows.map(r => r.v); for (let i = 60; i < (ghostFrom ?? rows.length); i++) { if (ONLY_TOP && !(O[i] > 0 && C[i] / O[i] - 1 < -0.03)) continue; /* 回測有效的只有 top（高檔爆量長黑，要收黑超過 3%）：不是長黑的那天一定是空的，不用判斷 */ const t = SellSig.detect(C, O, V, i, false).filter(x => SellSig.TYPES[x].good); if (t.length) sells[rows[i].d] = t; } }
     // 突破新高策略的買賣點：大盤在季線上且沒跌破 120 日線 3% 時，收盤創 20 日新高、站上季線、月線在季線上 → 買；月線跌破季線、或大盤跌破 120 日線 3% → 出
     let brk = null; if (tf === 'd' && code !== 't00' && code !== 'o00') brk = brkCalc(rows, L, ghostFrom ?? rows.length, idx);
     // 週 K、分 K 也標買賣點：用日 K 算好的買賣日期，標到那一週／那一天的 K 棒上

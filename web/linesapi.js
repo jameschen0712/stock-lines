@@ -52,10 +52,11 @@
       for (let k = 0; ; k++) {
         try {
           const r = sb ? await authFetch(sb, '/api/lines?' + q + '&z=1') : await fetch('/api/lines?demo=1&' + q + '&z=1'); ok = r.ok; st = r.status;
-          if (st >= 500 && k < 2) { await new Promise(f => setTimeout(f, 800 * (k + 1))); continue; }
-          const t = await r.text(); try { j = JSON.parse(t); } catch (e) { j = { error: st >= 500 ? `伺服器暫時忙碌（${st}），請稍後再試` : String(st) }; }
+          // 重試間隔 1 秒、2.5 秒（加一點亂數，很多分頁同時失敗時不要同一瞬間一起重打）
+          if (st >= 500 && k < 2) { await new Promise(f => setTimeout(f, (k ? 2500 : 1000) + Math.random() * 500)); continue; }
+          const t = await r.text(); try { j = JSON.parse(t); } catch (e) { j = { error: st >= 500 ? (G.apiErrText ? G.apiErrText(r) : `伺服器暫時忙碌（${st}），請稍後再試`) : String(st) }; } // 不是 JSON：多半是 Cloudflare 自己的錯誤頁（超過 CPU 上限等）
           break;
-        } catch (e) { if (k < 2) { await new Promise(f => setTimeout(f, 800 * (k + 1))); continue; } throw new Error('連線中斷，請稍後再試'); }
+        } catch (e) { if (k < 2) { await new Promise(f => setTimeout(f, (k ? 2500 : 1000) + Math.random() * 500)); continue; } throw new Error('連線中斷，請稍後再試'); }
       }
     }
     if (!ok || j.error) { PRE.delete(q); throw new Error(j.error || st); }
@@ -65,7 +66,8 @@
   };
   // 先讀起來放著（同一份 20 秒內不重讀）；回傳讀完的 Promise（失敗也不丟錯）
   G.LinesAPI.prefetch = function (sb, code, o = {}) {
-    if (!sb || !code) return Promise.resolve(); const q = qOf(code, o); const e = preGet(q); if (e) return e.p.catch(() => { });
+    if (!sb || !code) return Promise.resolve(); if (G.apiBusy && Date.now() < G.apiBusy.until) return Promise.resolve(); // 伺服器正忙（剛被 Cloudflare 擋過）：先不預讀，不要再加重負擔
+    const q = qOf(code, o); const e = preGet(q); if (e) return e.p.catch(() => { });
     const p = (async () => { const r = await authFetch(sb, '/api/lines?' + q + '&z=1'); return { ok: r.ok, status: r.status, text: await r.text() }; })();
     PRE.set(q, { t: Date.now(), p }); p.then(x => { if (!x.ok) PRE.delete(q); }, () => PRE.delete(q)); return p.catch(() => { });
   };

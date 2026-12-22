@@ -76,8 +76,11 @@ function adjust2(rows, opts = {}) {
     const { k, kM } = gapOf(C, pd, d); ownGap[i] = k - kM > 0 ? 1 : 0;
     const lim = limOf(d);
     // 熱門股：前 20 筆都沒有自己缺日、而且成交值中位數 ≥ 3,000 萬（冷門股沒成交時參考價會跟著最後買賣價跳動，熱門股只有停牌才會缺日）
-    let liquid = i >= 20; if (liquid) for (let q = i - 19; q < i; q++) if (ownGap[q]) { liquid = false; break; }
-    if (liquid) { const a = []; for (let q = i - 20; q < i; q++) a.push(rows[q].c * rows[q].v); a.sort((x, y) => x - y); liquid = a[10] >= LIQ; }
+    //   只在用得到的時候才算（多數日子有參考價、前一天也有成交，用不到；算法和結果都不變，只是省掉每一根都排序一次）
+    let liq = null; const isLiquid = () => { if (liq !== null) return liq;
+      let liquid = i >= 20; if (liquid) for (let q = i - 19; q < i; q++) if (ownGap[q]) { liquid = false; break; }
+      if (liquid) { const a = []; for (let q = i - 20; q < i; q++) a.push(rows[q].c * rows[q].v); a.sort((x, y) => x - y); liquid = a[10] >= LIQ; }
+      return (liq = liquid); };
     const set = (x, s, w) => { if (Number.isFinite(x) && x > 0 && Math.abs(x - 1) > 1e-6) { f[i] = x; src[i] = s; why[i] = w; if (log) log.push({ code: opts.code, d, f: x, src: s, why: w, k, pc, ref: r.ref ?? null, o: r.o, c: r.c }); } };
     // 1. 外部事件表
     if (E) { const e = E.get(d); if (e) { const x = e.f != null ? +e.f : e.ref != null ? +e.ref / pc : NaN; set(x, 'ext', e.kind || '外部事件表'); continue; } }
@@ -90,7 +93,7 @@ function adjust2(rows, opts = {}) {
     if (ref != null) {
       const x = ref / pc; if (Math.abs(x - 1) < 1e-6) continue;
       if (k === 0) { set(x, 'ref', x < 1 ? '參考價下調' : '參考價上調'); continue; }
-      if (liquid && kM === 0) { set(x, 'ref-halt', '停牌後參考價≠前收'); continue; }
+      if (kM === 0 && isLiquid()) { set(x, 'ref-halt', '停牌後參考價≠前收'); continue; }
       const lo = Math.pow(1 - lim, k) * 0.995, hi = Math.pow(1 + lim, k) * 1.005;
       if (x < lo || x > hi) set(x, 'ref-gap', `缺 ${k} 天後參考價超出漲跌停範圍`);
       continue;
@@ -109,7 +112,7 @@ function adjust2(rows, opts = {}) {
       else if (x > 1 + lim + 0.012) set(x, 'null-tpex', '上櫃無參考價、開盤超出漲停，用開盤估');
       continue; }
     if (i < 5 || (opts.code && !/^[1-9]\d{3}$/.test(opts.code))) continue; // 新上市前 5 天沒有漲跌幅限制；ETF 等有些沒有漲跌幅限制，這條不適用
-    const kk = liquid && kM === 0 ? 1 : k + 1, lo = Math.pow(1 - lim, kk) * 0.995, hi = Math.pow(1 + lim, kk) * 1.005;
+    const kk = kM === 0 && isLiquid() ? 1 : k + 1, lo = Math.pow(1 - lim, kk) * 0.995, hi = Math.pow(1 + lim, kk) * 1.005;
     const yc = r.c / pc;
     if (x < lo || x > hi || yc < lo || yc > hi) set(x, 'null-limit', `無參考價、價格超出 ${kk} 天漲跌停範圍，用開盤估`);
   }

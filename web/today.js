@@ -48,12 +48,12 @@
     plan: async () => { const { data, error } = await sb.from('daily_plan_public').select('d,generated:data->generated,market:data->market,rules:data->rules,r20cut:data->r20cut,panicN:data->panicN,buys:data->buys,strong:data->strong,swing:data->swing,signals:data->signals,sells:data->sells').order('d', { ascending: false }).limit(1); if (error) throw error; return data[0] || null; }, // 觀察名單和內部狀態不給網頁（盤中檢查在伺服器）
     dates: async () => { const { data, error } = await sb.from('index_daily').select('d,c').order('d', { ascending: false }).limit(80); if (error) throw error; IXC = data.slice(0, 2); return data.map(r => r.d).reverse(); }, // IXC：最後兩天的加權收盤（即時報價讀不到時頁首用）
     stocks: () => cachedStocks(() => all(() => sb.from('stocks').select('code,name,market').order('code'))),
-    quotes: async codes => { const r = await authFetch(sb, '/api/quotes?codes=' + codes.join(',')); if (!r.ok) throw new Error('即時行情 ' + r.status); return r.json(); },
+    quotes: async codes => { const r = await authFetch(sb, '/api/quotes?codes=' + codes.join(',')); if (!r.ok) throw new Error(window.apiErrText ? apiErrText(r) : '即時行情 ' + r.status); return r.json(); },
     positions: async () => { const { data, error } = await sb.from('positions').select('*').order('buy_date'); if (error) throw error; return data; },
     addPos: async p => { const { error } = await sb.from('positions').insert(p); if (error) throw error; },
     updPos: async (id, ch) => { const { error } = await sb.from('positions').update(ch).eq('id', id); if (error) throw error; },
     delPos: async id => { const { error } = await sb.from('positions').delete().eq('id', id); if (error) throw error; },
-    pulse: async () => { const r = await authFetch(sb, '/api/pulse'); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || ('把脈 ' + r.status)); return j; },
+    pulse: async () => { const r = await authFetch(sb, '/api/pulse'); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || (window.apiErrText ? apiErrText(r) : '把脈 ' + r.status)); return j; },
     history: async code => { const { data, error } = await sb.from('prices').select('d,o,h,l,c,v,ref').eq('code', code).order('d', { ascending: false }).limit(260); if (error) throw error; return data.reverse(); },
     // 最近 15 個交易日的買點：每日計畫（上線後）＋歷史練習資料（上線前的日子），再補上隔天開盤價和之後的最高價
     recentPlans: async () => {

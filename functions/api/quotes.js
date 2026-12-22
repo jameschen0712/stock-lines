@@ -15,13 +15,13 @@ const raw = x => { if (x == null) return null; const v = parseFloat(typeof x ===
 const taipei = iso => { const ms = Date.parse(iso); if (!iso || !Number.isFinite(ms)) return [null, null]; /* 盤前 Yahoo 的時間可能是空的或不是日期 */ const t = new Date(ms + 8 * 3600e3).toISOString(); return [t.slice(0, 10).replace(/-/g, ''), t.slice(11, 19)]; };
 
 // 每 50 檔一批（代號先排序，同一組代號的批次才會相同）：同一批 2 秒內只打 Yahoo 一次（和 /api/wlive 共用同一份）；
-// Yahoo 限流（999）或失敗時用上一份成功的（最多 60 秒前）並記在 st.stale；一批失敗後，後面的批次不再重試（不要越打越兇）
+// Yahoo 限流（999）或失敗時用上一份成功的（最多 5 分鐘前）並記在 st.stale；一批失敗後，後面的批次不再重試（不要越打越兇）
 async function yahoo(codes, log, st, waitUntil) {
   const out = {}; const sorted = codes.slice().sort(); let failed = false;
   for (let i = 0; i < sorted.length; i += 50) {
     const part = sorted.slice(i, i + 50); const syms = part.map(c => SPECIAL[c] || `${c}.TW`);
     try {
-      const R = await stockList(syms, { fresh: 2, keep: 60, retry: !failed, waitUntil }); const j = R.list;
+      const R = await stockList(syms, { fresh: 2, keep: 300, retry: !failed, waitUntil }) /* Yahoo 限流時用 5 分鐘內的上一份（標 stale）*/; const j = R.list;
       if (R.err) failed = true; if (!j) { log.push('yahoo ' + R.err); continue; } if (R.stale) st.stale++;
       for (const m of j) {
         const code = BACK[m.symbol] || m.systexId || String(m.symbol).split('.')[0];

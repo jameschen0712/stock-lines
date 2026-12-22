@@ -23,6 +23,7 @@ self.onmessage = async e => { const { id, op, a } = e.data;
     if (op === 'ping') { self.postMessage({ id, ok: 1 }); return; }
     if (op === 'wlive') { self.postMessage({ id, j: JSON.stringify(await E.wlive(a)) }); return; }
     if (op === 'have') { const C = await store(), out = []; for (const c of a.codes) { let ok = false; try { ok = !!(C && await C.match(`${ROOT}${PATH.h(c)}?v=${a.M.h}`)); } catch (e) { } if (ok) out.push(c); } self.postMessage({ id, have: out }); return; } // 哪些已經在本機（不用下載）
+    if (op === 'fill') { await Promise.all([load('h', a.code, a.M), load('r', a.code, a.M), load('ev', a.code, a.M)]); self.postMessage({ id }); return; } // 只下載到本機，不算
     const r = await E.calc(a); if (r.err) { self.postMessage({ id, meta: r.meta, err: r.err }); return; }
     const { msg, tr } = toCols(r.out); self.postMessage({ id, meta: r.meta, r: msg }, tr);
   } catch (x) { self.postMessage({ id, err: String(x && x.message || x), local: x instanceof NotLocal ? 1 : 0 }); }

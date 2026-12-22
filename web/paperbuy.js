@@ -32,8 +32,8 @@
   const wkSet = (c, J) => { WK3[c] = J.brk && J.brk.wnow ? (J.brk.wnow.na ? 'na' : J.brk.wnow.done) : null; T2060[c] = J.brk && J.brk.t2060 != null ? J.brk.t2060 : NaN; STL[c] = J.brk ? J.brk.stl : null; HOLD[c] = J.brk ? BP.lastBS(J.brk) : null; };
   const wkFail = c => { WK3[c] = null; T2060[c] = NaN; HOLD[c] = null; };
   const WKQ = [], WKIN = new Set(); let wkAct = 0, wkRT = null;
-  function wkPump() { if (wkAct || !WKQ.length) return; const L = WKQ.splice(0); L.forEach(c => WKIN.add(c)); wkAct++; const soon = t => { if (!wkRT) wkRT = setTimeout(() => { wkRT = null; paint(); }, t); }; // 算好幾檔就先更新一次畫面
-    LinesAPI.list(O.sb, L, { n: 5, ok: wkSet, no: wkFail, step: () => soon(200) }).catch(() => { }).finally(() => { L.forEach(c => { WKIN.delete(c); if (!(c in HOLD)) wkFail(c); }); wkAct--; soon(0); wkPump(); }); }
+  function wkPump() { if (!WKQ.length) return; const L = WKQ.splice(0); L.forEach(c => WKIN.add(c)); wkAct++; const soon = t => { if (!wkRT) wkRT = setTimeout(() => { wkRT = null; paint(); }, t); }; // 算好幾檔就先更新一次畫面
+    LinesAPI.list(O.sb, L, { n: 5, ok: wkSet, no: wkFail, step: () => soon(innerWidth <= 640 ? 600 : 250) }).catch(() => { }).finally(() => { L.forEach(c => { WKIN.delete(c); if (!(c in HOLD)) wkFail(c); }); wkAct--; soon(0); }); }
   function loadWk(codes) { for (const c of codes) if (!(c in HOLD) && !WKIN.has(c) && !WKQ.includes(c)) WKQ.push(c); wkPump(); }
 
   // ---------- 資料 ----------

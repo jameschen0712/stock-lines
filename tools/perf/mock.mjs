@@ -158,8 +158,10 @@ export async function startMock({ root, net = NET } = {}) {
     return res;
   };
   // 回應：上行半個 RTT → 處理 → 下行半個 RTT＋共用頻寬
+  // 行情靜態檔：假股票是亂數、壓不小，下載時間照線上真檔壓縮後的大小算（2026-12-22：hist 38 KB、r 3.9 KB、t 4.3 KB、_ix 17.6 KB）
+  const REAL = p => (/^\/hist\/r\/_ix/.test(p) ? 17600 : /^\/hist\/r\//.test(p) ? 3900 : /^\/hist\/t\/\d/.test(p) ? 4300 : /^\/hist\/[0-9]/.test(p) ? 38000 : 0);
   const send = async (stream, hs, t0, status, headers, body, first) => {
-    const len = gzlen(body); const arrive = RN() + net.rtt / 2; const start = Math.max(arrive, linkFree); linkFree = start + len * 8 / net.bw * 1000;
+    const len = (status === 200 && REAL(hs[':path'])) || gzlen(body); const arrive = RN() + net.rtt / 2; const start = Math.max(arrive, linkFree); linkFree = start + len * 8 / net.bw * 1000;
     await sleep(linkFree - RN());
     log.push({ t0, t: Date.now(), url: hs[':path'], host: hs[':authority'], m: hs[':method'], status, len, raw: body.length, first });
     if (stream.destroyed || stream.closed) return; stream.on('error', () => {}); if (status === 204 || status === 304) { stream.respond({ ':status': status, ...headers }, { endStream: true }); return; } stream.respond({ ':status': status, ...headers }); stream.end(body);

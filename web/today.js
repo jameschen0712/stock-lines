@@ -261,12 +261,13 @@
 
 
   // 把脈只打一次：這一頁的盤前快報（premarket.js）也用同一份（window.pulseShared）；force＝持股、現金改了，一定重算
+  let READY = false; // 計畫、現金、持股都讀到了（之前先不要重畫整頁，不然會閃一下「還沒有操作計畫」）
   let PUP = null, PUT = 0; function pulseGet(force) { if (!PUP || force || Date.now() - PUT > 170e3) { PUT = Date.now(); const p = PUP = api.pulse(); p.catch(() => { if (PUP === p) PUP = null; }); } return PUP; }
   if (sb) window.pulseShared = () => pulseGet(false);
   async function loadPulse(force) {
     if (!force && PULSE && Date.now() - PAT < 170e3) return; // 盤中每 3 分鐘重新把脈一次就夠（伺服器端另有快取）
     try { PULSE = await pulseGet(force); PERR = ''; PAT = Date.now(); } catch (e) { PERR = '把脈失敗：' + (e.message || e); }
-    renderBrief(); if (!(Q.t00 && Q.t00.price) || !(Q.o00 && Q.o00.price)) render(); /* 即時報價沒有指數：把脈結果裡有，頁首改用它 */
+    renderBrief(); if (READY && (!(Q.t00 && Q.t00.price) || !(Q.o00 && Q.o00.price))) render(); /* 即時報價沒有指數：把脈結果裡有，頁首改用它 */
   }
 
   // ---------- 持股健檢：用三條線描述現況（不是回測過的賣出規則） ----------
@@ -550,11 +551,11 @@
       const posP = readPos(); posP.catch(() => { }); loadPulse(); if (sb) LinesAPI.warm();
       const stP = api.stocks().catch(() => []).then(L => { L.forEach(s => { NAMES[s.code] = s.name; }); }); // 股票清單只給登記持股時帶名稱用，不擋畫面
       const [plan, dates, cash] = await Promise.all([api.plan(), api.dates(), api.cash().catch(() => null)]);
-      PLAN = plan; DATES = dates; CASH = cash; stP.then(() => render());
+      PLAN = plan; DATES = dates; CASH = cash;
       if (PLAN) [...PLAN.buys, ...(PLAN.watch || [])].forEach(s => NAMES[s.code] = NAMES[s.code] || s.name);
       // 「訊號紀錄」整塊是隱藏的（index.html），以前每次都為它讀十幾個查詢；露出來的時候才讀
       { const rs = $('#recent') && $('#recent').closest('section'); if (rs && !rs.classList.contains('hidden')) api.recentPlans().then(r => { RECENT = r; render(); }, () => { }); }
-      POS = await posP; render(); loadHistories(); await load(); renderTg();
+      POS = await posP; READY = true; render(); stP.then(() => render()); loadHistories(); await load(); renderTg();
       // 盤中每 60 秒更新一次
       timer = setInterval(() => { const t = taipeiNow(), ph = phase(t); if (ph.k === 'open' && !document.hidden) { load(); loadPulse(); loadHistories(); } else if (ph.k === 'post' && t.hm < '13:35' && !document.hidden) load(); /* 收盤後幾分鐘再抓一次，拿到最後收盤價 */ }, 60000);
       document.addEventListener('visibilitychange', () => { if (!document.hidden && phase(taipeiNow()).k === 'open') load(); });

@@ -1,0 +1,58 @@
+name: 自動更新月營收、估值、季報、除權息、產業鏈
+# 每個排程日先看「今天過了哪些公告期限、資料有沒有」，只抓缺的一期，沒有要抓的幾秒就結束（規則在 tools/auto/plan.mjs）：
+#   月營收   每月 11 日抓上個月，17 日再補一次晚報的
+#   估值     每月 1 日抓上個月最後一個交易日（本益比、殖利率、淨值比）
+#   季報     5/16、8/16、11/16、4/1 抓；20 日（年報 4/8）補順延的；6/2、9/2、12/2 補金控、金融業、KY
+#   除權息   每月 2 日補到上個月底
+#   產業鏈   每月 8 日
+# GitHub 排程常延遲或跳過，漏掉的下一個排程日會自己補。檢查沒過就不覆蓋舊資料，這次執行會變紅，原因看 Summary 或 data/check/auto/*.txt。
+# 不需要任何金鑰。和各類別原本的手動工作流程共用同一把鎖，不會同時跑。
+on:
+  schedule:
+    - cron: '41 3 1,2,5,8,11,16,17,20,25 * *'   # 台北時間 11:41（離整點、和每日更新 16:43 起錯開）
+  workflow_dispatch:
+    inputs:
+      parts:
+        description: '要檢查哪幾類（規則一樣：只抓缺的一期）'
+        type: choice
+        options: [all, revenue, valuation, financials, dividends, groups]
+        default: all
+      dry_today:
+        description: '試算用：填日期（例 2027-01-11）只列出那天會抓什麼，不抓資料；空白＝照今天真的執行'
+        default: ''
+permissions:
+  contents: write
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: 月營收, parts: 'revenue', lock: revenue-history, paths: 'data/revenue data/check/auto' }
+          - { name: 估值季報除權息, parts: 'valuation,financials,dividends', lock: fund-history, paths: 'data/fund data/check/auto' }
+          - { name: 產業鏈, parts: 'groups', lock: chain-groups, paths: 'data/groups web/data/groups data/check/auto' }
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 200
+    concurrency: { group: '${{ matrix.lock }}', cancel-in-progress: false }
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: main }
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - name: 解析程式離線測試
+        run: node tools/test_revenue_parse.mjs && node tools/fund/test_parse.mjs && node tools/groups/test_parse.mjs
+      - name: 抓新的一期＋檢查
+        env: { WANT: '${{ inputs.parts }}', DRY: '${{ inputs.dry_today }}', MINE: '${{ matrix.parts }}' }
+        run: |
+          P="$MINE"
+          if [ -n "$WANT" ] && [ "$WANT" != all ]; then case ",$MINE," in *",$WANT,"*) P="$WANT" ;; *) echo "這次不檢查這一類"; exit 0 ;; esac; fi
+          if [ -n "$DRY" ]; then node tools/auto/run.mjs "$P" --dry --today "$DRY"; exit 0; fi
+          node tools/auto/run.mjs "$P"
+      - name: 失敗時留下這次抓到的檔（14 天）
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with: { name: 'auto-${{ matrix.lock }}', path: 'auto-work/', retention-days: 14, if-no-files-found: ignore }
+      - name: commit 回 main（檢查沒過時只有檢查結果，沒有資料）
+        if: ${{ always() && !inputs.dry_today }}
+        run: tools/auto/push.sh "自動更新${{ matrix.name }}" ${{ matrix.paths }}

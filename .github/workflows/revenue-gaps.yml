@@ -1,0 +1,24 @@
+name: 月營收缺月補抓（手動）
+# 補「公司有申報、官方彙總表沒列到」的缺月（分類規則和補抓順序見 tools/revenue_gaps.mjs 檔頭）。
+# 和前後月的官方數字對得起來才寫入 data/revenue；結果看 data/check/revenue_gaps.txt。不需要任何金鑰。約 10 分鐘。
+on:
+  workflow_dispatch: {}
+permissions:
+  contents: write
+concurrency: { group: revenue-history, cancel-in-progress: false }
+jobs:
+  gaps:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: main }
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - run: node tools/test_revenue_parse.mjs && node tools/test_revenue_gaps.mjs
+      - run: node tools/revenue_gaps.mjs fetch --raw gaps-raw
+      - run: node tools/revenue_check.mjs data/revenue --hist web/hist > data/revenue/check.txt 2>&1 || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: revenue-gaps-raw, path: gaps-raw/, retention-days: 14, if-no-files-found: ignore }
+      - run: tools/auto/push.sh "月營收缺月補抓" data/revenue data/check

@@ -1,0 +1,6 @@
+// 自選股頁開著 N 秒，數對 Functions 的請求（含伺服器自己呼叫自己的 /api/lines，Cloudflare 一樣算一次）
+//   PERF_NOW=2026-12-21T10:30 node tools/perf/reqcount.mjs <網站根目錄> [秒=330] [分頁數=1]
+import { chromium } from '/opt/npm-tools/node_modules/playwright/index.mjs'; import path from 'node:path'; import { startMock, SESSION_INIT, SITE } from './mock.mjs';
+const root = path.resolve(process.argv[2] || '.'), SEC = +(process.argv[3] || 330), TABS = +(process.argv[4] || 1); const m = await startMock({ root }); const b = await chromium.launch({ args: ['--ignore-certificate-errors'] }); const c = await b.newContext({ ignoreHTTPSErrors: true, viewport: { width: 375, height: 740 } }); await c.addInitScript(SESSION_INIT);
+const P = []; for (let i = 0; i < TABS; i++) { const p = await c.newPage(); await p.goto(SITE + '/watch.html'); P.push(p); } await P[0].waitForTimeout(SEC * 1000); const N = {}; for (const x of m.log) { const u = x.url || ''; const k = (x.internal ? '內部 ' : '') + (u.match(/\/api\/(\w+)/) || [])[1]; if (/undefined/.test(k)) continue; const kk = k + (/tf=1m/.test(u) ? '(1分走勢)' : ''); N[kk] = (N[kk] || 0) + 1; }
+console.log(`${SEC} 秒、${TABS} 個分頁`, JSON.stringify(N), '合計', Object.values(N).reduce((a, x) => a + x, 0)); process.exit(0);

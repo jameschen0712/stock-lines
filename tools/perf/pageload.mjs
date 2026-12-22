@@ -15,7 +15,7 @@ EXTRA.vt_positions = HOLD.map(c => ({ account_id: 1, user_id: 'u1', code: c, nam
 const b = await chromium.launch({ args: ['--ignore-certificate-errors'] });
 // 每頁：[名稱, 網址, 首次有內容, 全部補齊]
 const PAGES = [['今日', '/', () => { const e = document.querySelector('#brief'); return !!e && e.textContent.trim().length > 20 && !/把脈中/.test(e.textContent); }, () => window.__t != null && /行情 \d/.test(document.querySelector('#status').textContent)],
-  ['雷達', '/radar.html', () => !!document.querySelector('#brkNote .bwrap, #brkNote .hrow'), () => { const t = document.querySelector('#brkNote').textContent; return !!document.querySelector('#brkNote .bwrap') && !/還在檢查|確認買點是不是早就過了|讀取即時價中/.test(t) && /即時價/.test(t) && /共 \d+ 檔/.test(document.querySelector('#status').textContent); }],
+  ['雷達', '/radar.html', () => !!document.querySelector('#brkNote .bwrap, #brkNote .hrow'), () => { const t = document.querySelector('#brkNote').textContent; return !!document.querySelector('#brkNote .bwrap') && !/還在檢查|確認買點是不是早就過了|讀取即時價中/.test(t) && /即時價/.test(t); }],
   ['自選股', '/watch.html', () => !!document.querySelector('.lrow, .buyc'), () => { const L = [...document.querySelectorAll('.lrow')]; return L.length > 0 && !/上次看的/.test(document.querySelector('#status').textContent) && L.every(e => !/☆/.test(e.textContent)); }],
   ['模擬投資', '/paper.html', () => !!document.querySelector('.phc'), () => { const L = [...document.querySelectorAll('.phc')], P = document.querySelector('#pbuy'); return L.length > 0 && L.every(e => !/☆/.test(e.textContent)) && !!P && !!P.querySelector('[data-pbf], [data-pbc], .pbr, .brow, button') && !/還在|讀取|確認中|檢查/.test((P.querySelector('.count') || P).textContent.slice(0, 200)); }],
   ['K 線圖', '/chart.html#' + CODES[300], () => !!document.querySelector('#title .px'), () => !!document.querySelector('#title .px') && !document.querySelector('#asof')]];
@@ -24,7 +24,7 @@ const L = []; const say = s => { L.push(s); };
 say(`# 各頁讀取量測（${process.env.PERF_LABEL || path.basename(root)}）`, '');
 say('**本機假網站量的，不是線上**（這個環境連不到 stock-lines.pages.dev）。瀏覽器快取熱、伺服器邊緣快取冷；/api/lines 冷 600ms、其他 /api 40ms、資料庫 60～150ms 是假網站設定的固定延遲。每格是 ' + RUNS + ' 次的中位數（毫秒，從開始載入算）。'); say('');
 const SUM = [], DET = [];
-for (const [prof, o] of [['手機', { w: 375, h: 740, cpu: 4, rtt: 80, bw: 10e6 }], ['桌機', { w: 1280, h: 850, cpu: 1, rtt: 20, bw: 50e6 }]]) {
+const PROF = process.env.PROF; for (const [prof, o] of [['手機', { w: 375, h: 740, cpu: 4, rtt: 80, bw: 10e6 }], ['桌機', { w: 1280, h: 850, cpu: 1, rtt: 20, bw: 50e6 }]].filter(x => !PROF || x[0] === PROF)) {
   Object.assign(net, { rtt: o.rtt, bw: o.bw });
   for (const [name, url, ready, full] of PAGES) { if (ONLY && !ONLY.includes(name)) continue;
     const A = { fcp: [], content: [], full: [], tti: [], lt: [], n: [], api: [], kb: [] }; let REQ = null;

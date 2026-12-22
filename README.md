@@ -39,4 +39,5 @@ Cloudflare 免費方案每次請求只有 10ms CPU，/api/lines 要 15～30ms，
 - **今天那一根**：`/api/livebar`（只轉 Yahoo 報價，約 0.5～1ms CPU）。
 - **退回**：缺檔、還沒回補、計算失敗 → 自動改用 `/api/lines`。全站切回：`web/linesapi.js` 的 `LOCAL_CALC` 改 `false`；自己的瀏覽器：網址加 `?calc=server`（切回來 `?calc=browser`）。
 - 公式檔登入後才載入、有壓縮，但它是公開的靜態檔，**只擋得住一般人**，懂技術的人找得到。
-- 目前用在 K 線圖、K 線圖彈窗、自選股；雷達、模擬投資、今日頁還是伺服器算。
+- 用在 K 線圖、彈窗、自選股（含盤中三條線，`/api/wlive?q=1` 只回報價）、雷達和模擬投資的名單（`LinesAPI.list`）、今日頁持股健檢。手機第一次開雷達時，還沒下載的歷史檔先問伺服器，名單出來後再趁空檔下載（一次最多 40 檔）。把脈（/api/pulse）、導師、Telegram 還是伺服器算。
+- `web/data/listed.json`：近兩年多才上市櫃的股票的官方首日（`updater/recent.js` 自動更新，部署時打包進伺服器和 Telegram Worker），把脈和導師用它排除上市櫃前的興櫃價（`shared/listed.js`）。

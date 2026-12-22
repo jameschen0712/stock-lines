@@ -337,7 +337,7 @@ for (const WD of (ONLY === "watch" || ONLY === "price" ? [] : [375, 1280])) { pl
 if (ONLY === 'price') {
 // 盤前（09:00 前盤前快報展開，裡面有持股功課表格）：375 不能整頁橫向捲動，表格在框內左右捲
 { const day = nextWeekday(plan.d); clock.set(`${day}T08:30`); m.clearEdge(); const { p, ctx } = await page(375);
-  await p.goto(`${SITE}/`); await p.waitForSelector('#preBlock table', { timeout: 60000 }).catch(() => {}); await p.waitForTimeout(1500);
+  await p.goto(`${SITE}/`); await p.waitForSelector('#preBlock details', { state: 'attached', timeout: 60000 }); await p.evaluate(() => { for (let d = document.querySelector('#preBlock details'); d; d = d.parentElement && d.parentElement.closest('details')) d.open = true; }); /* 收合時不讀持股功課，點開才讀 */ await p.waitForSelector('#preBlock table', { timeout: 60000 }).catch(() => {}); await p.waitForTimeout(1500);
   const w = await p.evaluate(() => ({ sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth, t: !!document.querySelector('#preBlock table'), pre: (document.querySelector('#preBlock') || {}).getBoundingClientRect().width, tbl: (document.querySelector('#preBlock .scroll') || {}).scrollWidth }));
   ok(w.t && w.sw <= w.cw + 1, `[today 盤前 375] 盤前快報有表格、沒有整頁橫向捲動（scrollWidth ${w.sw}、畫面 ${w.cw}、表格內容寬 ${w.tbl}、框寬 ${Math.round(w.pre)}）`);
   await (await p.$('#preBlock')).screenshot({ path: `${OUT}/premarket_375.png` }).catch(() => {}); await p.screenshot({ path: `${OUT}/premarket_375_full.png`, fullPage: true }); await ctx.close(); }

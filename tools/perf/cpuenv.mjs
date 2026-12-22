@@ -41,18 +41,19 @@ export async function setup(root, { today, syn = [], evToday = [] } = {}) {
   const symOf = c => c === 't00' ? '^TWII' : c === 'o00' ? '^TWOII' : `${c}.${market(c) === 'TPEx' ? 'TWO' : 'TW'}`;
   const codeOfSym = s => s === '^TWII' ? 't00' : s === '^TWOII' ? 'o00' : s.split('.')[0];
   const last = c => { const S = series(c === 'o00' ? 't00' : c); return S ? S.at(-1) : null; };
-  let BUMP = 0; const livePx = c => { const L = last(c); return r2(L.c * (1 + ((+String(c).replace(/\D/g, '') || 3) % 7 - 3) / 200 + BUMP * 1e-4)); }; // BUMP：模擬報價在變（wlive 輪詢）
+  const QMOD = new Map(), PRE_OPEN = { on: false }; /* QMOD：代號 → 報價要改的欄位（漲停、零成交…）；PRE_OPEN：Yahoo 還停在上一個交易日（盤前、假日、收盤資料已入庫） */ let BUMP = 0; const livePx = c => { const L = last(c); return r2(L.c * (1 + ((+String(c).replace(/\D/g, '') || 3) % 7 - 3) / 200 + BUMP * 1e-4)); }; // BUMP：模擬報價在變（wlive 輪詢）
   const QT = new Date(Math.floor(Date.now() / 60e3) * 60e3).toISOString(); const nowIso = () => QT; // 報價時間：開始時的那一分鐘（比對測試新舊兩次跑出來才會一樣）
   // 真實 Yahoo 報價物件大約的欄位（多出來的欄位只影響解析的成本）
   const PAD = Object.fromEntries(Array.from({ length: 48 }, (_, i) => ['f' + i, i % 3 ? String(1234.5 + i) : { raw: String(12.3 + i), fmt: '12.3' }]));
-  const yquote = s => { const c = codeOfSym(s), L = last(c); if (!L) return null; const p = livePx(c);
-    return { ...PAD, symbol: c === 't00' || c === 'o00' ? s : symOf(c), systexId: c, symbolName: c === 't00' ? '加權指數' : '名稱' + c, exchange: market(c) === 'TPEx' ? 'TWO' : 'TAI', sectorId: '40', sectorName: '半導體業',
+  const yquote = s => { const c = codeOfSym(s), L = last(c); if (!L) return null; const p = PRE_OPEN.on ? L.c : livePx(c);
+    const Z = { ...PAD, symbol: c === 't00' || c === 'o00' ? s : symOf(c), systexId: c, symbolName: c === 't00' ? '加權指數' : '名稱' + c, exchange: market(c) === 'TPEx' ? 'TWO' : 'TAI', sectorId: '40', sectorName: '半導體業',
       price: String(p), regularMarketPreviousClose: String(EVT.has(c) ? r2(L.c * 0.95) : L.c), regularMarketOpen: String(L.c), regularMarketDayHigh: String(r2(Math.max(L.c, p) * 1.005)), regularMarketDayLow: String(r2(Math.min(L.c, p) * 0.995)),
-      volumeK: 4321, volume: '4321000', regularMarketTime: nowIso(), marketStatus: 'open', limitUpPrice: String(r2(L.c * 1.1)), limitDownPrice: String(r2(L.c * 0.9)) }; };
+      volumeK: 4321, volume: '4321000', regularMarketTime: nowIso(), marketStatus: 'open', limitUpPrice: String(r2(L.c * 1.1)), limitDownPrice: String(r2(L.c * 0.9)) };
+    if (PRE_OPEN.on) Object.assign(Z, { regularMarketPreviousClose: String(L.c), regularMarketTime: L.d + 'T05:30:00Z' }); return QMOD.has(c) ? { ...Z, ...QMOD.get(c)(L, Z) } : Z; };
   const ts = d => Date.parse(`${d}T01:00:00Z`) / 1000;
   const ychart = (symbol, bars) => ({ symbol, chart: { timestamp: bars.map(b => b.t), indicators: { quote: [{ open: bars.map(b => b.o), high: bars.map(b => b.h), low: bars.map(b => b.l), close: bars.map(b => b.c), volume: bars.map(b => b.v) }] } } });
   const yDaily = sym => { const c = codeOfSym(sym), S = series(c === 'o00' ? 't00' : c) || []; const bars = S.slice(-370).map(r => ({ t: ts(r.d), o: r.o ?? r.c, h: r.h ?? r.c, l: r.l ?? r.c, c: r.c, v: Math.round((r.v || 0) / 1000) }));
-    const L = S.at(-1); if (L) { const p = livePx(c); bars.push({ t: ts(T), o: L.c, h: Math.max(L.c, p) * 1.005, l: Math.min(L.c, p) * 0.995, c: p, v: 1234 }); } return ychart(sym, bars); };
+    const L = S.at(-1), qm = QMOD.has(c) ? QMOD.get(c)(L, {}) : null; if (L && !PRE_OPEN.on && !(qm && qm.price === null)) { const p = livePx(c); bars.push({ t: ts(T), o: L.c, h: Math.max(L.c, p) * 1.005, l: Math.min(L.c, p) * 0.995, c: p, v: 1234 }); } return ychart(sym, bars); };
   const yMin = sym => { const c = codeOfSym(sym), L = last(c) || { c: 100 }; return ychart(sym, Array.from({ length: 270 }, (_, i) => ({ t: ts(T) + i * 60, o: L.c + i * 0.01, h: L.c + i * 0.01 + 0.2, l: L.c + i * 0.01 - 0.2, c: L.c + i * 0.01 + 0.1, v: 10 + i }))); };
 
   const DB = { positions: [], daily_plan: [], settings: [{ cash: 500000 }], extra: {} };
@@ -114,5 +115,5 @@ export async function setup(root, { today, syn = [], evToday = [] } = {}) {
     if (sub) SUBLOG.push({ name, qs, cpu: own });
     return { res, body, status: res.status, cpu: own, subCpu, subs: stats.sub - sb0, headers: Object.fromEntries(res.headers) };
   }
-  return { call, DB, series, CACHE, YFAIL, SUBLOG, stats, clearCache: () => CACHE.clear(), resetMods: () => { MODS.clear(); GEN++; }, bumpQuotes: () => { BUMP = (BUMP + 1) % 50; PRE.clear(); const fc = globalThis.__fakeClock; if (fc) fc.set(fc.now() + 3000); /* 報價 2 秒內共用：時間往前 3 秒 */ for (const k of [...CACHE.keys()]) if (/stocklist/.test(k)) CACHE.delete(k); }, ENV, days: DAYS };
+  return { call, QMOD, PRE_OPEN, market, DB, series, CACHE, YFAIL, SUBLOG, stats, clearCache: () => CACHE.clear(), resetMods: () => { MODS.clear(); GEN++; }, bumpQuotes: () => { BUMP = (BUMP + 1) % 50; PRE.clear(); const fc = globalThis.__fakeClock; if (fc) fc.set(fc.now() + 3000); /* 報價 2 秒內共用：時間往前 3 秒 */ for (const k of [...CACHE.keys()]) if (/stocklist/.test(k)) CACHE.delete(k); }, ENV, days: DAYS };
 }

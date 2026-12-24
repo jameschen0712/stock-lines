@@ -462,3 +462,6 @@ details.why.muted>summary{color:var(--muted)}
 .srbox .vtbtns button{min-height:44px}.srbox [data-ok]{background:#7c3aed;color:#fff}.srbox [data-ok]:disabled{opacity:.45}
 .srbar{position:fixed;left:50%;bottom:86px;transform:translateX(-50%);z-index:900;display:flex;gap:10px;align-items:center;max-width:calc(100% - 24px);box-sizing:border-box;background:#0f2f25;border:1px solid #34d399;border-radius:12px;padding:10px 14px}
 @media(max-width:520px){.srrow{grid-template-columns:1fr 1fr}.srrow .srn{grid-column:1/-1}}
+
+/* 先看這 3 檔（web/pick3.js） */
+#pick3 h2{margin-top:0}.p3n{display:inline-flex;width:22px;height:22px;border-radius:50%;background:#0f766e;color:#fff;align-items:center;justify-content:center;font-size:13px}.p3r{min-height:52px;cursor:pointer}.p3h{color:#fbbf24;font-size:12px}

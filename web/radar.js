@@ -390,7 +390,7 @@
     LinesAPI.list(sb, L, { n: 5, ok: wkSet, no: wkFail, step: () => soon(innerWidth <= 640 ? 600 : 250) }).catch(() => { }).finally(() => { L.forEach(c => { WKIN.delete(c); if (!(c in WK3)) wkFail(c); }); wkAct--; soon(0); }); }
   function loadWk(codes) { for (const c of codes) if (!(c in WK3) && !WKIN.has(c) && !WKQ.includes(c)) WKQ.push(c); wkPump(); }
   function openMini(w, code) { const m = w.querySelector('.bmini'); m.classList.remove('hidden'); MiniChart(sb, code, m.querySelector('.mini'), null, 'd'); }
-  function renderBuy() { const el = $('#brkNote'); if (!el) return; el.innerHTML = brkView(); loadWk([...new Set([...PENDC, ...[...el.querySelectorAll('.bwrap')].map(w => w.dataset.bw), ...[...el.querySelectorAll('.hrow')].map(w => w.dataset.held)])]);
+  function renderBuy() { const el = $('#brkNote'); if (!el) return; Pick3.start(sb, $('#pick3'), '完整名單在下面。'); el.innerHTML = brkView(); loadWk([...new Set([...PENDC, ...[...el.querySelectorAll('.bwrap')].map(w => w.dataset.bw), ...[...el.querySelectorAll('.hrow')].map(w => w.dataset.held)])]);
     // 買點已過那一區：點一列在這頁開 K 線圖（上一檔／下一檔照這一區畫面由上到下的順序）；切換「比買進價低／高」、顯示全部、展開第二類
     el.querySelectorAll('.hrow').forEach(w => w.onclick = () => StockViewer.open(w.dataset.held, HORDER));
     el.querySelectorAll('[data-hside]').forEach(b => b.onclick = () => { HSIDE = b.dataset.hside; LS.set('radarHeldSide', HSIDE); HALL = false; renderBuy(); });

@@ -561,7 +561,7 @@
     window.addEventListener('mentorcash', e => { if (e.detail && 'cash' in e.detail) CASH = e.detail.cash; const b = $('#cashBar'); if (b && CASH != null) b.remove(); render(); loadPulse(true); });
     try {
       // 持股、把脈和計畫一起讀（以前要等計畫、再等最近買點的十幾個查詢都讀完才開始讀持股）
-      const posP = readPos(); posP.catch(() => { }); loadPulse(); if (sb) LinesAPI.warm();
+      const posP = readPos(); posP.catch(() => { }); loadPulse(); if (sb) { LinesAPI.warm(); Pick3.start(sb, $('#pick3'), '<a href="radar.html?tab=buy">到雷達看完整名單 ›</a>'); } else $('#pick3Block').remove();
       const stP = api.stocks().catch(() => []).then(L => { L.forEach(s => { NAMES[s.code] = s.name; }); }); // 股票清單只給登記持股時帶名稱用，不擋畫面
       const [plan, dates, cash] = await Promise.all([api.plan(), api.dates(), api.cash().catch(() => null)]);
       PLAN = plan; DATES = dates; CASH = cash;

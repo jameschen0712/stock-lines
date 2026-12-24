@@ -46,5 +46,11 @@
     const why = !late ? null : b !== z[2] || !hasLate(z) ? ['買點日和名單不同，下次收盤更新後才分類'] : lateWhy(z);
     const hi = b === z[2] && Number.isFinite(z[12]) ? z[12] : H && H.b === b && Number.isFinite(H.hi) ? H.hi : null; // 高檔買點：這個買點那天收盤離季線多少
     return { b, bp, d, sold, why, hi }; }
-  G.BrkPts = { HNEAR, HDAYS, HMAXUP, cands, brkNew, heldList, holdAll, ymd6, candOk, lastBS, holdState, mkState, hasLate, lateWhy, heldPick, hiNew, hiHeld, hiLive, hiChip };
+  // 符合幾項（只當參考，不影響買賣規則和排序；伺服器每天收盤後算好放在 near.five，見 updater/fivesig.js）。舊資料沒有就回 null，不顯示
+  const FIVE = ['營收創兩年新高', '離一年高點 5% 內', '月線明顯高於 200 日線', '扣掉大盤後還是強', '半年來盤中有撐'];
+  function five(NEAR, c) { const F = NEAR && NEAR.five, z = F && F.v === 1 && F.c && F.c[c]; if (!z) return null; const hit = FIVE.filter((_, i) => z[0] >> i & 1), na = FIVE.filter((_, i) => z[1] >> i & 1); return { n: hit.length, hit, na, miss: FIVE.filter((_, i) => !(z[0] >> i & 1) && !(z[1] >> i & 1)) }; }
+  const fiveChip = (NEAR, c, sep = '') => { const f = five(NEAR, c); return f ? `<span class="nw ${f.n >= 4 ? 'f5hi' : f.n <= 1 ? 'f5lo' : ''}" title="${f.hit.length ? '符合：' + f.hit.join('、') : '都不符合'}">符合 ${f.n}/5</span>${sep}` : ''; };
+  // 說明（雷達、今日頁共用）
+  const FIVEHTML = `<p><b>符合 幾/5</b>：看五件過去和表現有關的事，只給你挑股票時參考，<b>不改買賣規則，也不影響排名</b>。</p><ol class="f5ol"><li>最新月營收創兩年新高</li><li>收盤離一年最高收盤價 5% 以內</li><li>月線（21 日）比 200 日線高 5% 以上</li><li>扣掉大盤漲跌後，近半年還是強</li><li>近半年開盤到收盤的漲跌加總沒有明顯偏弱</li></ol><p>2021 年以後、大盤過關時的買點，照規則買賣、扣掉手續費和稅：</p><table class="f5t"><tr><th>符合</th><th>勝率</th><th>平均每筆</th></tr><tr><td>4～5 項</td><td>43%</td><td>+6.4%</td></tr><tr><td>2～3 項</td><td>39%</td><td>+5.3%</td></tr><tr><td>0～1 項</td><td>32%</td><td>+1.1%</td></tr></table><p>買點已過的也差不多（43%、40%、34%）。這是過去的統計，不是這一檔會漲的機率；大盤沒過關時沒有驗證過。每天收盤後更新，盤中不變。</p>`;
+  G.BrkPts = { FIVE, FIVEHTML, five, fiveChip, HNEAR, HDAYS, HMAXUP, cands, brkNew, heldList, holdAll, ymd6, candOk, lastBS, holdState, mkState, hasLate, lateWhy, heldPick, hiNew, hiHeld, hiLive, hiChip };
 })(window);

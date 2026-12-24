@@ -54,7 +54,7 @@ for (const WD of [375, 1280]) {
   const s0 = await sub(BN[0][0]), s1 = await sub(BN[1][0]);
   ok(/高檔 \+42%/.test(s0) && !/高檔/.test(s1), `今日買點：上一個收盤的新買點 ${BN[0][0]} 標「高檔 +42%」、+12% 的 ${BN[1][0]} 沒有（${s0.slice(0, 50)}）`);
   const nChip = await p.$$eval('#brkNote .hbw', a => a.length); ok(nChip >= 2, `今日買點那一區共 ${nChip} 個高檔標籤（含說明裡的 1 個）`);
-  const howTxt = await p.$eval('#brkNote details', e => e.textContent); ok(/高檔 \+X%＝高檔買點，買點那天收盤已高於季線 X%（30% 以上/.test(howTxt) && /約每 4–5 筆就有 1 筆賠超過 20%/.test(howTxt), '「怎麼看？」有高檔買點的說明');
+  const howTxt = await p.$$eval('#brkNote details', L => L.map(e => e.textContent).join(' ')); ok(/高檔 \+X%＝高檔買點，買點那天收盤已高於季線 X%（30% 以上/.test(howTxt) && /約每 4–5 筆就有 1 筆賠超過 20%/.test(howTxt), '「怎麼看？」有高檔買點的說明');
   // 點標籤：跳說明，不打開 K 線圖
   const chipSel = `#brkNote .bwrap[data-bw="${BN[0][0]}"] .hbw`; await p.$eval(chipSel, e => e.scrollIntoView({ block: 'center' }));
   const openN = () => p.$$eval('.sv iframe, .bmini:not(.hidden)', a => a.length), n0 = await openN();

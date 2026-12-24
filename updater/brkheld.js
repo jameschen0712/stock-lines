@@ -77,11 +77,14 @@ function maybe(win, L_, opt = {}) { const n = win.length; if (n < 62) return tru
 
 // plan：buildPlan 的結果（用它的 scan 當股票範圍：近 20 天每天有成交、日均成交值夠的上市櫃普通股）
 // win：{代號: 最近這段的日線（照日期排序，未還原）}；loadOlder(codes)：補讀資料庫裡比這段更早的日線 → {代號: [...照日期排序]}；histDir：靜態歷史檔的資料夾
-async function build({ plan, win, loadOlder, histDir = path.join(__dirname, '..', 'web', 'hist'), adjOpt = require('./adjctx').make([], histDir) }) { const L_ = lib(); const all = [];
+async function build({ plan, win, loadOlder, index = null, revDir, histDir = path.join(__dirname, '..', 'web', 'hist'), adjOpt = require('./adjctx').make([], histDir) }) { const L_ = lib(); const all = [];
   for (const r of plan.scan || []) { const code = r[0], w = (win[code] || []).map(norm); if (!w.length) continue; let held = false, val20 = 0;
     if (w[w.length - 1].d === plan.d && w.length >= 20) { val20 = w.slice(-20).reduce((a, x) => a + x.c * x.v, 0) / 20; held = val20 >= MIN_VALUE && maybe(w, L_, adjOpt(code, r[2] === 1 ? 'TWSE' : r[2] === 0 ? 'TPEx' : null)); }
     all.push({ code, name: r[1], w, val20, held, mk: r[2] === 1 ? 'TWSE' : r[2] === 0 ? 'TPEx' : null }); } // 雷達範圍內每一檔都補讀完整歷史（多空星星要用）；「買點已過」名單只算 held 的
-  const list = [], fresh = [], hold = [], stars = {}, carry = {}; let nFull = 0, nOlderRows = 0;
+  const list = [], fresh = [], hold = [], stars = {}, carry = {}, five = {};
+  const F5 = require('./fivesig'), REV = index ? F5.loadRev(+plan.d.slice(0, 4), revDir) : {}, YM = index ? F5.revMonth(index.map(r => r.d), plan.d) : '';
+  // 符合幾項（只當參考標示，見 updater/fivesig.js）：{代號: [成立的位元, 算不出來的位元]}，只算新買點和「買點已過」名單；算不出來不影響名單
+  const five1 = (code, raw, opt) => { if (!index) return; try { const z = F5.five(L_.adjust(raw, opt), index, REV[code], YM); five[code] = [z.bits, z.na]; } catch (e) { } }; let nFull = 0, nOlderRows = 0;
   for (let i = 0; i < all.length; i += 40) { const part = all.slice(i, i + 40); const older = await loadOlder(part.map(x => x.code));
     for (const x of part) { const od = (older[x.code] || []).filter(r => r.d < x.w[0].d); nOlderRows += od.length; const raw = fullRaw(readHist(x.code, histDir), od.map(norm).concat(x.w));
       const opt = adjOpt(x.code, x.mk);
@@ -89,9 +92,9 @@ async function build({ plan, win, loadOlder, histDir = path.join(__dirname, '..'
       let h; try { h = heldOf(raw, L_, opt); } catch (e) { h = null; if (x.held) throw e; } if (x.held) nFull++;
       if (h && h.bp != null) hold.push([x.code, +h.d.slice(2).replace(/-/g, ''), h.bp, h.thr, Number.isFinite(h.hi) && h.hi >= 0.3 - 1e-9 ? h.hi : 0]); // 完整的「還在持有期間」（不限離買進價多遠、成交值多少）
       if (!x.held) continue;
-      if (h && h.bp == null && h.d === plan.d) fresh.push([x.code, x.name, h.close, Math.round(x.val20), h.nw, h.lu, h.wk, h.hi]); // 今天收盤才出現的新買點（還沒有隔天開盤價）
+      if (h && h.bp == null && h.d === plan.d) five1(x.code, raw, opt); if (h && h.bp == null && h.d === plan.d) fresh.push([x.code, x.name, h.close, Math.round(x.val20), h.nw, h.lu, h.wk, h.hi]); // 今天收盤才出現的新買點（還沒有隔天開盤價）
       if (!h || h.bp == null || !(Math.abs(h.close / h.bp - 1) <= BAND)) continue;
-      list.push([x.code, x.name, h.d, h.bp, h.close, Math.round(x.val20), h.nw, h.thr, h.k, h.ab, h.st, h.mx, h.hi]); } }
+      five1(x.code, raw, opt); list.push([x.code, x.name, h.d, h.bp, h.close, Math.round(x.val20), h.nw, h.thr, h.k, h.ab, h.st, h.mx, h.hi]); } }
   list.sort((a, b) => b[5] - a[5]); fresh.sort((a, b) => b[3] - a[3]);
   // 每列：[代號, 名稱, 買點日, 買進價（買點隔天開盤的原始價）, 上一個收盤（原始價）, 20 日均成交值, 買點當時是新股 1/0, 明天收盤低於這個價就出現賣點（月線跌破季線）]
   //   後面四欄是「晚幾天才進場」的分類用的（見 lateOf；網頁 web/radar.js 用這四欄分成兩類）：[…, 買點後第幾個交易日, 上一個收盤 ≥ 月線 1/0, K 棒狀態 0–3（−1 資料不足）, 買進後最高曾賺（比例）, 買點那天收盤離季線多少（比例；≥ 0.3 是高檔買點，見 shared/highbuy.js）]
@@ -102,7 +105,8 @@ async function build({ plan, win, loadOlder, histDir = path.join(__dirname, '..'
   // hold：雷達範圍內「所有」還在持有期間（買點後、還沒出現賣點，買進價已知＝買點不是最後一根）的股票，不限離買進價 ±12%、不限成交值（雷達選股篩選「還在持有期間」用）。
   //   list 照舊只放 ±12%、成交值 5,000 萬以上的（「買點已過、離買進價 5% 以內」等功能用，行為不變）。為了資料小，欄位壓縮：
   //   每列 [代號, 買點日 YYMMDD 整數（例 251218）, 買進價（原始價）, 明天收盤低於這個價就出現賣點, 買點那天收盤離季線（比例；< 0.3 一律記 0，只有高檔買點才記）]，照代號排序
+  // five：{代號: [成立的位元, 算不出來的位元]}，由 signals.js 放到 near.five，用完就從這份拿掉
   hold.sort((a, b) => a[0] < b[0] ? -1 : 1);
-  return { d: plan.d, band: BAND, scanned: (plan.scan || []).length, checked: nFull, full: all.length, olderRows: nOlderRows, list, fresh, hold: { d: plan.d, v: 1, list: hold }, stars, carry }; }
+  return { d: plan.d, band: BAND, scanned: (plan.scan || []).length, checked: nFull, full: all.length, olderRows: nOlderRows, list, fresh, hold: { d: plan.d, v: 1, list: hold }, stars, carry, five }; }
 
 module.exports = { build, starsOf, starsCarry, heldOf, lateOf, maybe, fullRaw, readHist, norm, BAND, MIN_VALUE };

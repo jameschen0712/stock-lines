@@ -218,9 +218,11 @@
     if (r.ghost) { $('#info').innerHTML = `<span class="muted small">${r.d}　這根是「歷史上一個類似例子」套到現在價格的模擬 K 棒，不是真的行情、也不是預測</span>`; return; }
     const base = r.ref ?? (p ? p.rc : r.rc), ch = r.rc - base;
     const st = L.state[i] != null ? `<span class="tag" style="background:${ST[L.state[i]][1]}">${ST[L.state[i]][0]}</span>` : '';
-    const sg = L.sig[i] === 'buy' ? '<b class="upc">買點</b>' : L.sig[i] === 'sell' ? '<b class="dnc">賣點</b>' : '';
+    const sg = L.sig[i] === 'buy' ? '<b class="upc" title="K 棒顏色轉強（圖上的小箭頭），不是「突破新高」的買點">轉強</b>' : L.sig[i] === 'sell' ? '<b class="dnc" title="K 棒顏色轉弱（圖上的小箭頭），不是規則的賣點">轉弱</b>' : '';
+    // 週 K 最後一根：這週還沒走完時說明漲跌是整週的、和自選股的「週 ★」（看上一個收完的週）會不同
+    const tw = new Date(Date.now() + 8 * 3600e3), wd = tw.getUTCDay(), wkOpen = TF === 'w' && i === D.rows.length - 1 && wd >= 1 && wd <= 5 && !(wd === 5 && tw.toISOString().slice(11, 16) >= '13:30') && Date.parse(tw.toISOString().slice(0, 10)) - Date.parse(r.d) < wd * 864e5;
     const sgnc = v => Number.isFinite(v) ? (v >= 0 ? 'upc' : 'dnc') : '';
-    $('#info').innerHTML = `<span><b>${r.d}</b></span>${st}${sg}
+    $('#info').innerHTML = `<span><b>${r.d}</b></span>${st}${sg}${wkOpen ? '<span class="muted small">本週還沒走完：漲跌是和上週收盤比；自選股的「週 ★」看的是上週</span>' : ''}
       <span>開 <b>${fmt(r.ro)}</b></span><span>高 <b>${fmt(r.rh)}</b></span><span>低 <b>${fmt(r.rl)}</b></span><span>收 <b class="${ch >= 0 ? 'upc' : 'dnc'}">${fmt(r.rc)}</b> <span class="${ch >= 0 ? 'upc' : 'dnc'}">${ch >= 0 ? '+' : ''}${fmt(ch)} (${(ch / base * 100).toFixed(2)}%)</span></span>
       ${cur && cur.s && cur.s.code === 't00' ? `<span>成交金額 <b>${r.v ? fmt(r.v / 100, 0) : '—'}</b> 億</span>` : `<span>量 <b>${fmt(r.v / 1000, 0)}</b> 張</span>`}
       ${cur.swing && cur.swing[r.d] ? `<span class="swinghit">▲ 波段買點：${[...cur.swing[r.d].r].map(x => RNAME[x]).join('＋')}（13:00 尾盤買、抱 40 個交易日）${cur.swing[r.d].ret != null ? `→ 結果 <b class="${cur.swing[r.d].ret > 0 ? 'upc' : 'dnc'}">${cur.swing[r.d].ret > 0 ? '+' : ''}${cur.swing[r.d].ret}%</b>` : '（還沒滿 40 天）'}</span>` : ''}

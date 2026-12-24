@@ -14,6 +14,7 @@ function brief(B) {
   if (!B) return null; const lb = last(B.b), ls = last(B.s); const o = { b: lb ? { [lb]: 1 } : {}, s: ls ? { [ls]: 1 } : {}, bp: {}, sw: {} };
   if (lb && B.bp && lb in B.bp) o.bp[lb] = B.bp[lb]; if (lb && B.hi && lb in B.hi) o.hi = { [lb]: B.hi[lb] }; // 高檔買點（只有最後一個買點） if (ls && B.sw && ls in B.sw) o.sw[ls] = B.sw[ls];
   if (B.st) o.st = { hold: B.st.hold ?? null };
+  if (B.ov) o.ov = { k: B.ov.k, p: B.ov.p, nx: B.ov.nx }; // 上方套牢（最後一根）
   for (const k of ['wnow', 't2060', 'tday', 'stl', 'pend']) if (k in B) o[k] = B[k];
   return o;
 }

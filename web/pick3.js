@@ -14,15 +14,14 @@
     if (late) for (const z of src) { const c = z[0]; if (seen.has(c)) continue; const p = px(c) ?? z[4], k = BP.heldPick(z, p, bs[c], d, late); if (!k || k.sold || k.why.length || k.d < 0 || lim(c) || (z[7] > 0 && p < z[7])) continue;
       A.push({ c, name: z[1], kind: 'old', b: k.b, bp: k.bp, p, d: k.d, val: z[5], nw: z[6], hi: k.hi }); }
     return A.sort((x, y) => y.val - x.val); }
-  // 歷史勝率：一檔一個數字，全部用 2021 年以後的回測（研究檔 wr3.mjs；扣手續費和稅後賺錢的比例，照規則賣；同一檔出場前不重複算）。st：BrkPts.mkState（大盤）
-  //   日均成交值 [10 億以上, 3～10 億, 3 億以下]：過關 42／36／36%（1,065、1,499、5,283 筆）｜季線下 37／33／30%（230、411、1,156 筆）｜120 日線 3% 以下 32／25／25%（117、240、716 筆）
+  // 歷史勝率：一檔一個數字，全部用 2021 年以後的回測（研究檔 wr3.mjs、wr4_v2.mjs；2026-12-25 起只算上方套牢 5% 以下的買點；扣手續費和稅後賺錢的比例，照規則賣；同一檔出場前不重複算）。st：BrkPts.mkState（大盤）
+  //   日均成交值 [10 億以上, 3～10 億, 3 億以下]，三種大盤狀態
   //   高檔、波動、新股的差別不穩定，不用
-  const WR = { ok: [42, 36, 36], below: [37, 33, 30], stop: [32, 25, 25] };
+  const WR = { ok: [45, 39, 40], below: [37, 33, 30], stop: [32, 25, 25] };
   const winRate = (val, st) => WR[st && st.stop ? 'stop' : st && !st.up ? 'below' : 'ok'][val >= 1e9 ? 0 : val >= 3e8 ? 1 : 2];
   // 買點已過、還沒出現賣點的：用「現在的價位才進場」算（研究檔 wr4.mjs，2021 年以後；之後照規則賣、漲跌從自己的進場價算）。g＝現價比買進價（比例）
   //   分段：跌 5%～0、0～5%、5～10%、10～20%、20～50%、50% 以上。過關時另外分成交值 10 億以上／以下；沒過關時筆數少，不再分
-  //   過關 6,937／6,479／4,827／4,073／2,893／1,530 筆｜季線下 2,370／1,972／1,345／1,159／911／399 筆｜120 日線 3% 以下 1,330／1,069／668／542／330／106 筆
-  const WG = [0, 0.05, 0.1, 0.2, 0.5], WH = { okBig: [40, 42, 44, 42, 43, 42], ok: [35, 36, 38, 38, 38, 40], below: [34, 35, 38, 42, 41, 43], stop: [29, 27, 29, 32, 26, 28] };
+  const WG = [0, 0.05, 0.1, 0.2, 0.5], WH = { okBig: [41, 44, 44, 44, 45, 42], ok: [38, 39, 40, 40, 39, 39], below: [41, 40, 40, 42, 43, 42], stop: [36, 32, 34, 35, 31, 33] };
   const heldRate = (g, val, st) => { if (!Number.isFinite(g) || g < -0.1) return null; let k = 0; while (k < 5 && g >= WG[k]) k++; return WH[st && st.stop ? 'stop' : st && !st.up ? 'below' : val >= 1e9 ? 'okBig' : 'ok'][k]; };
   // 勝率用哪個大盤狀態：收盤前看計畫日的收盤，13:30 後看今天收盤
   const winState = (BP, MK, d, ix) => { const t = new Date(Date.now() + 8 * 3600e3).toISOString(); return MK ? BP.mkState(MK, t.slice(0, 10) > d && t.slice(11, 16) >= '13:30' && ix > 0 ? ix : MK.close) : null; };
@@ -38,7 +37,7 @@
   const codes = () => [...new Set([...(BrkPts.brkNew(PLAN.near, PLAN.d) || []).map(z => z[0]), ...(BrkPts.heldList(PLAN.near) || []).filter(z => z[4] / z[3] - 1 > -0.1 && BrkPts.hasLate(z) && !BrkPts.lateWhy(z).length).map(z => z[0])])];
   async function load() {
     if (BUSY || !EL) return; BUSY = true; try {
-      if (!PLAN || Date.now() - PAT > 20 * 60e3) { const { data, error } = await SB.from('daily_plan_public').select('d,mkt:data->strat->mkt,near:data->strat->near').order('d', { ascending: false }).limit(1); if (error) throw error; const P = (data && data[0]) || null; if (!PLAN || !P || P.d !== PLAN.d) BS = {}; PLAN = P; PAT = Date.now();
+      if (!PLAN || Date.now() - PAT > 20 * 60e3) { const { data, error } = await SB.from('daily_plan_public').select('d,mkt:data->strat->mkt,near:data->strat->near').order('d', { ascending: false }).limit(1); if (error) throw error; const P = (data && data[0]) || null; if (!PLAN || !P || P.d !== PLAN.d) BS = {}; PLAN = P; PAT = Date.now(); if (window.BuyScore && P) BuyScore.set(P.near);
         try { const r = await SB.from('positions').select('code').is('sell_date', null); HELD = new Set((r.data || []).map(x => x.code)); } catch (e) { } }
       if (!PLAN || !PLAN.near) return; const L = ['t00', ...codes()], parts = []; for (let i = 0; i < L.length; i += 80) parts.push(L.slice(i, i + 80));
       if (tnow().date > PLAN.d) for (const j of await Promise.all(parts.map(async p => { try { const r = await authFetch(SB, '/api/quotes?codes=' + p.join(',')); return r.ok ? (await r.json()).quotes || {} : {}; } catch (e) { return {}; } }))) Object.assign(Q, j);
@@ -47,8 +46,8 @@
         await LinesAPI.list(SB, need, { n: 5, ok: (c, J) => { BS[c] = J.brk ? BrkPts.lastBS(J.brk) : null; }, no: c => { BS[c] = null; }, step: () => { } }).catch(() => { }); need.forEach(c => { if (!(c in BS)) BS[c] = null; }); }
       ERR = ''; READY = true;
     } catch (e) { ERR = e.message || String(e); } finally { BUSY = false; paint(); } }
-  // 符合幾項：寫出是哪幾項，方便在 3 檔裡挑
-  const f5 = c => { const f = BrkPts.five(PLAN.near, c); return f ? `<span class="f5l">${BrkPts.fiveChip(PLAN.near, c)}${f.hit.length ? '：' + f.hit.join('、') : ''}${f.na.length ? `<i class="muted">（${f.na.join('、')}：資料不足）</i>` : ''}</span>` : ''; };
+  // 套牢、分數：寫出是哪幾項，方便在 3 檔裡挑
+  const f5 = c => window.BuyScore ? BuyScore.line(c) : '';
   function html() {
     if (!PLAN) return ERR ? `<h2>🎯 先看這 3 檔</h2><p class="err small">讀取失敗：${esc(ERR)}</p>` : '<h2>🎯 先看這 3 檔</h2><p class="muted small">挑選中…</p>'; if (!PLAN.near || !READY) return '<h2>🎯 先看這 3 檔</h2><p class="muted small">挑選中…</p>';
     const t = tnow(), L = pick(BrkPts, PLAN.near, PLAN.d, px, BS, lim), S = L.slice(0, TOP), MK = PLAN.mkt, after = t.date > PLAN.d && fresh(Q.t00) && t.hm >= '13:30', st = MK && BrkPts.mkState(MK, after ? Q.t00.price : MK.close), day = after ? '今天' : sd(PLAN.d);
@@ -56,10 +55,10 @@
     const top = !st ? '' : bad ? `<div class="adv a-yellow"><b>大盤還沒過關，照規則先不要買。</b>加權 ${day}收盤 ${fmt(st.ix, 0)}，要收盤站上約 ${back} 才開始買。下面這幾檔先觀察。</div>` : `<div class="adv a-green"><b>大盤過關，可以買。</b>不知道挑哪檔時，從上面往下看。</div>`;
     const rows = S.map((x, i) => `<div class="brow tap p3r" data-p3="${esc(x.c)}" role="button" tabindex="0"><span><b class="p3n">${i + 1}</b> <b>${esc(x.name)}</b> <span class="cd">${esc(x.c)}</span>${HELD.has(x.c) ? ' <b class="p3h">已持有</b>' : ''}<span class="sub">${x.kind === 'new' ? `<b class="upc">${sd(x.b)} 新買點</b>` : `買點 ${sd(x.b)}，還沒出現賣點`}｜${BrkPts.hiChip(x.hi, '｜')}${x.nw ? '<span class="dnc">新股，波動大</span>｜' : ''}<span class="nw">買進價 ${fmt(x.bp)}</span>｜<span class="nw">成交值 ${vv(x.val)}</span>${window.Warn ? Warn.chips(x.c, '｜') : ''}</span></span><span class="rn">${fmt(x.p)}</span><span class="rn ${cls(x.d)}"><b>${pct(x.d)}</b></span><span class="rn"><b class="nw">${x.kind === 'new' ? winRate(x.val, st) : heldRate(x.d, x.val, st)}%</b></span>${f5(x.c)}</div>`).join('');
     return `<h2>🎯 先看這 ${S.length || TOP} 檔 <span class="muted small">離買點不遠、還沒出現賣點、成交值最大</span></h2>${top}
-      ${S.length ? `<div class="brow rhead muted small"><span>股票</span><span class="rn">${S.some(x => px(x.c)) ? '現價' : '收盤'}</span><span class="rn">比買進價</span><span class="rn">歷史勝率</span></div>${rows}${bad ? '<p class="muted small">歷史勝率是「大盤像現在這麼弱」時的數字，大盤過關後會自動換成過關時的（約 36～42%）。</p>' : ''}` : '<p class="muted">目前沒有符合的股票，不用硬找。</p>'}
+      ${S.length ? `<div class="brow rhead muted small"><span>股票</span><span class="rn">${S.some(x => px(x.c)) ? '現價' : '收盤'}</span><span class="rn">比買進價</span><span class="rn">歷史勝率</span></div>${rows}${bad ? '<p class="muted small">歷史勝率是「大盤像現在這麼弱」時的數字，大盤過關後會自動換成過關時的（約 39～45%）。</p>' : ''}` : '<p class="muted">目前沒有符合的股票，不用硬找。</p>'}
       <p class="muted small">符合條件的共 ${L.length} 檔。${FULL}</p>
-      ${PLAN.near.five ? `<details class="why small muted f5d"><summary>「符合幾項」是什麼？<span class="whyq">為什麼？</span></summary>${BrkPts.FIVEHTML}</details>` : ''}
-      <details class="why small muted"><summary>這 3 檔怎麼挑的？<span class="whyq">為什麼？</span></summary><p>先留下「新買點」和「買點 20 天內、還沒出現賣點、現價在買進價上方 0～5%」的股票，再挑平常成交值最大的 3 檔。</p><p>2016–2026 回測，大盤過關時每天這樣挑：平均每筆 +6.7%、勝率約 43%；全部都買是 +3.5%、38%。11 年裡 2018、2021、2024 年平均是賠的，有一半以上的單會小賠，靠少數大漲的賺回來；2025 年特別好，拉高了平均。</p><p>跌到買進價以下的不列：看起來比較便宜，但同樣挑成交值最大的 3 檔，平均只有 +4.0%、勝率 36%。</p><p><b>歷史勝率</b>是過去同類買點照規則買賣，扣掉手續費和稅後有賺錢的比例，不是這一檔會漲的機率。用 2021 年以後的回測，照平常成交值和現在的大盤狀況給數字：成交值 10 億以上，大盤過關時 42%、現在這麼弱時 32%；3 億以下是 36% 和 25%。同一級的股票數字會一樣，這時候照排名挑，成交值大的在前面。過關時賺的平均賺約 29～38%、賠的平均賠約 12～14%，所以勝率不到一半，平均還是正的。</p><p>「買進價」是照規則買點隔天的開盤價，不是你的成本。以上是照規則和歷史統計整理的名單，不是針對你個人的投資建議。</p></details>`; }
+      ${window.BuyScore && PLAN.near.s3 ? `<details class="why small muted f5d"><summary>「套牢」和「分數」是什麼？<span class="whyq">為什麼？</span></summary>${BuyScore.HTML}</details>` : ''}
+      <details class="why small muted"><summary>這 3 檔怎麼挑的？<span class="whyq">為什麼？</span></summary><p>先留下「新買點」和「買點 20 天內、還沒出現賣點、現價在買進價上方 0～5%」的股票，再挑平常成交值最大的 3 檔。</p><p>2016–2026 回測，大盤過關時每天這樣挑：平均每筆 +8.3%、勝率約 45%；全部都買是 +5.3%、42%。11 年裡 2018、2021、2024 年平均是賠的，有一半以上的單會小賠，靠少數大漲的賺回來；2025 年特別好，拉高了平均。</p><p>跌到買進價以下的不列：看起來比較便宜，但同樣挑成交值最大的 3 檔，平均只有 +5.7%、勝率 41%。</p><p><b>歷史勝率</b>是過去同類買點照規則買賣，扣掉手續費和稅後有賺錢的比例，不是這一檔會漲的機率。用 2021 年以後的回測，照平常成交值和現在的大盤狀況給數字：成交值 10 億以上，大盤過關時 45%、大盤很弱（120 日線 3% 以下）時 32%；3 億以下是 40% 和 25%。同一級的股票數字會一樣，這時候照排名挑，成交值大的在前面。過關時賺的平均賺約 31～42%、賠的平均賠約 13～14%，所以勝率不到一半，平均還是正的。</p><p>「買進價」是照規則買點隔天的開盤價，不是你的成本。以上是照規則和歷史統計整理的名單，不是針對你個人的投資建議。</p></details>`; }
   function paint() { if (!EL) return; const op = [...EL.querySelectorAll('details')].filter(d => d.open).map(d => d.classList.contains('f5d')); EL.innerHTML = html(); EL.querySelectorAll('details').forEach(d => { if (op.includes(d.classList.contains('f5d'))) d.open = true; });
     EL.querySelectorAll('[data-p3]').forEach(r => { const go = () => { const c = r.dataset.p3, L = [...EL.querySelectorAll('[data-p3]')].map(x => ({ code: x.dataset.p3, name: x.querySelectorAll('b')[1].textContent })); if (window.StockViewer) StockViewer.open(c, L); else location.href = 'chart.html#' + encodeURIComponent(c); }; r.onclick = go; r.onkeydown = e => { if (e.key === 'Enter') go(); }; }); }
   api.start = (sb, el, full) => { if (EL || !sb || !el) return; SB = sb; EL = el; FULL = full || ''; paint(); load(); if (window.Warn) Warn.ready.then(paint); setInterval(() => { const t = tnow(); if (!document.hidden && t.wd >= 1 && t.wd <= 5 && t.hm >= '08:55' && t.hm <= '13:35') load(); }, 60000); document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - PAT > 20 * 60e3) load(); }); };

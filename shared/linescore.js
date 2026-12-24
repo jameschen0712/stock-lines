@@ -7,6 +7,7 @@
 import { adjust, compute, weekly, weekAt } from './calc.js';
 import { makeCal } from './adjust2.js';
 import { brkMachine, brkPx, brkMaMemo } from './brkstate.js';
+import { overAt, overPx, OV_MAX } from './overhang.js';
 import { fcKey, fcCell, vol20 } from './forecast.js';
 import './sellsig.js';
 import './highbuy.js';
@@ -68,6 +69,10 @@ export function brkCalc(rows, L, E, idx) { const brk = { b: {}, s: {}, sw: {}, b
       for (const [M, P] of [[brk.b, brk.bp], [brk.s, brk.sp]]) for (let i = 61; i < E; i++) if (M[rows[i].d]) { const p = px(i); if (p.nx) P[rows[i].d] = r2(p.r); }
       // 高檔買點（只是提醒，不改規則；見 shared/highbuy.js）：買點那天收盤離季線 30% 以上的，記下離季線多少（比例）
       brk.hi = {}; for (let i = 61; i < E; i++) if (brk.b[rows[i].d]) { const r = HighBuy.ratio(C[i], ma(C, 60, i)); if (HighBuy.is(r)) brk.hi[rows[i].d] = r; }
+      // 上方套牢（買點條件之一，見 shared/overhang.js）：k 最後一根的套牢比例、p 最後一根要收在多少以上（原始價）才會在 5% 以下、nx 下一根的門檻價；b 每個買點那天的比例；x 其他條件都符合、只差套牢太多的突破日 → 比例
+      { const V = rows.map(r => r.v || 0), k = E - 1, tr = k >= 0 ? (rows[k].rc ?? C[k]) / C[k] : 1, fl = v => v == null ? null : Math.floor(v * tr * 100 + 1e-6) / 100, o = { k: k > 0 ? r4(overAt(C, V, k)) : null, p: k > 0 ? fl(overPx(C, V, k)) : null, nx: k > 0 ? fl(overPx(C, V, k + 1)) : null, b: {}, x: {} };
+        for (let i = 61; i < E; i++) { const d = rows[i].d; if (brk.b[d]) { o.b[d] = r4(overAt(C, V, i)); continue; } if (L.state[i] === 2 || !(C[i] > ma(C, 60, i) && ma(C, 20, i) > ma(C, 60, i))) continue; let h = -Infinity; for (let q = i - 20; q < i; q++) h = Math.max(h, C[q]); if (!(C[i] > h)) continue; const v = overAt(C, V, i); if (v != null && v > OV_MAX) o.x[d] = r4(v); }
+        brk.ov = o; }
       // 突破但月線還在季線下（還不是買點）：只標每段的第一天，讓使用者看得到它在突破
       brk.w = {}; { let hold2 = false, prevW = false; for (let i = 61; i < E; i++) { const d = rows[i].d; if (brk.b[d]) hold2 = true; else if (brk.s[d]) hold2 = false;
         let h = -Infinity; for (let q = i - 20; q < i; q++) h = Math.max(h, C[q]); const w = !hold2 && !brk.b[d] && C[i] > h && C[i] > ma(C, 60, i) && !(ma(C, 20, i) > ma(C, 60, i));
@@ -114,7 +119,7 @@ export function calcAll({ code, tf, until = null, rows, idx, dayRows = null, day
   now.state = L.state[k]; now.mom = r4(L.mom[k]);
   // 賣點（只留回測有效的，給圖上標記）
   const sells = {}; if (tf === 'd') { const C = rows.map(r => r.c), O = rows.map(r => r.o), V = rows.map(r => r.v); for (let i = 60; i < (ghostFrom ?? rows.length); i++) { if (ONLY_TOP && !(O[i] > 0 && C[i] / O[i] - 1 < -0.03)) continue; /* 回測有效的只有 top（高檔爆量長黑，要收黑超過 3%）：不是長黑的那天一定是空的，不用判斷 */ const t = SellSig.detect(C, O, V, i, false).filter(x => SellSig.TYPES[x].good); if (t.length) sells[rows[i].d] = t; } }
-  // 突破新高策略的買賣點：大盤在季線上且沒跌破 120 日線 3% 時，收盤創 20 日新高、站上季線、月線在季線上 → 買；月線跌破季線、或大盤跌破 120 日線 3% → 出
+  // 突破新高策略的買賣點：大盤在季線上且沒跌破 120 日線 3% 時，收盤創 20 日新高、站上季線、月線在季線上、上方套牢 5% 以下 → 買；月線跌破季線、或大盤跌破 120 日線 3% → 出
   let brk = null; if (tf === 'd' && code !== 't00' && code !== 'o00') brk = brkCalc(rows, L, ghostFrom ?? rows.length, idx);
   // 週 K：日 K 已經讀進來了，直接算（和另外呼叫 tf=d 的結果相同）；分 K 由伺服器另外處理（lines.js）
   if (tf === 'w' && dayRows && code !== 't00' && code !== 'o00' && !until) { try { brk = brkOnto(rows, tf, brkCalc(dayRows, compute(dayRows), dayRows.length, dayIdx)); } catch (e) { } }

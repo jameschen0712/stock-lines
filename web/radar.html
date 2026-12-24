@@ -7,7 +7,7 @@
 <title>股脈｜多空雷達</title>
 <meta name="claude:search" content="股脈多空雷達：一次掃描上市櫃全部股票的多空狀態，看大盤體質（多頭強、多頭整理、空頭反彈、空頭各幾檔與歷史走勢）、各產業族群多空比例，並用狀態、轉換天數、強度、成交值篩選排序全市場名單，逐檔翻看 K 線、一鍵加入自選股。深色看盤風格。">
 <link rel="stylesheet" href="style.css">
-<link rel="stylesheet" href="today.css?v=20261224wn">
+<link rel="stylesheet" href="today.css?v=20261225ov">
 </head>
 <body>
 <div id="login" class="screen hidden">
@@ -41,7 +41,7 @@
   <details class="block fold" id="riskBlock"><summary><h2>今日風險提醒 <span class="count" id="scnt"></span> <span class="muted small">高檔爆量長黑等，不是賣點</span></h2></summary>
     <p class="muted small" id="ssub"></p>
     <details class="why small"><summary class="muted">只是給手上有股票的人看的提醒，照規則不會因為它賣出。<span class="whyq">為什麼？</span></summary>
-      <p class="small"><b>這裡沒有賣點。</b>照規則的賣點只有：月線跌破季線、賺過 30% 後 K 棒連 2 天多頭整理、賺過 50% 後連 2 天收在月線下且 K 棒不是多頭強、大盤跌破 120 日線 3% 全部出場、急跌買進的部位在大盤站回季線時出場——這些會出現在「今日」頁的導師建議和開盤的單。下面列的只是給手上有股票的人看的提醒。</p>
+      <p class="small"><b>這裡沒有賣點。</b>照規則的賣點只有：月線跌破季線、賺過 30% 後 K 棒連 2 天多頭整理、賺過 50% 後連 2 天收在月線下且 K 棒不是多頭強、大盤跌破 120 日線 3% 全部出場、急跌買進的部位在大盤站回季線、或整體跌 15% 以上時出場——這些會出現在「今日」頁的導師建議和開盤的單。下面列的只是給手上有股票的人看的提醒。</p>
       <div class="scroll"><table class="tbl xtbl">
         <tr><th>訊號</th><th>白話說明</th><th>歷史回測（2015–2026）</th><th>建議</th></tr>
         <tr><td><span class="tag srisk">▽! 高檔爆量長黑</span></td><td>股價在近期高點附近，突然爆出 2.5 倍以上的量、收一根跌 3% 以上的黑 K。</td><td>之後 20 個交易日內大跌 15% 以上的機率比平常高，60 天後的表現也比較差；但大多數時候沒有大跌</td><td><b>風險提醒，不是賣點</b>：買賣規則不會因為它賣出，照規則續抱；只是提醒你這檔近期波動可能變大</td></tr>
@@ -134,20 +134,21 @@
 <script src="vendor/supabase.js"></script>
 <script src="config.js"></script>
 <script src="auth.js"></script>
-<script src="linesapi.js?v=20261224wk"></script>
+<script src="linesapi.js?v=20261225ov"></script>
 <script src="highbuy.js?v=20261218hw"></script>
+<script src="buyscore.js?v=20261225ov"></script>
 <script src="warnchip.js?v=20261224wn"></script>
-<script src="chart.js?v=20261222cg"></script>
+<script src="chart.js?v=20261225ov"></script>
 <script src="sellsig.js?v=20261217ss"></script>
 <script src="minichart.js?v=20261217a2"></script>
 <script src="viewer.js?v=20261222bc"></script>
-<script src="brkpts.js?v=20261224f6"></script>
+<script src="brkpts.js?v=20261225ov"></script>
 <script src="watchgroups.js?v=20261217ux"></script>
 <script src="watchadd.js?v=20261222bc"></script>
-<script src="strategies.js?v=20261221ia"></script>
+<script src="strategies.js?v=20261225ov"></script>
 <script src="buyextra.js?v=20261221ia"></script>
-<script src="pick3.js?v=20261224wn"></script>
-<script src="radar.js?v=20261224wn"></script>
+<script src="pick3.js?v=20261225ov"></script>
+<script src="radar.js?v=20261225ov"></script>
 <script src="mnav.js?v=20261221ia"></script>
 </body>
 </html>

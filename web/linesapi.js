@@ -6,7 +6,7 @@
 // 傳輸用精簡格式（z=1，約原本的 1/4 大小），收到後在這裡還原成原本的 J.rows、J.L、J.idx，其他檔案照舊使用
 (function (G) {
   const LOCAL_CALC = true; // 總開關：false＝全部用伺服器的 /api/lines
-  const CALC_FILE = 'calc/5a7ad84d4175.js'; // tools/build_calc.mjs 會改這一行，不要手動改
+  const CALC_FILE = 'calc/4be2a6632a68.js'; // tools/build_calc.mjs 會改這一行，不要手動改
   const r2 = v => Number.isFinite(v) ? Math.round(v * 100) / 100 : null; // 和伺服器的 r2 同一個算式
   function un(c) {
     if (Array.isArray(c) || c == null || typeof c !== 'object') return c;

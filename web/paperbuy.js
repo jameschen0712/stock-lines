@@ -39,7 +39,7 @@
   // ---------- 資料 ----------
   async function loadPlan() {
     const { data, error } = await O.sb.from('daily_plan_public').select('d,mkt:data->strat->mkt,near:data->strat->near').order('d', { ascending: false }).limit(1);
-    if (error) throw error; PLAN = (data && data[0]) || null; PLANAT = Date.now(); }
+    if (error) throw error; PLAN = (data && data[0]) || null; PLANAT = Date.now(); if (window.BuyScore && PLAN) BuyScore.set(PLAN.near); }
   async function tick(force) {
     if (RUN) return RUN; BUSY = true; if (force) paint();
     RUN = (async () => { try {
@@ -70,7 +70,7 @@
     const pend = [];
     // 「還差一點」名單：今天的現價有沒有創新高、站上季線、月線在季線上、K 棒不是空頭反彈；K 線圖上是不是早就買了
     const L = BP.cands(near).filter(z => !BNS.has(z[0])).map(z => { const c = z[0], lv = lp(c), p = lv ?? z[5]; const t2 = z[4] != null ? z[4] : T2060[c];
-      const { ok, pend: pd } = BP.candOk(z, p, t2, STL[c]); if (pd || (p > z[2] && p > z[3])) pend.push(c);
+      const { ok, pend: pd } = BP.candOk(z, p, t2, STL[c]); if (pd || (p > z[2] && p > z[3] && BP.ovPass(z, p))) pend.push(c);
       return { z, c, p, lv, ok, val: z[6], hs: BP.holdState(HOLD[c], lv ? t.date : d0, d0) }; });
     const A = [], B = [];
     // 上一個收盤出現的新買點（brkNew）
@@ -104,7 +104,7 @@
     const note = bad ? '今日買點（大盤濾網沒過）' : '今日買點';
     const tags = [x.tag, BP.hiChip(x.hi), has ? '<b class="pbhas">已持有</b>' : '', up ? '<b class="pblu">漲停買不到</b>' : x.lu ? '<span class="dnc">收盤漲停</span>' : '',
       bad && !gAllBad ? '<span class="dnc">大盤濾網沒過</span>' : '', x.wk === 1 ? '<b class="upc">週三線✓</b>' : x.wk === 0 ? '<span class="dnc">週三線✗</span>' : '',
-      x.nw || x.wk === 'na' ? '<span class="dnc">新股</span>' : '', `<span class="nw">成交值 ${vv(x.val)}</span>`].filter(Boolean).join('｜');
+      x.nw || x.wk === 'na' ? '<span class="dnc">新股</span>' : '', `<span class="nw">成交值 ${vv(x.val)}</span>`, window.BuyScore ? BuyScore.chip(x.c) : ''].filter(Boolean).join('｜');
     const btn = has ? '<span class="pbx">已持有</span>' : up ? '<span class="pbx">漲停買不到</span>' : x.no ? `<span class="pbx">${esc(x.no)}</span>` : sh < 1 ? '<span class="pbx">買不到 1 股</span>'
       : `<button type="button" class="small pbgo" data-pbf="${esc(x.c)}" data-sh="${sh}" data-note="${esc(note)}">帶入下單</button>`;
     return `<div class="pbr${has ? ' pbheld' : ''}" data-pbc="${esc(x.c)}"><div class="pbl">${window.WatchAdd ? WatchAdd.rowStar(x.c, x.name) : ''}<button type="button" class="pbn" data-pbv="${esc(x.c)}"><b>${esc(x.name)}</b> <span class="cd">${esc(x.c)}</span></button><span class="sub">${tags}</span></div>
@@ -131,7 +131,7 @@
       ${PERR ? `<p class="err small">更新失敗：${esc(PERR)}</p>` : ''}
       ${n ? '' : `<p class="muted small">${R.open ? '目前沒有買點（盤中符合條件的會自動出現）。' : '目前沒有買點。'}</p>`}
       ${groupHtml('A', '收盤已確認的買點', `收盤才確認的新買點（和 K 線圖、雷達「今日買點」同一套），照規則開盤買${R.bToday ? '；開盤沒買到的話，中午前買也是可接受的替代做法' : ''}。成交值大的排前面。`, R.A, R)}
-      ${groupHtml('B', '盤中暫時的買點（要看收盤）', '現在的價格符合條件（創 20 日新高、站上季線、月線在季線上、K 棒不是空頭反彈），收盤還成立才算，照規則下個交易日開盤買；接近收盤（13:20 後）再看最準。', R.B, R)}
+      ${groupHtml('B', '盤中暫時的買點（要看收盤）', '現在的價格符合條件（創 20 日新高、站上季線、月線在季線上、上方套牢 5% 以下、K 棒不是空頭反彈），收盤還成立才算，照規則下個交易日開盤買；接近收盤（13:20 後）再看最準。', R.B, R)}
       ${groupHtml('C', '買點已過、離買進價 5% 以內（①類）', '不是新買點：照規則的買點已經過了、還沒出現賣點；雷達「歷史成績和準時買差不多」那一類（買點後 20 個交易日內、收盤在月線上、K 棒多頭強、沒有漲過 10% 又跌回）。回測只驗證過「買點隔天開盤買」。', R.C, R, true)}
       <details class="why small muted pbnote"><summary>「帶入下單」只填進上面的下單區，不會成交。<span class="whyq">為什麼？</span></summary><p>建議股數＝模擬總資產（${fmt(O.total(), 0)}）的 1/10 ÷ 現價，整張用張、不足一張用零股。「帶入下單」只把代號、買進、股數填進上面的下單區，不會成交。完整說明和 K 線在「雷達 → 今日買點」。</p></details>`;
   }

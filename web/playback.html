@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#0e1520">
 <title>股脈｜操作回放</title>
 <link rel="stylesheet" href="style.css">
-<link rel="stylesheet" href="today.css?v=20261224w4">
+<link rel="stylesheet" href="today.css?v=20261225ov">
 </head>
 <body>
 <div id="login" class="screen hidden">
@@ -55,7 +55,7 @@
     <details class="explain"><summary>系統照什麼規則操作？</summary>
       <p>目前只有<b>突破新高</b>這個策略（其他策略重測後沒有穩定贏大盤，已經拿掉）。兩種模式用的規則差在<b>看不看大盤</b>：</p>
       <ul>
-        <li><b>買點</b>（收盤確認，隔天開盤買）：收盤比前 20 天的收盤都高（創 20 日新高）、收盤站在 60 日線（季線）上、20 日線（月線）在 60 日線上面，而且 K 棒不是「空頭反彈」。</li>
+        <li><b>買點</b>（收盤確認，隔天開盤買）：收盤比前 20 天的收盤都高（創 20 日新高）、收盤站在 60 日線（季線）上、20 日線（月線）在 60 日線上面、上方套牢 5% 以下（前 250 個交易日的成交量裡，買在更高價位的不到 5%），而且 K 棒不是「空頭反彈」。</li>
         <li><b>賣點</b>（收盤確認，隔天開盤賣），哪個先到算哪個：
           <ul>
             <li>20 日線跌破 60 日線（月線跌破季線）。</li>
@@ -99,11 +99,11 @@
 <script src="vendor/supabase.js"></script>
 <script src="config.js"></script>
 <script src="auth.js"></script>
-<script src="linesapi.js?v=20261224wk"></script>
+<script src="linesapi.js?v=20261225ov"></script>
 <script src="highbuy.js?v=20261218hw"></script>
-<script src="chart.js?v=20261222cg"></script>
-<script src="strategies.js"></script>
-<script src="playback.js?v=20261217a2"></script>
+<script src="chart.js?v=20261225ov"></script>
+<script src="strategies.js?v=20261225ov"></script>
+<script src="playback.js?v=20261225ov"></script>
 <script src="mnav.js?v=20261221ia"></script>
 </body>
 </html>

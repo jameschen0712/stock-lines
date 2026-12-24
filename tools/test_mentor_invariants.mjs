@@ -221,6 +221,17 @@ console.log('十七、急跌期間第 2 天之後、空手：名單只供參考�
   const N = common(run('dipref_nohist', { plan: plan({ above60: false, dipBuy: true }), cards: [] }));
   ok(!N.M.order.dip && N.M.order.dipRef && /確認不了今天是不是第一天/.test(N.M.order.dipRef.txt), '讀不到歷史計畫（確認不了觸發日）：不列買單，寫清楚只供參考'); }
 
+console.log('十九、急跌持股整體跌 15% 就全賣；改規則以前買的持股照舊分類');
+{ const ph = [{ d: '2026-12-10', dipBuy: false, dipExit: false, stop120: false, above60: false, dipList: DIPL }, { d: '2026-12-11', dipBuy: true, dipExit: false, stop120: false, above60: false, dipList: DIPL }];
+  const mk = (r1, r2, o = {}) => [['2330', '台積電', 1000, r1], ['2317', '鴻海', 200, r2]].map(([c, n, b, r]) => { const x = card(c, n, b * r, 100000 / b, { bd: '2026-12-14', note: '急跌買進', sp: o.sp }); x.hold.cost = b; x.ind.lc = b * (o.lc ?? r); return x; });
+  const go = (name, cards, extra = {}) => common(run(name, { plan: plan({ above60: false, dipBuy: true, ...extra }), planHist: ph, cards }));
+  const A = go('dipstop', mk(.8, .88)), R = A.M.rows; ok(R.every(r => r.cls === 'dip' && r.action === 'sell' && r.key === 'dipStop') && A.M.order.sells.length === 2 && !A.M.order.dip && A.M.market.some(x => x.kind === 'dipstop'), '整體 −16%：兩檔都賣（包含只跌 12% 的），不再列急跌買單');
+  const B = go('dipstop_not', mk(.8, .92)); ok(B.M.rows.every(r => r.action === 'hold' && /−14\.0%/.test(r.how)), '整體 −14%：都續抱，寫出目前 −14.0%（單一檔 −20% 也不賣）');
+  const C = go('dipstop_live', mk(.8, .88, { lc: .95, sp: SP({}, { unclosed: true, hm: '10:30' }) })); ok(C.M.rows.every(r => r.action === 'hold' && r.pending), '盤中暫時 −16%、昨天收盤 −5%：只提醒，不列成要賣');
+  const E = go('dipstop_exit', mk(1.1, 1.05), { above60: true, dipBuy: false, dipExit: true }); ok(E.M.rows.every(r => r.action === 'sell' && r.key !== 'dipStop'), '大盤站回季線：照舊全賣');
+  const ep = [{ b: '2026-11-19', s: null }], cl = (bd, a, b) => classify({ hold: { buy_date: bd, note: '' }, ind: { brkEp: a, brkEp0: b } }).cls; ok(cl('2026-11-20', [], ep) === 'brk', '改規則以前照舊買點買的：仍是突破持股（賣點照樣提醒）');
+  ok(cl('2027-01-05', [], [{ b: '2027-01-04', s: null }]) === 'own', '改規則以後、上方套牢太多的突破：自己判斷'); }
+
 console.log('十八、資金只用帳戶現金（settings.cash）：capital 不再用於計算');
 { const cards = [card('2303', '聯電', 50, 3000, { byRule: true })], hv = 50 * 3000;
   const A = common(run('cash_only', { plan: plan(), cards, funds: { capital: 10000000, cash: 300000 } }));

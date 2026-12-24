@@ -470,6 +470,6 @@ details.why.muted>summary{color:var(--muted)}
 .brow.w5{grid-template-columns:minmax(0,1.7fr) minmax(0,.8fr) minmax(0,.8fr) minmax(0,.8fr) minmax(0,.7fr)}
 @media(max-width:640px){.brow.w5{grid-template-columns:minmax(0,1.7fr) minmax(0,.9fr) minmax(0,.9fr) minmax(0,1fr);row-gap:2px}.brow.w5>span:first-child{grid-row:1/3}.brow.w5>.rn{align-self:end}.brow.w5>.wr{grid-column:4;grid-row:2;align-self:start}.brow.w5:not(.rhead)>.wr::before{content:'勝率 ';font-size:11px;color:#8aa0b5}}
 /* 符合幾項（只當參考） */
-.f5hi{color:#f87171;font-weight:700}.f5lo{color:#94a3b8}.f5l{grid-column:1/-1;font-size:12px;color:#94a3b8;line-height:1.5;margin-top:2px}.f5l i{font-style:normal}.f5ol{margin:6px 0 6px 20px;padding:0}.f5t{border-collapse:collapse;margin:6px 0}.f5t th,.f5t td{border:1px solid rgba(148,163,184,.3);padding:4px 12px;text-align:center}
+.bsc{color:#cbd5e1}.bsc b{font-weight:600}.bsc2 b{color:#f87171}.bsc0 b{color:#94a3b8}.bscov{color:#fbbf24}.bscl{grid-column:1/-1;font-size:12px;color:#94a3b8;line-height:1.5;margin-top:2px}.bscu{margin:6px 0 6px 20px;padding:0}.bsct{border-collapse:collapse;margin:6px 0}.bsct th,.bsct td{border:1px solid rgba(148,163,184,.3);padding:4px 12px;text-align:center}
 /* 處置中、內部人賣股（只是提醒） */
 .wnc{color:#fbbf24;white-space:nowrap;cursor:help;border-bottom:1px dotted #fbbf2499}

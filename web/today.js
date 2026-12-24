@@ -225,7 +225,7 @@ function errText(L) { console.warn('把脈缺資料', L); const K = [...new Set(
       <article class="card2 lvl${x.lvl}">
         <div class="row1"><a class="nm" href="chart.html${demo ? '?demo' : ''}#${esc(x.p.code)}">${esc(x.p.name || NAMES[x.p.code] || '')} <span class="cd">${esc(x.p.code)}</span></a><span class="tag r${esc(x.p.rule)}">${esc(x.rule.name)}</span>
           <span class="px ${cls(x.pl)}">${fmt(x.price)}</span><span class="${cls(x.pl)}">${pct(x.pl)}</span></div>
-        <p class="act">${x.lvl >= 2 ? '🔔 ' : ''}${x.act}</p>${window.Warn && Warn.of(x.p.code).length ? `<p class="small">${Warn.chips(x.p.code, ' ')}</p>` : ''}
+        <p class="act">${x.lvl >= 2 ? '🔔 ' : ''}${x.act}</p>${(window.Warn && Warn.of(x.p.code).length) || (window.BuyScore && BuyScore.of(x.p.code)) ? `<p class="small">${window.BuyScore ? BuyScore.line(x.p.code) : ''}${window.Warn ? Warn.chips(x.p.code, ' ') : ''}</p>` : ''}
         ${x.mine.length ? `<p class="small">我的價位：${x.mine.join('｜')}</p>` : ''}
         <p class="muted small">${esc(x.p.buy_date)} 以 ${fmt(x.p.buy_price)} 買 ${x.p.shares >= 1000 && x.p.shares % 1000 === 0 ? x.p.shares / 1000 + ' 張' : x.p.shares + ' 股'}｜已持有 ${x.n}${x.maxD ? ' / ' + x.maxD : ''} 個交易日｜未實現 ${Number.isFinite(x.price) ? fmt((x.price - x.p.buy_price) * x.p.shares, 0) + ' 元' : '—'}（未扣費用）</p>
         <div class="btns"><a class="btnlink" href="pulse.html${demo ? '?demo' : ''}#${esc(x.p.code)}">設提醒價位</a>${SellReport.btn(x.p.code)}<button class="ghost small" data-del="${x.p.id}">刪除</button></div>
@@ -570,7 +570,7 @@ function errText(L) { console.warn('把脈缺資料', L); const K = [...new Set(
       if (PLAN) [...PLAN.buys, ...(PLAN.watch || [])].forEach(s => NAMES[s.code] = NAMES[s.code] || s.name);
       // 「訊號紀錄」整塊是隱藏的（index.html），以前每次都為它讀十幾個查詢；露出來的時候才讀
       { const rs = $('#recent') && $('#recent').closest('section'); if (rs && !rs.classList.contains('hidden')) api.recentPlans().then(r => { RECENT = r; render(); }, () => { }); }
-      POS = await posP; READY = true; render(); syncBrief(); stP.then(() => render()); if (window.Warn) Warn.ready.then(() => render()); loadHistories(); await load(); renderTg();
+      POS = await posP; READY = true; render(); syncBrief(); stP.then(() => render()); if (window.Warn) Warn.ready.then(() => render()); if (window.BuyScore) BuyScore.load(sb).then(ok => { if (ok) render(); }); loadHistories(); await load(); renderTg();
       // 盤中每 60 秒更新一次
       timer = setInterval(() => { const t = taipeiNow(), ph = phase(t); if (ph.k === 'open' && !document.hidden) { load(); loadPulse(); loadHistories(); } else if (ph.k === 'post' && t.hm < '13:35' && !document.hidden) load(); /* 收盤後幾分鐘再抓一次，拿到最後收盤價 */ }, 60000);
       document.addEventListener('visibilitychange', () => { if (!document.hidden && phase(taipeiNow()).k === 'open') load(); });

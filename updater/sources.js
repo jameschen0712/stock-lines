@@ -122,4 +122,4 @@ async function day(ymd) {
   return { stocks: [...a.stocks, ...(b ? b.stocks : [])], prices: [...a.prices, ...(b ? b.prices : [])].filter(ok), index: a.index, tpexOk: !!b };
 }
 
-module.exports = { day, twse, tpex };
+module.exports = { day, twse, tpex, getJSON };

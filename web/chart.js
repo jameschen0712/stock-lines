@@ -192,8 +192,9 @@
       const WK = (BK.nw && BK.nw[d] ? '｜新股' : '') + (BK.wk && d in BK.wk && !(BK.nw && BK.nw[d]) ? (BK.wk[d] ? '｜週三線✓' : '｜週三線✗') : '');
       const HBk = window.HighBuy, HI = BK.hi && Number.isFinite(BK.hi[d]) && HBk && HBk.is(BK.hi[d]) ? '｜' + HBk.tag(BK.hi[d]) : ''; // 高檔買點（只是提醒，伺服器算好的 brk.hi；字在 web/highbuy.js）
       // 方框標在訊號日（收盤出現買點／賣點的那根），價格寫實際成交價＝隔天開盤價（伺服器給的 bp／sp，和成績、持有中報酬同一個基準）；隔天還沒到的先寫訊號日收盤，並註明明天開盤才成交
+      const OVT = BK.ov && BK.ov.b && Number.isFinite(BK.ov.b[d]) ? `｜套牢 ${Math.round(BK.ov.b[d] * 100)}%` : ''; // 上方套牢（買點條件之一，5% 以下才算；伺服器算好的 brk.ov）
       const xp = (M, t) => NT ? t : M && M[d] != null ? `${t} ${pr(M[d])}` : `${t}點 ${pr(rows[i].rc ?? rows[i].c)}｜明天開盤${t}`;
-      if (BK.b && BK.b[d]) box(PD ? `買點？收盤站穩 ${pr(Math.max(...rows.slice(Math.max(0, i - 20), i).map(r => r.rc ?? r.c)))} → 明天開盤買${WK}${HI}` : `${xp(BK.bp, '買')}${WK}${HI}`, Y(rows[i].l), 1, PD ? '#f97316' : '#dc2626');
+      if (BK.b && BK.b[d]) box(PD ? `買點？收盤站穩 ${pr(Math.max(...rows.slice(Math.max(0, i - 20), i).map(r => r.rc ?? r.c)))} → 明天開盤買${WK}${HI}${OVT}` : `${xp(BK.bp, '買')}${WK}${HI}${d === BLAST ? OVT : ''}`, Y(rows[i].l), 1, PD ? '#f97316' : '#dc2626');
       if (BK.s && BK.s[d]) box(xp(BK.sp, '賣'), Y(rows[i].h), -1, '#16a34a'); }
     // 照規則目前持有中（最後一個買點之後還沒有賣點）：圖上方寫一行字，縮小看好幾年也看得懂淡紅底色是什麼
     if (BK && BLAST && BK.b && BK.b[BLAST] && !this.data.mini && !this.data.blind && !(this.data.tf && this.data.tf !== 'd')) {
@@ -324,7 +325,8 @@
         : '突破新高策略的賣點：這天收盤出現賣點，照規則下一個交易日開盤賣；方框的價格是實際成交價（隔天開盤價）。';
       const hb = window.HighBuy, hv = h.dir > 0 && !blk && r && D.brk && D.brk.hi ? D.brk.hi[r.d] : null; // 高檔買點的說明（只是提醒，不改規則）
       const hiP = hb && hb.is(hv) ? `<p class="ctm" style="color:#fbbf24">${escH(hb.text(hv))}${pend ? '（盤中用現價算，收盤才確認）' : ''}</p>` : '';
-      return `<b style="color:${h.dir > 0 ? '#fca5a5' : '#86efac'}">${head}</b>${day}<p>${why}</p>${hiP}${NT ? '<p class="ctm">週 K／分 K 只標位置，買賣是日 K 決定的。</p>' : ''}`; }
+      const ovv = h.dir > 0 && r && D.brk && D.brk.ov && D.brk.ov.b ? D.brk.ov.b[r.d] : null, ovP = Number.isFinite(ovv) ? `<p class="ctm">上方套牢 ${(ovv * 100).toFixed(1)}%：前 250 個交易日的成交量裡，買在更高價位的比例。5% 以下才算買點。</p>` : '';
+      return `<b style="color:${h.dir > 0 ? '#fca5a5' : '#86efac'}">${head}</b>${day}<p>${why}</p>${ovP}${hiP}${NT ? '<p class="ctm">週 K／分 K 只標位置，買賣是日 K 決定的。</p>' : ''}`; }
     if (h.k === 'turn') { const L = D.L, s1 = L.state[h.i], s0 = L.state[h.i - 1];
       const px = h.up ? (r.rl ?? r.l) : (r.rh ?? r.h);
       return `<b style="color:${C.state[s1] || '#e2e8f0'}">${h.up ? '▲' : '▼'} 轉折價位${pr(px)}</b>${day}<p>K 棒在這天從「${SNAMES[s0] || '—'}」變成「${SNAMES[s1] || '—'}」，標當天的${h.up ? '最低' : '最高'}價，當參考價看。</p><p class="ctm">不是買賣訊號（回測和隨便選差不多）。</p>`; }

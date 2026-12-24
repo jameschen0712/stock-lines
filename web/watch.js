@@ -158,9 +158,10 @@
   const bsRank = code => { const x = bsOf(code); return x ? x.r : 9; };
   const BSK = { sellOpen: 'b1', sellClose: 'b1', buyOpen: 'b2', buyClose: 'b2', sellLive: 'b3', buyLive: 'b4', hold: 'b5' };
   const EXPL = new Set(); // 點開說明的代號
-  const bsHtml = (code, x) => !x ? '' : `<span class="bsp ${BSK[x.k]}">${esc(x.t)}</span>${x.sub ? `<span class="bss">${esc(x.sub)}</span>` : ''}${x.hi && window.HighBuy ? ' ' + HighBuy.chip(x.hi) : ''}<i class="bsi" title="說明">${EXPL.has(code) ? '▴' : 'ⓘ'}</i>`
-    + (EXPL.has(code) ? `<span class="bsx">${esc(x.tip)}</span>` : '');
-  function bsPaint(el, code) { if (!el) return; const x = bsOf(code), h = bsHtml(code, x); if (el._h !== h) { el._h = h; el.innerHTML = h; el.hidden = !x; if (x) el.title = x.tip; else el.removeAttribute('title'); } }
+  const scHtml = code => window.BuyScore ? BuyScore.chip(code) : ''; // 套牢 幾 %、分數（每天收盤後算好；web/buyscore.js）
+  const bsHtml = (code, x) => !x ? scHtml(code) : `<span class="bsp ${BSK[x.k]}">${esc(x.t)}</span>${x.sub ? `<span class="bss">${esc(x.sub)}</span>` : ''}${x.hi && window.HighBuy ? ' ' + HighBuy.chip(x.hi) : ''}<i class="bsi" title="說明">${EXPL.has(code) ? '▴' : 'ⓘ'}</i>`
+    + (EXPL.has(code) ? `<span class="bsx">${esc(x.tip)}</span>` : '') + (scHtml(code) ? ' ' + scHtml(code) : '');
+  function bsPaint(el, code) { if (!el) return; const x = bsOf(code), h = bsHtml(code, x); if (el._h !== h) { el._h = h; el.innerHTML = h; el.hidden = !h; if (x) el.title = x.tip; else el.removeAttribute('title'); } }
   function bsPaintK() { if (MODE !== 'k') return; document.querySelectorAll('.buyc [data-bs]').forEach(el => bsPaint(el, el.dataset.bs)); }
   function bsToggle(code) { if (EXPL.has(code)) EXPL.delete(code); else EXPL.add(code); document.querySelectorAll(`[data-bs="${CSS.escape(code)}"]`).forEach(el => bsPaint(el, code)); }
   // 盤中出現「新的」盤中買點／賣點（和上一次檢查比；同一檔同一種一天只提示一次）→ 頁面上方跳一行，點了在這頁開 K 線圖
@@ -314,7 +315,7 @@
       return `<article class="buyc ${sig.some(s => s.kind === 'swing') ? 'swing' : 'plain'} ${OPEN.has(w.code) ? 'open' : ''}" data-code="${esc(w.code)}">
         <div class="row1 tap"><span class="nm">${esc(w.name || q.name || '')} <span class="cd">${esc(w.code)}</span></span><span data-stars="${esc(w.code)}">${starHtml(w.code)}</span>${badges}
           <span class="px ${cls(chg)}" data-px>${fmt(q.price)}</span><span class="${cls(chg)}" data-chg>${pct(chg, 2)}</span><button class="ghost small wdel" data-del="${w.id}" title="從自選股移除">✕</button><span class="chev">▾</span></div>
-        ${(x => `<div class="wbs" data-bs="${esc(w.code)}" ${x ? `title="${esc(x.tip)}"` : 'hidden'}>${bsHtml(w.code, x)}</div>`)(bsOf(w.code))}
+        ${(x => `<div class="wbs" data-bs="${esc(w.code)}" ${x ? `title="${esc(x.tip)}"` : scHtml(w.code) ? '' : 'hidden'}>${bsHtml(w.code, x)}</div>`)(bsOf(w.code))}
         <div class="wnote"><input data-note="${w.id}" value="${esc(w.note || '')}" placeholder="備註（例如：等回到 20 日線再看）" maxlength="200"></div>
         <div class="mini ${OPEN.has(w.code) ? '' : 'hidden'}"><div class="mtitle muted small">讀取中…</div><canvas></canvas>
           <div class="btns"><a class="btnlink" href="chart.html#${esc(w.code)}">放大看完整走勢</a><a class="btnlink ghostlink" href="pulse.html#${esc(w.code)}">把脈</a><a class="btnlink vtlink" href="paper.html?buy=${esc(w.code)}">模擬買進</a><button class="ghost small" data-del="${w.id}">移除</button></div></div>
@@ -438,6 +439,7 @@
     try { UID = uid; const had = snapLoad(); if (had) { render(); staleUI(); } if (LinesAPI.warm) LinesAPI.warm();
       // 股票清單（搜尋用）、最近的計畫（標籤用）不擋清單：讀到了再補
       cachedStocks(() => all(() => sb.from('stocks').select('code,name,market').order('code'))).then(st => { STOCKS = st; }, () => { });
+      if (window.BuyScore) BuyScore.load(sb).then(ok => { if (ok) document.querySelectorAll('[data-bs]').forEach(el => bsPaint(el, el.dataset.bs)); });
       const plP = sb.from('daily_plan_public').select('d,swing:data->swing,buys:data->buys').order('d', { ascending: false }).limit(10).then(pl => { PLANS = pl.data || []; }, () => { });
       const q0 = had ? quotes() : null; // 上次的清單多半沒變：報價和清單一起問
       await reload(); if (!had) render(); else if (STALE) { render(); staleUI(); }

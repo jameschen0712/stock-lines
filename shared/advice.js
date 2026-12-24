@@ -2,6 +2,7 @@
 // 這裡沒有新規則：賣點條件、大盤濾網、急跌買進都照原本回測的那一套（research／rs agent13 lib13 的 sim）；只負責把它們用「固定順序」算一次：
 //   1 分類（每檔持股是 突破持股 brk／急跌持股 dip／自己判斷 own）
 //   2 大盤層級：大盤站回季線 → 賣急跌持股；大盤跌破 120 日線 3%（stop120）→ 賣突破持股（急跌持股不受影響）
+//      急跌持股整體（市值 ÷ 成本）收盤跌 15% 以上 → 全部賣（2026-12-25 起；DIP_STOP）
 //      要賣的突破持股如果在今天急跌買進的成交值前 10 大裡（今天會急跌買進）→ 回測是賣掉又買回 → 改成「轉成急跌持股」（toDip，不賣不重買）
 //   3 個股賣點（只用在突破持股，收盤確認）：甲 月線跌破季線、乙 賺過 30% 後連 2 天多頭整理、丙 賺過 50% 後連 2 天收在月線下且不是多頭強
 //      自己判斷的持股照規則要賣時只當參考（refSell）
@@ -16,8 +17,11 @@ const SellSig = globalThis.SellSig;
 
 const HB = globalThis.HighBuy; // 高檔買點提醒（shared/highbuy.js）
 export const MENTOR_CAP = 0.3; // 一檔占持股超過這個比例（再加 2 個百分點）就提醒「偏集中」；只提醒，不叫人賣
-export const BT_TXT = '2016–2026 回測（官方補齊資料、比例還原，含股息、扣成本，400 次小變動）年化約 32～39%、中位數約 36%，同期大盤含息約 19%；最大回檔約 −33%～−39%；實際下單有滑價，成績會再低一些';
-const DIP_HIST = '2015 年以來急跌買進只觸發過 8 次：前 7 次都賺（+0.4%～+25.1%），第 8 次（2026-11-05 起）還在進行中、目前帳面虧損。次數很少，不能保證下次也賺；遇到跌不回頭的空頭會虧更多。';
+export const DIP_STOP = 0.15; // 和 updater/portfolio.js 相同
+export const BT_TXT = '2016–2026 回測（含股息、扣成本，400 次小變動）年化約 35～45%、中位數約 39%，同期大盤含息約 19%；最大回檔約 −33%～−43%。2005–2014（只有上市股票）年化約 16%、同期大盤約 8%，最大回檔約 −46%。實際下單有滑價，成績會再低一些';
+// 2026-12-24 以前的買點不看上方套牢；那時候買的持股照舊規則分類（不然會突然變成「自己判斷」、不再提醒賣點）
+const OLD_SIG = '2026-12-24', OLD_BUY = '2026-12-28';
+const DIP_HIST = '2015 年以來急跌買進觸發過 8 次：前 7 次都賺（+0.4%～+25.1%），第 8 次（2026-11-05 起）還在進行中。2008 年那次賠了約 36%，所以 2026-12-25 起加上「整體跌 15% 就全賣」：2008 年的虧損會少一大半，2015 年以來都沒有觸發過。次數很少，不能保證下次也賺。';
 const NOTE = '以上是照規則算出來的提示，不是針對你個人的投資建議。';
 export const CLS = { brk: '突破持股', dip: '急跌持股', own: '自己判斷' };
 export const REF_TXT = '照規則屬於要出場的情況，但這檔不是照規則買的，只當參考';
@@ -69,6 +73,8 @@ export function classify(c, { plan, ep } = {}) {
     const z = HL.find(z => z[0] === c.code); if (z && z[2] && z[2] <= bd) return { cls: 'brk', src: 'auto', why: `${md(z[2])} 出現買點後買進（${md(bd)}），照突破新高的賣法`, hi: z[12] ?? null, hiD: z[2] };
     const E = (c.ind && c.ind.brkEp) || []; const e = E.find(e => e.b <= bd && (!e.s || bd <= e.s));
     if (e) return { cls: 'brk', src: 'auto', why: `${md(e.b)} 出現買點後買進（${md(bd)}），照突破新高的賣法`, hi: e.hi ?? null, hiD: e.b };
+    const e0 = bd <= OLD_BUY ? ((c.ind && c.ind.brkEp0) || []).find(e => e.b <= OLD_SIG && e.b <= bd && (!e.s || bd <= e.s)) : null;
+    if (e0) return { cls: 'brk', src: 'auto', why: `${md(e0.b)} 出現買點後買進（${md(bd)}，那時的規則還沒看上方套牢），照突破新高的賣法`, hi: e0.hi ?? null, hiD: e0.b };
   }
   if (H.byRule) return { cls: 'brk', src: 'auto', why: '照導師／開盤的單買進（突破新高），照突破新高的賣法' };
   return { cls: 'own', src: 'auto', why: bd ? `買進時（${md(bd)}）不在買點持有期間，也不在急跌名單` : '沒有買進日期，分不出是不是照規則買的' };
@@ -128,6 +134,10 @@ export function mentor({ cards, plan, planHist, funds, now, closed, market, plan
   const dipToday = !!(mk && mk.dipBuy && dipList.length && ((!hasDip && dipFirst) || dipFill)); // 今天會照「急跌買進」買（空手且是觸發後第一天，或觸發後第一天補滿）
   const dipLate = !!(mk && mk.dipBuy && dipList.length && !hasDip && !dipFirst); // 急跌期間、空手，但已經不是第一天：只供參考
   const DIPREF_TXT = dipStart ? `急跌買進只在 ${md(dipBuyD)}（觸發後第一天）開盤買；之後照回測不追買，名單只供參考` : '急跌買進只在觸發後第一天開盤買；這次讀不到之前的計畫，確認不了今天是不是第一天，照回測不追買，名單只供參考';
+  // 急跌部位的停損：全部急跌持股合起來，「最後一個收盤」的市值比成本低 15% 以上 → 全賣。觸發那天就持有、轉成急跌持股的，成本從觸發日收盤算（回測是賣掉又買回）
+  const DIPG = (() => { let v = 0, k = 0, now = 0; for (const r of rows) { if (r.cls !== 'dip') continue; const c = r.c, S = ep.cur, bd = c.hold.buy_date || null; let cost = c.hold.cost; if (S && bd && bd <= S.d) { const z = (S.dipList || []).find(z => codeOf(z) === r.code); if (z && z.close > 0) cost = z.close; }
+      const lc = c.ind && c.ind.lc > 0 ? c.ind.lc : r.price; if (!(cost > 0) || !(lc > 0)) continue; v += lc * r.sh; now += (r.price || lc) * r.sh; k += cost * r.sh; } return k > 0 ? { g: v / k - 1, now: now / k - 1 } : null; })();
+  const dipCut = !!(DIPG && DIPG.g <= -DIP_STOP + 1e-9), gp = x => `${x >= 0 ? '+' : '−'}${Math.abs(x * 100).toFixed(1)}%`;
   const stop120 = !!(mk && mk.stop120), dipExit = !!(mk && mk.dipExit);
   const ma120 = mk && mk.ma120 ? fmt(Math.round(mk.ma120)) : '', ma60 = mk && mk.ma60 ? fmt(Math.round(mk.ma60)) : '';
   for (const r of rows) {
@@ -138,7 +148,9 @@ export function mentor({ cards, plan, planHist, funds, now, closed, market, plan
     // 2 大盤層級
     if (r.cls === 'dip') {
       if (dipExit) { set('sell', 'red', { key: 'dipExit', sellDay: day, reason: '大盤站回季線（急跌買進的出場）', short: `大盤站回季線：急跌持股${day}開盤賣`, title: `${r.name}：大盤已站回季線`, how: `照「急跌買進」的出場：${day}開盤賣出${lots}，資金回到突破新高。`, why: '急跌買進只抓大跌後的反彈那段，站回季線就收手。', history: DIP_HIST }); continue; }
-      set('hold', 'green', { reason: '急跌持股：抱到大盤站回季線', short: `急跌持股，續抱到大盤站回季線${ma60 ? `（約 ${ma60}）` : ''}`, title: `${r.name}：急跌持股，續抱`, how: `照「急跌買進」：不看個股賣點，也不受大盤全賣影響，大盤站回季線${ma60 ? `（約 ${ma60}）` : ''}才全部賣。`, why: '急跌買進只抓大跌後的反彈那段；中途個股轉弱、大盤跌破 120 日線都不賣（回測就是這樣做）。', history: DIP_HIST, ifWrong: '如果跌不回頭（像 2008 年），會虧更多；照規則抱到大盤站回季線，不另外停損。' }); continue;
+      if (dipCut) { set('sell', 'red', { key: 'dipStop', sellDay: day, reason: `急跌持股整體跌 ${Math.abs(DIPG.g * 100).toFixed(1)}%，超過 15%`, short: `急跌持股整體跌超過 15%：${day}開盤全賣`, title: `急跌持股整體跌了 ${Math.abs(DIPG.g * 100).toFixed(1)}%，超過 15%`, how: `照「急跌買進」的停損：${day}開盤賣出${lots}。這一段急跌期間不再買回，等大盤先站回季線。`, why: '急跌買進賺的是很快的反彈；跌超過 15% 代表這次可能跟 2008 年一樣跌不停，先全部賣掉。看的是全部急跌持股合起來，不是單一檔。', history: DIP_HIST }); continue; }
+      if (DIPG && DIPG.now <= -DIP_STOP && c.ind && c.ind.sp && c.ind.sp.unclosed) { set('hold', 'yellow', { pending: true, key: 'dipStop', reason: '盤中急跌持股整體跌超過 15%', short: `盤中急跌持股整體 ${gp(DIPG.now)}，收盤還是跌超過 15% 就全賣`, title: `${r.name}：急跌持股整體暫時跌超過 15%`, how: '今天先不用賣。收盤後再看一次，還是跌超過 15% 就下個交易日開盤全部賣。', why: '停損以收盤為準。', history: DIP_HIST }); continue; }
+      set('hold', 'green', { reason: '急跌持股：抱到大盤站回季線', short: `急跌持股，續抱到大盤站回季線${ma60 ? `（約 ${ma60}）` : ''}`, title: `${r.name}：急跌持股，續抱`, how: `照「急跌買進」：不看個股賣點，也不受大盤全賣影響，大盤站回季線${ma60 ? `（約 ${ma60}）` : ''}才全部賣；另外，全部急跌持股合起來收盤跌 15% 以上就全賣${DIPG ? `（目前 ${gp(DIPG.now)}）` : ''}。`, why: '急跌買進只抓大跌後的反彈那段；中途個股轉弱、大盤跌破 120 日線都不賣（回測就是這樣做）。', history: DIP_HIST, ifWrong: '如果跌不回頭（像 2008 年），整體跌 15% 就全部賣，不繼續等。' }); continue;
     }
     const S = stockSell(c); r.key = S.key; r.when = S.when; r.since = S.o ? S.o.d : null;
     const afterPlan = !!(S.key && S.o && hasPlan && S.o.d > plan.d); // 比這份計畫還新的收盤才出現（收盤更新還沒跑完）
@@ -237,11 +249,12 @@ export function mentor({ cards, plan, planHist, funds, now, closed, market, plan
   // ---------- 大盤層級的說明（沒有個股、不帶燈號） ----------
   const mkt = [];
   if (stop120 && rows.some(r => r.cls !== 'dip')) mkt.push({ kind: 'mkstop', short: '大盤跌破 120 日線 3%：突破持股全部出場、先不買', title: `大盤跌破 120 日線${ma120 ? `（約 ${ma120}）` : ''} 3%`, how: '照「突破新高」的大盤濾網：突破持股全部出場、先不買，等大盤站回 120 日線再開始。急跌持股不受影響。', why: '大盤濾網是這套規則裡唯一能明顯降低回檔的部分。' });
+  if (dipCut && !dipExit) mkt.push({ kind: 'dipstop', short: '急跌持股整體跌超過 15%：全部賣', title: `急跌持股整體 ${gp(DIPG.g)}`, how: `照「急跌買進」的停損：急跌持股${day}開盤全部賣出，這一段急跌期間不再買回。`, why: '急跌買進賺的是很快的反彈；跌超過 15% 就先離開，避免像 2008 年那樣一路抱到賠三成以上。', history: DIP_HIST });
   if (dipExit && rows.some(r => r.cls === 'dip')) mkt.push({ kind: 'dipsell', short: '大盤站回季線：急跌持股全部賣', title: '大盤已站回季線', how: `照「急跌買進」：急跌持股${day}開盤全部賣出，資金回到突破新高。`, why: '急跌買進只抓大跌後的反彈那段，站回季線就收手。' });
   if (dipFill) mkt.push({ kind: 'dipfill', short: `急跌買進第一天：補滿名單，已持有 ${dipHeldIn.length} 檔${toDip.length ? `（另有 ${toDip.length} 檔轉成急跌持股）` : ''}`, title: `急跌買進在 ${md(dipStart)} 收盤觸發，${day}開盤是照規則買進的那一天`, how: `照「急跌買進」：名單成交值前 10 大裡還沒持有的，${day}開盤補上（每份照回測算：可用現金加上已持有的急跌持股市值，平均分給名單）。第一天之後就不再加買。`, why: '回測裡急跌觸發後只在第一個交易日買一次、買滿名單；你已經先買了幾檔，剩下的份額在這一天補上，之後不再加買。', history: DIP_HIST });
-  else if (dipToday) mkt.push({ kind: 'dipbuy', short: `大盤急跌：空手的錢平均買成交值前 10 大${toDip.length ? `（其中 ${toDip.length} 檔已持有，轉成急跌持股）` : ''}`, title: `大盤比季線低 10% 以上（約 ${fmt(mk.dipLine)} 以下）${dipStart ? `，${md(dipStart)} 收盤觸發` : ''}`, how: `照「急跌買進」：空手的錢平均分給成交值前 10 大，${day}開盤買（只有觸發後第一天這一次）；等大盤站回季線再全部賣。`, why: '大跌後的反彈常常很快，成交值最大的股票反彈通常比大盤多。回測裡一段急跌期間只在觸發後第一個交易日買一次。', history: DIP_HIST });
+  else if (dipToday) mkt.push({ kind: 'dipbuy', short: `大盤急跌：空手的錢平均買成交值前 10 大${toDip.length ? `（其中 ${toDip.length} 檔已持有，轉成急跌持股）` : ''}`, title: `大盤比季線低 10% 以上（約 ${fmt(mk.dipLine)} 以下）${dipStart ? `，${md(dipStart)} 收盤觸發` : ''}`, how: `照「急跌買進」：空手的錢平均分給成交值前 10 大，${day}開盤買（只有觸發後第一天這一次）；等大盤站回季線再全部賣；全部合起來跌 15% 以上也全賣。`, why: '大跌後的反彈常常很快，成交值最大的股票反彈通常比大盤多。回測裡一段急跌期間只在觸發後第一個交易日買一次。', history: DIP_HIST });
   else if (dipLate) mkt.push({ kind: 'dipref', short: `急跌期間${dipStart ? `（${md(dipStart)} 觸發）` : ''}：${DIPREF_TXT}`, title: '大盤還在季線下 10% 以上', how: `${day}開盤不用照急跌買進買。名單只供參考；等下一次急跌觸發（大盤先站回季線、之後再跌到季線下 10%）才會再列成要買的單。`, why: '回測裡一段急跌期間只在觸發後第一個交易日開盤買一次；之後每天追買沒有回測過，不照做。', history: DIP_HIST });
-  else if (mk && mk.dipBuy && hasDip) mkt.push({ kind: 'dipon', short: `急跌期間${dipStart ? `（${md(dipStart)} 觸發）` : ''}：已經有急跌持股，不再加買`, title: '大盤還在季線下 10% 以上', how: '急跌持股抱到大盤站回季線；這段期間不再另外買急跌名單。', why: '回測裡一段急跌期間只買一次。' });
+  else if (mk && mk.dipBuy && hasDip && !dipCut) mkt.push({ kind: 'dipon', short: `急跌期間${dipStart ? `（${md(dipStart)} 觸發）` : ''}：已經有急跌持股，不再加買`, title: '大盤還在季線下 10% 以上', how: `急跌持股抱到大盤站回季線；全部合起來收盤跌 15% 以上就全賣${DIPG ? `（目前 ${gp(DIPG.now)}）` : ''}。這段期間不再另外買急跌名單。`, why: '回測裡一段急跌期間只買一次。' });
   return { v: 2, d: order.d, T, day, rows, order, headline, market: mkt, bull: market && market.t00 ? market.t00.above60 : null, note: NOTE };
 }
 

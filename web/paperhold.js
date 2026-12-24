@@ -104,8 +104,8 @@
     const x = tagOf(code), st = h && [0, 1, 2, 3].includes(h.state) ? h.state : null;
     const hd = h ? held(p) : null, th = thrOf(code);
     const peak = hd && hd.hi ? hd.hi / avg - 1 : NaN;
-    const bs = x ? `<div class="lbs phbs" data-phx="${esc(code)}" title="${esc(x.tip)}" role="button" tabindex="0"><span class="bsp ${BSK[x.k]}">${esc(x.t)}</span>${x.sub ? `<span class="bss">${esc(x.sub)}</span>` : ''}${x.hi && G.HighBuy ? ' ' + G.HighBuy.chip(x.hi) : ''}<i class="bsi">${EXPL.has(code) ? '▴' : 'ⓘ'}</i>${EXPL.has(code) ? `<span class="bsx">${esc(x.tip)}</span>` : ''}</div>`
-      : `<div class="phbs muted small">${O.advice && O.advice(code) === undefined ? '導師建議計算中…' : h ? '照規則：目前沒有買賣點標籤（不在規則的持有期間）' : '規則狀態讀取中…'}</div>`;
+    const bs = x ? `<div class="lbs phbs" data-phx="${esc(code)}" title="${esc(x.tip)}" role="button" tabindex="0"><span class="bsp ${BSK[x.k]}">${esc(x.t)}</span>${x.sub ? `<span class="bss">${esc(x.sub)}</span>` : ''}${x.hi && G.HighBuy ? ' ' + G.HighBuy.chip(x.hi) : ''}<i class="bsi">${EXPL.has(code) ? '▴' : 'ⓘ'}</i>${EXPL.has(code) ? `<span class="bsx">${esc(x.tip)}</span>` : ''}${G.BuyScore ? ' ' + G.BuyScore.chip(code) : ''}</div>`
+      : `<div class="phbs muted small">${O.advice && O.advice(code) === undefined ? '導師建議計算中…' : h ? '照規則：目前沒有買賣點標籤（不在規則的持有期間）' : '規則狀態讀取中…'}${G.BuyScore ? ' ' + G.BuyScore.chip(code) : ''}</div>`;
     const days = !hd ? '<b>—</b><span class="muted">讀取中</span>' : hd.wait ? `<b>${hd.cal} 天</b><span class="muted">日曆天</span>` : hd.days === 0 ? `<b>${hd.fb === t.date ? '今天買進' : '0 個交易日'}</b><span class="muted">${md(hd.fb)} 買進</span>` : `<b>${hd.days} 個交易日</b><span class="muted">日曆 ${hd.cal} 天</span>`;
     const pk = !hd ? '<b>—</b><span class="muted">讀取中</span>' : !hd.hi ? `<b>—</b><span class="muted">${hd.wait ? '讀取中' : '還沒有收盤'}</span>`
       : `<b class="${cls(peak)}">${pct(peak)}</b><span class="muted">${hd.live ? (hd.liveToday ? `今天盤中（還沒收盤）${fmt(hd.hi)}` : `${md(hd.hd)} 最新成交 ${fmt(hd.hi)}`) : `${md(hd.hd)} 收盤 ${fmt(hd.hi)}`}${peak >= 0.5 ? '｜<i class="phhit">賺過 50%</i>' : peak >= 0.3 ? '｜<i class="phhit">賺過 30%</i>' : ''}</span>`;
@@ -178,7 +178,8 @@
     document.addEventListener('keydown', e => { const x = e.target.closest && e.target.closest('[data-phx]'); if (x && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); x.click(); } });
     setInterval(tick, 15000); document.addEventListener('visibilitychange', () => tick());
   }
+  let SCL = false; // 套牢、分數讀過了沒（web/buyscore.js）
   // 畫完整頁後呼叫：馬上用手上的資料畫，缺的／過期的再讀
-  function after() { LAST = ''; LASTS = ''; paint(); tick(true); }
+  function after() { LAST = ''; LASTS = ''; paint(); tick(true); if (G.BuyScore && !SCL) { SCL = true; G.BuyScore.load(O.sb).then(ok => { if (ok) { LAST = ''; LASTS = ''; paint(); } }); } }
   G.PaperHold = { init, html, after, repaint: () => { LAST = ''; LASTS = ''; paint(); }, _H: H };
 })(window);

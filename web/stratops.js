@@ -9,7 +9,7 @@
   const cls = v => v > 0 ? 'upc' : v < 0 ? 'dnc' : '';
   const LS = { get: (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } }, set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
   const NAME = { brk: '突破新高' }; // 其他策略重測沒有穩定贏大盤，已拿掉
-  const WHY = { ma60: '收盤跌破季線', mk: '大盤跌破季線 3%', m2060: '月線跌破季線', big1020: '賺過 50% 後 10 日線跌破月線', weak3: '賺過 30% 後 K 棒連 3 天多頭整理（舊版）', weak2: '賺過 30% 後 K 棒連 2 天多頭整理', weakma: '賺過 50% 後連 2 天收盤低於 20 日線、K 棒不是多頭強', mk120: '大盤跌破 120 日線 3%', hold40: '抱滿 40 個交易日' };
+  const WHY = { dipExit: '大盤站回季線', dipStop: '急跌部位整體跌超過 15%', ma60: '收盤跌破季線', mk: '大盤跌破季線 3%', m2060: '月線跌破季線', big1020: '賺過 50% 後 10 日線跌破月線', weak3: '賺過 30% 後 K 棒連 3 天多頭整理（舊版）', weak2: '賺過 30% 後 K 棒連 2 天多頭整理', weakma: '賺過 50% 後連 2 天收盤低於 20 日線、K 棒不是多頭強', mk120: '大盤跌破 120 日線 3%', hold40: '抱滿 40 個交易日' };
   let SK = LS.get('opsStrat', 'brk'); if (!NAME[SK]) SK = 'brk'; let EQ = null; /* 你的總資產（帳戶現金＋持股市值，今日頁頁首算好用 setEquity 給；沒填帳戶現金＝null）。以前這裡另外有一個「我的資金」，已合併 */ let P = null, Q = {}, QAT = '', sb = null, timer = null;
   const lot = sh => sh >= 1000 ? `${Math.floor(sh / 1000)} 張${sh % 1000 ? ` ${sh % 1000} 股` : ''}` : `${sh} 股（零股）`;
   const now = () => { const t = new Date(Date.now() + 8 * 3600e3); return { hm: t.toISOString().slice(11, 16), wd: t.getUTCDay(), date: t.toISOString().slice(0, 10) }; };
@@ -40,7 +40,7 @@
     // 盤中大盤狀態
     let mk = '';
     if (SK !== 'safe') { const x = ix || p.ix; const tag = ix ? `盤中 ${fmt(ix, 0)}` : `昨收 ${fmt(p.ix, 0)}`;
-      mk = `<p class="small">${tag}｜季線約 ${fmt(p.tx60, 0)}。${SK === 'brk' && st && (st.dip || (st.act && (st.act.dipBuy || st.act.dipSell))) ? `<b class="warn2">急跌買進：${st.dip ? `持有 ${(st.dip.items || [{ name: '0050' }]).map(x => esc(x.name)).join('、')}（${esc(st.dip.d)} 買）。` : ''}${st.act && st.act.dipBuy ? `明天開盤用空手的錢平均買 ${(st.act.dipList || []).map(x => esc(x.name)).join('、') || '成交值前 10 大'}。` : ''}${st.act && st.act.dipSell ? '大盤站回季線，明天開盤全部賣。' : ''}</b> ` : ''}${SK === 'brk' && p.tx120 ? (p.stop120 ? '<b class="dnc">大盤已跌破 120 日線 3%：全部出場、暫停買進，等站回再開始。</b>' : `120 日線約 ${fmt(p.tx120, 0)}，大盤收盤跌破 ${fmt(p.tx120 * 0.97, 0)} 就全部出場。`) : ''}${x < p.ixSellBelow && SK !== 'brk' && st.hold.length ? `<b class="dnc">⚠ 低於 ${fmt(p.ixSellBelow, 0)}：今天收盤如果還在這以下，明天開盤全部賣。</b>` : ''}${x < p.ixBuyAbove ? `<b class="dnc">收盤要站上 ${fmt(p.ixBuyAbove, 0)} 才會出現新買點。</b>` : '大盤在季線上，有新買點就買。'}</p>`; }
+      mk = `<p class="small">${tag}｜季線約 ${fmt(p.tx60, 0)}。${SK === 'brk' && st && (st.dip || (st.act && (st.act.dipBuy || st.act.dipSell))) ? `<b class="warn2">急跌買進：${st.dip ? `持有 ${(st.dip.items || [{ name: '0050' }]).map(x => esc(x.name)).join('、')}（${esc(st.dip.d)} 買）。` : ''}${st.act && st.act.dipBuy ? `明天開盤用空手的錢平均買 ${(st.act.dipList || []).map(x => esc(x.name)).join('、') || '成交值前 10 大'}。` : ''}${st.act && st.act.dipSell ? (st.act.dipWhy === 'dipStop' ? '整體跌超過 15%，明天開盤全部賣。' : '大盤站回季線，明天開盤全部賣。') : ''}</b> ` : ''}${SK === 'brk' && p.tx120 ? (p.stop120 ? '<b class="dnc">大盤已跌破 120 日線 3%：全部出場、暫停買進，等站回再開始。</b>' : `120 日線約 ${fmt(p.tx120, 0)}，大盤收盤跌破 ${fmt(p.tx120 * 0.97, 0)} 就全部出場。`) : ''}${x < p.ixSellBelow && SK !== 'brk' && st.hold.length ? `<b class="dnc">⚠ 低於 ${fmt(p.ixSellBelow, 0)}：今天收盤如果還在這以下，明天開盤全部賣。</b>` : ''}${x < p.ixBuyAbove ? `<b class="dnc">收盤要站上 ${fmt(p.ixBuyAbove, 0)} 才會出現新買點。</b>` : '大盤在季線上，有新買點就買。'}</p>`; }
     // 今天開盤要做的事
     const A = st.act || { sell: [], buy: [], slots: 0 };
     const sells = A.sell.map(s => `<li><b>${esc(s.name)} ${esc(s.code)}</b>：${esc(WHY[s.why] || s.why)} → <b class="dnc">開盤賣</b>（系統持有 ${fmt(s.sh, 0)} 股）</li>`).join('');
@@ -57,7 +57,7 @@
     let pre = '';
     const nr = (P.near || {})[SK];
     if (liveOn && nr && SK !== 'safe') { const held = new Set(st.hold.map(h => h.code)), inList = new Set(A.buy.map(b => b.code)); let L = [];
-      if (SK === 'brk') L = nr.list.filter(x => { const lp = live(x[0]); return lp && lp > x[2] && lp > x[3]; }).map(x => [x[0], x[1], live(x[0]), `突破 ${fmt(x[2])}`]);
+      if (SK === 'brk') L = nr.list.filter(x => { const lp = live(x[0]); return lp && lp > x[2] && lp > x[3] && !(Number.isFinite(x[6]) && lp < x[6]); }).map(x => [x[0], x[1], live(x[0]), `突破 ${fmt(x[2])}`]);
       else L = nr.list.filter(x => { const lp = live(x[0]); return lp && lp / x[2] - 1 >= nr.cut && (SK !== 'mom' || x[3]); }).map(x => [x[0], x[1], live(x[0]), `${SK === 'gm' ? '三個月' : '半年'}漲 ${pct(live(x[0]) / x[2] - 1)}`]);
       L = L.filter(x => !held.has(x[0]) && !inList.has(x[0])).slice(0, 12);
       pre = `<h4>盤中預覽：今天收盤如果維持現價，可能進明天的名單</h4>${L.length ? `<p class="small">${L.map(x => `<a href="chart.html#${esc(x[0])}">${esc(x[1])}</a>（${fmt(x[2])}，${esc(x[3])}）`).join('、')}</p>` : '<p class="muted small">目前沒有。</p>'}<p class="muted small">只是預覽，以收盤後的名單為準；${SK === 'mom' ? '三條線用昨天的狀態近似。' : ''}大盤收盤也要在季線上。</p>`; }

@@ -235,9 +235,9 @@ async function mentorPlan(env, onlyUser) {
     await D.upsert('mentor_equity', [{ user_id: u.user_id, d: plan.d, equity: M.order.equity }]).catch(() => {});
     // 舊的還沒處理的建議作廢，換成這份
     await D.patch(`mentor_actions?user_id=eq.${u.user_id}&status=eq.pending`, { status: 'expired' }).catch(() => {});
-    const SELL = new Map(M.order.sells.map(x => [x.code, x])); const DIPW = '急跌買進（大盤比季線低 10% 以上，空手的錢平均買成交值前 10 大，大盤站回季線再全部賣）';
+    const SELL = new Map(M.order.sells.map(x => [x.code, x])); const DIPW = '急跌買進（大盤比季線低 10% 以上，空手的錢平均買成交值前 10 大，大盤站回季線再全部賣；整批跌 15% 以上也全賣）';
     const rows = [...u.pos.filter(p => SELL.has(p.code)).map(p => ({ user_id: u.user_id, plan_d: plan.d, kind: 'sell', code: p.code, name: p.name, shares: p.shares, pos_id: p.id, why: SELL.get(p.code).why })),
-      ...M.order.stars.filter(b => b.shares > 0).map(b => ({ user_id: u.user_id, plan_d: plan.d, kind: 'buy', code: b.code, name: b.name, shares: b.shares, why: '創 20 日新高、站上季線', price: b.close, limit_price: b.limit })),
+      ...M.order.stars.filter(b => b.shares > 0).map(b => ({ user_id: u.user_id, plan_d: plan.d, kind: 'buy', code: b.code, name: b.name, shares: b.shares, why: '創 20 日新高、站上季線、上方套牢少', price: b.close, limit_price: b.limit })),
       ...(M.order.dip ? M.order.dip.items.filter(b => b.shares > 0) : []).map(b => ({ user_id: u.user_id, plan_d: plan.d, kind: 'buy', code: b.code, name: b.name, shares: b.shares, why: DIPW, price: b.close, limit_price: b.limit }))];
     const saved = rows.length ? await D.insert('mentor_actions', rows) : [];
     // 一則訊息講完整張單；下面每個動作各一則短訊息，只是為了附「買到了／沒買到」的按鈕

@@ -142,13 +142,16 @@ export function diagnose({ q, bars, ix, taiex, inst, cred, peers, hold, plan, st
     // (乙)(丙) 另外要「買進後最高賺過 30%／50%」：賣點是兩個條件都成立的第一天
     const afterPeak = (o, thr) => { if (!o || !(hold && hold.buy_date && hold.cost > 0)) return null; let pk = -Infinity;
       for (let j = 0; j <= nc; j++) { if (B[j].d < hold.buy_date) continue; pk = Math.max(pk, C[j]); if (j >= o.i && pk / hold.cost - 1 >= thr) return j === o.i ? o : pack(j, true); } return null; };
+    ind.lc = C[nc]; // 最後一個已收盤的收盤價（急跌部位的停損用）
     ind.sp = { unclosed, hasToday: live, lastD: B[nc].d, today: today || null, dow: now && now.dow != null ? now.dow : null, hm: hmNow,
       on: { m2060: since('m2060'), weak2: afterPeak(since('weak2'), 0.3), weakma: afterPeak(since('weakma'), 0.5) },
       live: unclosed ? { m2060: cond.m2060(n), weak2: cond.weak2(n), weakma: cond.weakma(n) } : null };
   } catch (e) { ind.sp = null; }
   // ---- 突破新高的持有區間（K 線圖同一份狀態機 shared/brkstate.js；只用已收盤的 K 棒）：給 shared/advice.js 分類持股用 ----
-  try { const E = ind.sp && ind.sp.unclosed ? n : n + 1, M = brkMachine(B, C, L.state, E), ep = []; for (const e of M.ev) { if (e[1] === 'b') { const m = brkMa(C, 60, e[0]); ep.push({ b: B[e[0]].d, s: null, hi: m > 0 ? Math.round((C[e[0]] / m - 1) * 1e4) / 1e4 : null }); } /* hi：買點那天收盤離季線多少（高檔買點提醒） */ else if (ep.length) { ep[ep.length - 1].s = B[e[0]].d; ep[ep.length - 1].why = e[2]; } }
-    ind.brkEp = ep.slice(-6); } catch (e) { ind.brkEp = null; }
+  //   brkEp0：2026-12-24 以前的買點規則（不看上方套牢），只給「改規則以前買的」持股分類用
+  const epsOf = noOver => { const E = ind.sp && ind.sp.unclosed ? n : n + 1, M = brkMachine(B, C, L.state, E, undefined, noOver), ep = []; for (const e of M.ev) { if (e[1] === 'b') { const m = brkMa(C, 60, e[0]); ep.push({ b: B[e[0]].d, s: null, hi: m > 0 ? Math.round((C[e[0]] / m - 1) * 1e4) / 1e4 : null }); } /* hi：買點那天收盤離季線多少（高檔買點提醒） */ else if (ep.length) { ep[ep.length - 1].s = B[e[0]].d; ep[ep.length - 1].why = e[2]; } }
+    return ep.slice(-6); };
+  try { ind.brkEp = epsOf(false); ind.brkEp0 = epsOf(true); } catch (e) { ind.brkEp = null; ind.brkEp0 = null; }
 
   // ---- 籌碼 ----
   let chips = null;

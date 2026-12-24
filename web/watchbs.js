@@ -1,7 +1,7 @@
 // 自選股的「今天的買賣點」標籤：純函式（不碰畫面），網頁和 node 單元測試共用。
 // 規則和 K 線圖、雷達同一套：買賣點本身來自 /api/lines 的 brk（functions/api/lines.js 的 brkCalc＋shared/brkstate.js），這裡只判斷「現在是哪個時段、要怎麼說」。
 // 盤中的即時判斷（每秒用現價重算）用的條件和 shared/brkstate.js 的買點／月線跌破季線相同：
-//   買點：現價 > 前 20 日最高收盤、> 季線（含今天）、> 月線站上季線的臨界價（t2060）、今天的 K 棒不是空頭反彈
+//   買點：現價 > 前 20 日最高收盤、> 季線（含今天）、> 月線站上季線的臨界價（t2060）、≥ 上方套牢 5% 以下的門檻價（ovp）、今天的 K 棒不是空頭反彈
 //   賣點：現價 < 臨界價（月線會跌破季線）；另外兩種賣點（賺過 30%／50% 後轉弱）要看 K 棒狀態，用伺服器算好的今天那根（約 1～2 分鐘更新一次）
 (function (G) {
   const SW = { m2060: '月線跌破季線', weak2: '賺過 30% 後連 2 天多頭整理', weakma: '賺過 50% 後連 2 天收在月線下' };
@@ -16,7 +16,7 @@
     const n = R.length, D = R.map(r => String(r.d).slice(0, 10));
     return { lastD: D[n - 1], prevD: n > 1 ? D[n - 2] : null, at: at || '00:00', liveErr: !!(J && J.liveErr),
       C: R.slice(-61).map(r => r.c), TR: R.slice(-61).map(r => r.c > 0 && r.rc > 0 ? r.rc / r.c : 1), // TR：還原價 × TR＝當時實際股價（比例還原；最後一根＝1）
-      b: B.b || {}, s: B.s || {}, sw: B.sw || {}, bp: B.bp || {}, hi: B.hi || {}, t2060: B.t2060, tday: B.tday ? String(B.tday).slice(0, 10) : null, stl: B.stl ?? null };
+      b: B.b || {}, s: B.s || {}, sw: B.sw || {}, bp: B.bp || {}, hi: B.hi || {}, t2060: B.t2060, tday: B.tday ? String(B.tday).slice(0, 10) : null, stl: B.stl ?? null, ov: B.ov ? { p: B.ov.p, nx: B.ov.nx } : null };
   }
 
   // 時段：today／hm／dow 是台北時間；qDate 是即時報價的日期（開盤後還不是今天＝今天沒開市，例如國定假日）
@@ -49,7 +49,7 @@
     if (C.length >= 59 && C.slice(-59).every(Number.isFinite)) {
       const k = (TR.at(-1) || 1) * (!liveRow && info.lastD < ctx.today && ctx.f > 0 && ctx.f !== 1 ? ctx.f : 1); // 今天除權息、減資（wlive 的 f）：以前的價格都乘上 f
       const s59 = C.slice(-59).reduce((a, v) => a + v, 0), s19 = C.slice(-19).reduce((a, v) => a + v, 0);
-      thr = { h20: Math.max(...C.slice(-20)) * k, ma60: s59 / 59 * k, t2060: (s59 - 3 * s19) / 2 * k };
+      thr = { h20: Math.max(...C.slice(-20)) * k, ma60: s59 / 59 * k, t2060: (s59 - 3 * s19) / 2 * k, ovp: info.ov ? (liveRow ? info.ov.p : info.ov.nx != null ? info.ov.nx * (k / (TR.at(-1) || 1)) : null) : null };
     } else if (liveRow && info.tday === ctx.today && Number.isFinite(info.t2060)) thr = { t2060: info.t2060 };
     return { ph, liveRow, LC, lb, ls, holding, thr };
   }
@@ -76,10 +76,10 @@
     }
     if (fresh && lb === LC) {
       const bp = info.bp[LC];
-      if (LC === ctx.today) return { r: 2, k: 'buyClose', d: LC, t: `今天收盤出現買點 → ${fri ? '下個交易日' : '明天'}開盤買`, sub: '', tip: `今天（${md(LC)}）收盤創 20 日新高、站上季線、月線在季線上：照規則${fri ? '下個交易日' : '明天'}開盤買進；開盤沒買到的話，中午前買也是可接受的替代做法。` };
+      if (LC === ctx.today) return { r: 2, k: 'buyClose', d: LC, t: `今天收盤出現買點 → ${fri ? '下個交易日' : '明天'}開盤買`, sub: '', tip: `今天（${md(LC)}）收盤創 20 日新高、站上季線、月線在季線上、上方套牢 5% 以下：照規則${fri ? '下個交易日' : '明天'}開盤買進；開盤沒買到的話，中午前買也是可接受的替代做法。` };
       const when = ph === 'off' ? '下個交易日' : '今天';
       const sub = Number.isFinite(bp) && when === '今天' ? `開盤 ${px(bp)}${p > 0 ? '，現價 ' + pf(p / bp - 1) : ''}` : `${md(LC)} 收盤出現買點`;
-      return { r: 2, k: 'buyOpen', d: LC, t: `${when}開盤買`, sub, tip: `${md(LC)} 收盤出現買點（創 20 日新高、站上季線、月線在季線上）。照規則${when}開盤買進；開盤沒買到的話，中午前買也是可接受的替代做法。` };
+      return { r: 2, k: 'buyOpen', d: LC, t: `${when}開盤買`, sub, tip: `${md(LC)} 收盤出現買點（創 20 日新高、站上季線、月線在季線上、上方套牢 5% 以下）。照規則${when}開盤買進；開盤沒買到的話，中午前買也是可接受的替代做法。` };
     }
     // ---- 3、4：盤中（用現價每秒重算；收盤還成立才算）----
     if (ph === 'mkt' && p > 0 && (!ctx.qDate || ctx.qDate === ctx.today)) { // 報價還是昨天的（今天還沒成交）就不判斷
@@ -93,10 +93,10 @@
       } else {
         const st = ctx.st ?? (liveRow ? info.stl : null);
         let ok = null, X20 = null;
-        if (thr && Number.isFinite(thr.h20)) { X20 = thr.h20; ok = p > thr.h20 && p > thr.ma60 && p > thr.t2060 && st !== 2; }
+        if (thr && Number.isFinite(thr.h20)) { X20 = thr.h20; ok = p > thr.h20 && p > thr.ma60 && p > thr.t2060 && !(thr.ovp > 0 && p < thr.ovp) && st !== 2; }
         else if (liveRow && info.b[info.lastD]) { ok = true; X20 = ctx.h20 > 0 ? ctx.h20 : null; } // 臨界價算不出來時用伺服器的盤中買點
-        if (ok) { const X = Math.max(X20 || 0, thr && Number.isFinite(thr.t2060) ? thr.t2060 : 0, thr && Number.isFinite(thr.ma60) ? thr.ma60 : 0); // 通常就是前 20 日最高收盤；臨界價更高時用臨界價
-          return { r: 4, k: 'buyLive', live: true, d: ctx.today, t: '盤中買點，看收盤', sub: X > 0 ? `收盤站穩 ${px(X)} → ${fri ? '下個交易日' : '明天'}開盤買` : `收盤還成立 → ${fri ? '下個交易日' : '明天'}開盤買`, tip: `現價 ${px(p)} 已經符合買點條件（高過前 20 日最高收盤${X20 > 0 ? ' ' + px(X20) : ''}、站上季線、月線在季線上${thr && Number.isFinite(thr.t2060) ? '（臨界價 ' + px(thr.t2060) + '）' : ''}、K 棒不是空頭反彈）。要收盤還成立才算買點，照規則${fri ? '下個交易日' : '明天'}開盤買；盤中訊號約一半到收盤會翻掉。`, x: X }; }
+        if (ok) { const X = Math.max(X20 || 0, thr && Number.isFinite(thr.t2060) ? thr.t2060 : 0, thr && Number.isFinite(thr.ma60) ? thr.ma60 : 0, thr && thr.ovp > 0 ? thr.ovp : 0); // 通常就是前 20 日最高收盤；臨界價更高時用臨界價
+          return { r: 4, k: 'buyLive', live: true, d: ctx.today, t: '盤中買點，看收盤', sub: X > 0 ? `收盤站穩 ${px(X)} → ${fri ? '下個交易日' : '明天'}開盤買` : `收盤還成立 → ${fri ? '下個交易日' : '明天'}開盤買`, tip: `現價 ${px(p)} 已經符合買點條件（高過前 20 日最高收盤${X20 > 0 ? ' ' + px(X20) : ''}、站上季線、月線在季線上${thr && Number.isFinite(thr.t2060) ? '（臨界價 ' + px(thr.t2060) + '）' : ''}、上方套牢 5% 以下、K 棒不是空頭反彈）。要收盤還成立才算買點，照規則${fri ? '下個交易日' : '明天'}開盤買；盤中訊號約一半到收盤會翻掉。`, x: X }; }
       }
     }
     // ---- 5：買點之後、還沒賣 ----

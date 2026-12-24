@@ -1,3 +1,5 @@
+// 抓不到的資料換成白話（原始錯誤只留在 console，方便查）
+function errText(L) { console.warn('把脈缺資料', L); const K = [...new Set(L.map(e => (String(e).match(/同類股|法人|融資/) || ['其他資料'])[0]))].map(k => k === '同類股' ? '和同類股的比較' : k === '融資' ? '融資融券' : k); return `${K.join('、')}暫時抓不到，可以按「重新把脈」再試。${K.includes('其他資料') ? '' : '買賣提示不看這些，不受影響。'}`; }
 // 今日操作：要賣的、今天開盤要買的、盤中預備名單、持股登記
 (function () {
   const A = window.APP; const $ = s => document.querySelector(s);
@@ -252,7 +254,7 @@
       ${pf.notes.length ? `<ul class="notes">${pf.notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul>` : ''}</div>` : '<p class="muted">還沒有登記持股，在下方「持股登記」新增後就會開始把脈。</p>';
     const card = c => PulseUI.card(c);
     el.innerHTML = top + srBtn + (sb ? OrdUI.watchHtml(P) : '') + OrdUI.ordHtml(P) + OrdUI.mentorHtml(P, { cls: !!sb }) + `<h3>持股總覽</h3>` + port + (cards.length ? `<details class="fold"><summary><b>每檔持股病歷</b> <span class="muted small">關鍵價、籌碼、盤中狀況、歷史類似情況（${cards.length} 檔）</span></summary><div class="pcs">${cards.map(card).join('')}</div></details>` : '') + (bad.length ? `<p class="muted small">無法把脈：${bad.map(c => esc((c.name || c.code) + '（' + c.error + '）')).join('、')}</p>` : '') +
-      (P.errors && P.errors.length ? `<p class="muted small" style="overflow-wrap:anywhere">部分資料暫時抓不到：${esc(P.errors.slice(0, 3).join('；'))}</p>` : '');
+      (P.errors && P.errors.length ? `<p class="muted small" style="overflow-wrap:anywhere">${errText(P.errors)}</p>` : '');
     el.querySelectorAll('[data-cls]').forEach(b => b.insertAdjacentHTML('afterend', ' ' + SellReport.btn(b.dataset.cls))); // 導師建議每一檔旁邊
     const b = $('#pRefresh'); if (b) b.onclick = () => loadPulse(true);
     OrdUI.bindWatch(sb, P, taipeiNow()); // 「加到自選股」：建議裡要買、要賣的股票加到新分頁「導師 M/D」

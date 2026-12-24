@@ -88,7 +88,7 @@
   const st3 = (lab, s, tip) => `<span class="wstars" title="${tip}"><small class="muted">${lab}</small>${s.map(v => `<i class="${v > 0 ? 'sup' : 'sdn'}">★</i>`).join('')}</span>`;
   function starHtml(code) { const h = H[code]; if (!h || !h.stars) return '<span class="wstars muted"><small>日</small>☆☆☆</span><span class="wstars muted"><small>週</small>☆☆☆</span>';
     const tip = (nm, a) => nm + '：' + a.map((v, i) => `${STARN[i]}${v > 0 ? '翻多' : '翻空'}`).join('、');
-    return st3('日', h.stars, tip('日 K', h.stars)) + (h.wst === 'na' ? '<span class="wstars muted" title="上市太短，週 K 三條線算不出來"><small>週</small>新股</span>' : h.wst ? st3('週', h.wst, tip('週 K（上一個收完的週）', h.wst)) : '<span class="wstars muted"><small>週</small>☆☆☆</span>'); }
+    return st3('日', h.stars, tip('日 K', h.stars)) + (h.wst === 'na' ? '<span class="wstars muted" title="上市太短，週 K 三條線算不出來"><small>週</small>新股</span>' : h.wst ? st3('週', h.wst, tip('週 K（本週到現在，週五收盤才確定）', h.wst)) : '<span class="wstars muted"><small>週</small>☆☆☆</span>'); }
   // 今天的小 K 棒（一般畫法：現價高於開盤紅 K、低於開盤綠 K、相等灰色十字；中間＝昨收，至少畫出 ±3.5%）
   function kSvg(q) { const p = q.price, o = q.open || p, pv = q.prev || o;
     if (!(p > 0) || !(o > 0)) return '<svg class="phk" viewBox="0 0 9 30" aria-hidden="true"></svg>';

@@ -18,11 +18,11 @@
 
   let STARS = {};
   const STARN = ['趨勢線', '資金線', '動能線'];
-  const WSTARS = {}; // 週三線（上一個收完的週 K，和雷達、K 線圖的「週三線✓／✗」同一份）：[趨勢, 資金, 動能]；'na'＝上市太短算不出來
+  const WSTARS = {}; // 週三線（本週到現在的週 K，和雷達、K 線圖的「週三線✓／✗」同一份）：[趨勢, 資金, 動能]；'na'＝上市太短算不出來
   const st3 = (lab, s, tip) => `<span class="wstars" title="${tip}"><small class="muted">${lab}</small>${s.map(v => `<i class="${v > 0 ? 'sup' : 'sdn'}">★</i>`).join('')}</span>`;
   const starHtml = code => { const s = STARS[code], w = WSTARS[code]; if (!s) return '<span class="wstars muted" title="三條線讀取中"><small>日</small>☆☆☆</span><span class="wstars muted"><small>週</small>☆☆☆</span>';
     const tip = (nm, a) => nm + '：' + a.map((v, i) => `${STARN[i]}${v > 0 ? '翻多' : '翻空'}`).join('、');
-    return st3('日', s, tip('日 K', s)) + (w === 'na' ? '<span class="wstars muted" title="上市太短，週 K 三條線算不出來"><small>週</small>新股</span>' : w ? st3('週', w, tip('週 K（上一個收完的週）', w)) : '<span class="wstars muted"><small>週</small>☆☆☆</span>'); };
+    return st3('日', s, tip('日 K', s)) + (w === 'na' ? '<span class="wstars muted" title="上市太短，週 K 三條線算不出來"><small>週</small>新股</span>' : w ? st3('週', w, tip('週 K（本週到現在，週五收盤才確定）', w)) : '<span class="wstars muted"><small>週</small>☆☆☆</span>'); };
   const nUp = code => (STARS[code] || []).filter(v => v > 0).length;
   const wUp = code => Array.isArray(WSTARS[code]) ? WSTARS[code].filter(v => v > 0).length : -1;
   // 每檔讀一次日 K（最後 61 根＋買賣點 brk）：三顆星、週三線、買賣點標籤都從這一份來；盤中每 5 分鐘重讀目前這一組（見 bsTimer）

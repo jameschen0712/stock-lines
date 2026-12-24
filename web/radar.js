@@ -123,7 +123,7 @@
     return `<div class="bhead small"><span>${anyLive ? `即時價 ${esc(BQAT)}｜每分鐘更新` : BLOAD ? '讀取即時價中…' : '用最近收盤價'}</span></div>
       <div class="adv ${MK && !/dnc/.test(mk) ? 'a-green' : 'a-yellow'}">${mk || '大盤資料讀取中'}</div>
       <details class="why small muted"><summary>歷史勝率：過去同樣情況、用現在的價位進場，最後有賺錢的比例。<span class="whyq">怎麼算？</span></summary><p>用 2021 年以後的回測，照規則賣、扣掉手續費和稅。新買點照平常成交值分；買點已過的照「現價比買進價高多少」分，都用現在的大盤狀況。同一級的股票數字會一樣，不是這一檔會漲的機率。</p><p>離買進價多遠影響不大（差幾個百分點以內，不用太計較），<b>大盤有沒有過關影響大得多</b>：過關時約 35～44%，加權在 120 日線 3% 以下時約 25～32%，而且這時候平均每筆是賠的。</p></details>
-      <details class="small"><summary class="muted">怎麼看？</summary><p class="muted">條件：價格高過前 20 天最高收盤（突破價）、站上季線、月線在季線上，而且 K 棒不是空頭反彈（紫色）。<b>以收盤為準</b>，盤中成立的收盤前可能掉下去，接近收盤（13:20 後）再看最準。成交值大的先買，最多 10 檔（★）；大盤濾網沒過就不買。<b>週三線✓</b>＝上週收完的週 K 三線都翻多（回測：突破新高＋週三線翻多，變成大波段的機率是隨便一天的 1.36 倍，單獨突破是 1.25 倍；週線還沒翻多時日線翻多反而比隨便一天差），排在前面。<b>持有中</b>＝照規則之前就買了、還沒出現賣點，今天再創新高也不是新買點，不標 ★（和 K 線圖的買賣點一致）。<b class="hbw">高檔 +X%</b>＝高檔買點，買點那天收盤已高於季線 X%（30% 以上；盤中用現價算，收盤才確認）。${esc(window.HighBuy ? HighBuy.TXT : '')}只是提醒，買賣規則不變。點股票可以看 K 線。不是投資建議；回測賺不代表以後一定賺。<a class="helpref" href="help.html#glossary">名詞說明 ›</a></p></details>
+      <details class="small"><summary class="muted">怎麼看？</summary><p class="muted">條件：價格高過前 20 天最高收盤（突破價）、站上季線、月線在季線上，而且 K 棒不是空頭反彈（紫色）。<b>以收盤為準</b>，盤中成立的收盤前可能掉下去，接近收盤（13:20 後）再看最準。成交值大的先買，最多 10 檔（★）；大盤濾網沒過就不買。<b>週三線✓</b>＝本週到現在的週 K 三線都翻多，排在前面；本週還沒走完，週五收盤前可能變（週一翻多的約 7 成撐到週五，週四約 86%）。<b>持有中</b>＝照規則之前就買了、還沒出現賣點，今天再創新高也不是新買點，不標 ★（和 K 線圖的買賣點一致）。<b class="hbw">高檔 +X%</b>＝高檔買點，買點那天收盤已高於季線 X%（30% 以上；盤中用現價算，收盤才確認）。${esc(window.HighBuy ? HighBuy.TXT : '')}只是提醒，買賣規則不變。點股票可以看 K 線。不是投資建議；回測賺不代表以後一定賺。<a class="helpref" href="help.html#glossary">名詞說明 ›</a></p></details>
       <h3>今天的新買點 <span class="count">${hitNew.length} 檔</span>${nPend || hitWait.length ? ` <span class="muted small">（還在檢查 ${nPend + hitWait.length} 檔）</span>` : ''}</h3>${hitNew.length || hitWait.length ? head + hitNew.map((x, i) => row(x, i, top10.has(x.z[0]))).join('') + hitWait.map((x, i) => row(x, i, false)).join('') : `<p class="muted small">目前沒有新買點。${hitHold.length ? '下面的股票今天也創新高，但照規則早就買了、還在持有中，不是新的買點。' : ''}</p>`}
       ${ySec}
       ${hitHold.length ? `<h3>買點早就過了、今天又創新高 <span class="count">${hitHold.length} 檔</span></h3><details class="why small muted"><summary>不是你的持股，是照規則早就買了、還沒出現賣點的股票；不是新的買點。<span class="whyq">為什麼？</span></summary><p>這裡說的不是你的持股。意思是：照規則，這些股票的買點在更早的那一天（寫在每一列），之後一直沒出現賣點，所以今天再創新高不算新的買點。K 線圖上淡紅底色就是「買點之後、賣點之前」這段期間。每一列寫了當時的買進價（買點隔天的實際開盤價，中間如果有除權息沒有還原）和現價差多少，離買進價最近的排前面。當初有照買點買的，照規則續抱到賣點。沒買的要注意：回測只驗證過「買點隔天開盤買」，晚幾天才追進去沒有驗證過，差距小不代表風險一樣。</p></details>${head + hitHold.map((x, i) => row(x, i, false)).join('')}` : ''}
@@ -133,7 +133,7 @@
   const C0 = { brk: false, rk: '', hi: '', sq: false, fi: '0', it: '0', ty: false, inst: '0', mb: '', sbr: false, bs: '' };
   const DEF = { st: [0, 1, 2, 3], turn: '', mk: '', ind: '', val: '0', a60: false, sort: 'rk', q: '', star: '', c: { ...C0 } };
   // ---------- 多空星星（scan 第 27 欄，見 updater/brkheld.js 的 starsOf）----------
-  //   日線三條線看上一個收盤、週線三條線看上一個收完的週 K（和自選股的「日 ★★★ 週 ★★★」、K 線圖同一套）；翻多是紅星
+  //   日線三條線看上一個收盤、週線三條線看本週到現在的週 K（和自選股的「日 ★★★ 週 ★★★」、K 線圖同一套）；翻多是紅星
   //   位元：1 日趨勢、2 日資金、4 日動能、8 週趨勢、16 週資金、32 週動能（1＝翻多）；64＝週線算不出來（新股，不列入五星六星）
   const SBIT = [[1, '日趨勢'], [2, '日資金'], [4, '日動能'], [8, '週趨勢'], [16, '週資金'], [32, '週動能']];
   const SKIND = [['b6', '多頭六星', 'upc'], ['b5', '多頭五星', 'upc'], ['s5', '空頭五星', 'dnc'], ['s6', '空頭六星', 'dnc']];
@@ -165,7 +165,7 @@
     if (LIVE.err && !Object.keys(LIVE.q || {}).length) return `<span class="small snone slive dnc">${esc(LIVE.err)}</span>`;
     if (!liveOn()) return '';
     const hm = esc(LIVE.qHm || ''), closed = (LIVE.qHm || '') >= '13:30' || t.hm >= '13:35';
-    const head = LIVE.nocarry ? `<b>即時價（${hm}）</b>｜星星照上一個收盤（盤中即時星星要等下一次收盤更新後才有）` : closed ? `<b>收盤價（13:30）</b>｜日三線用今天收盤算，每日更新後（約 17:00）確認` : `<b>盤中暫時（${hm}），收盤才確認</b>｜日三線跟著現價算、週三線看上一個收完的週 K，每分鐘更新`;
+    const head = LIVE.nocarry ? `<b>即時價（${hm}）</b>｜星星照上一個收盤（盤中即時星星要等下一次收盤更新後才有）` : closed ? `<b>收盤價（13:30）</b>｜日三線用今天收盤算，每日更新後（約 17:00）確認` : `<b>盤中暫時（${hm}），收盤才確認</b>｜日三線跟著現價算、週三線看本週到現在，每分鐘更新`;
     return `<span class="small snone slive">${head}${LIVE.stale ? `<br><span class="dnc">${esc(LIVE.err || '即時價暫時讀不到')}</span>` : ''}</span>`; }
   // 選股篩選頁盤中每 60 秒更新一次（頁面在背景就停）；收盤後抓一次收盤價；每日更新已經包含今天就不抓
   const lsNeed = () => { const t = tnow(); return !!S.length && t.wd >= 1 && t.wd <= 5 && t.hm >= '09:00' && D < t.date; };
@@ -375,7 +375,7 @@
 
   let TAB = LS.get('radarTab', 'buy'); { const t = new URLSearchParams(location.search).get('tab'); if (['buy', 'list', 'mkt'].includes(t)) TAB = t; } /* radar.html?tab=buy：舊「今日買點」頁 buy.html 轉過來、導覽直接到某一分頁 */
   const OPENB = new Set();
-  // 週線三線（上週收完的週 K）：從 K 線 API 讀，同一檔一天只讀一次
+  // 週線三線（本週到現在的週 K）：從 K 線 API 讀，同一檔一天只讀一次
   const WK3 = {}, T2060 = {}, STL = {}, HOLD = {}; let PENDC = [];
   // K 線圖的買賣點（brk.b／brk.s，伺服器用個股自己的 K 線算，含持有中的狀態機）：最後一個買點、最後一個賣點
   const lastBS = BP.lastBS;

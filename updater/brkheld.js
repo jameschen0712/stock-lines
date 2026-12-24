@@ -27,12 +27,12 @@ function heldOf(raw, L_ = lib(), opt = {}) { if (raw.length < 62) return null; c
   return { d, hi, bp: p.nx ? r2(p.r) : null, nw: q < 150 && rows[0].d > '2015-02-01' ? 1 : 0, close: rows[E - 1].rc, thr: +((s59 - 3 * s19) / 2 * tr).toFixed(2), ...lateOf(rows, C, L.state, M.b0, E, L_), ...(p.nx ? {} : freshOf(rows, E, L_)) }; }
 
 // 買點就是最後一根（今天收盤才出現、明天開盤買）的，多算兩樣給「明天開盤的單」用：
-//   wk 週三線：上一週已收完的週 K 三線是否都翻多（1／0；−1＝上市太短算不出來）——和 lines.js 的 brk.wnow（na／done）同一個算法
+//   wk 週三線：本週到今天為止的週 K 三線是否都翻多（1／0；−1＝上市太短算不出來）——和 lines.js 的 brk.wnow（na／done）同一個算法
 //   lu 今天是不是收在漲停：漲停價＝參考價 × 1.1 往下取到升降單位；參考價用當天的 ref（除權息日），沒有就用前一天收盤。
 //      （資料庫沒有存交易所公布的漲停價，所以是自己算的；處置、新上市前五日無漲跌幅等特殊情況不會剛好一樣）
 const tick = p => p < 10 ? 0.01 : p < 50 ? 0.05 : p < 100 ? 0.1 : p < 500 ? 0.5 : p < 1000 ? 1 : 5;
 const limitUp = base => { const x = base * 1.1, t = tick(x); return +(Math.floor(x / t + 1e-6) * t).toFixed(2); };
-function freshOf(rows, E, L_) { let wk = -1; try { const W = L_.weekly(rows.slice(0, E)), LW = L_.compute(W), q = W.length - 2;
+function freshOf(rows, E, L_) { let wk = -1; try { const W = L_.weekly(rows.slice(0, E)), LW = L_.compute(W), q = W.length - 1;
     if (Number.isFinite(LW.trend[q]) && Number.isFinite(LW.mom[q])) wk = q >= 0 && LW.trend[q] > 0 && LW.flow[q] > 0 && LW.mom[q] > 0 ? 1 : 0; } catch (e) { }
   const r = rows[E - 1], base = r.ref > 0 ? r.ref : rows[E - 2].rc; return { wk, lu: base > 0 && r.rc >= limitUp(base) - 1e-6 ? 1 : 0 }; }
 
@@ -48,18 +48,19 @@ function lateOf(rows, C, state, b0, E, L_) { const k = E - 1 - b0, m20 = L_.brkM
     const g = m / ep - 1; mx = Math.round(g * 1e4) / 1e4; if (g < LATE_MAXUP && mx >= LATE_MAXUP) mx = LATE_MAXUP - 1e-4; } // 四捨五入不可以把還沒到 10% 的變成 10%
   return { k, ab: Number.isFinite(m20) && C[E - 1] >= m20 ? 1 : 0, st: st == null ? -1 : st, mx }; }
 
-// 多空星星（雷達「選股篩選」的多頭／空頭五星、六星）：日線三條線看最後一根（上一個收盤），週線三條線看「上一個已收完的週 K」
+// 多空星星（雷達「選股篩選」的多頭／空頭五星、六星）：日線三條線看最後一根（上一個收盤），週線三條線看「本週到最後一根為止」的週 K
 //   完全照 K 線圖（functions/api/lines.js）回應裡的數字判斷，和自選股的「日 ★★★ 週 ★★★」同一套：
 //     日：L.trend／flow／mom 最後一個值（r4 四捨五入到小數 4 位）> 0 算翻多
 //     週：brk.wnow 的 t（toFixed 2）、f（toFixed 3）、m（toFixed 4）> 0 算翻多；wnow.na（上市太短，週線算不出來）＝新股
 //   回傳一個整數：1 日趨勢、2 日資金、4 日動能、8 週趨勢、16 週資金、32 週動能（翻多的位元是 1）；64＝週線算不出來（這時週的三個位元都是 0）
 function starsOf(raw, L_ = lib(), opt = {}) { return starsCarry(raw, L_, opt).s; }
 // 同時算盤中即時星星要用的 carry（雷達選股篩選盤中跟著現價算日三線，見 shared/livestar.js）：
-//   [...carryOf（昨天以前的部分）, 週星（上一個收完的週，和 s 的週位元相同）, 週星（把最後一週當成已收完：下一個交易日如果已經是新的一週就看這個）]
+//   [...carryOf（昨天以前的部分）, 週星（上一個收完的週，舊版相容）, 週星（到最後一根為止，和 s 的週位元相同）, 週 carryOf（不含最後一週）, 最後一週的 [高, 低, 量], 週 carryOf（含最後一週：下一個交易日是新的一週時用）]
 function starsCarry(raw, L_ = lib(), opt = {}) { const rows = L_.adjust(raw, opt), L = L_.compute(rows), k = rows.length - 1; const p = v => Number.isFinite(v) && Math.round(v * 1e4) / 1e4 > 0;
   let s = (p(L.trend[k]) ? 1 : 0) | (p(L.flow[k]) ? 2 : 0) | (p(L.mom[k]) ? 4 : 0);
   const W = L_.weekly(rows), LW = L_.compute(W), w0 = L_.weekBits(LW, W.length - 2), w1 = L_.weekBits(LW, W.length - 1);
-  const cy = L_.carryOf(rows); return { s: s | w0, cy: cy ? [...cy, w0, w1] : null }; }
+  const cy = L_.carryOf(rows); const w = W[W.length - 1], rp = v => +v.toPrecision(9);
+  return { s: s | w1, cy: cy ? [...cy, w0, w1, L_.carryOf(W.slice(0, -1)), [rp(w.h), rp(w.l), rp(w.v)], L_.carryOf(W)] : null }; }
 
 // 只用最近這段日線（win）判斷「有沒有可能在名單裡」。回 false 的一定不在（不必補讀完整歷史）：
 //   甲、最後一天月線已經在季線下 → 持有中的一定已經賣了

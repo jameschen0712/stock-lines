@@ -73,4 +73,14 @@ function weekly(rows) { const out = []; let w = null, key = '', km = NaN;
     if (mon !== key) { km = mt; if (w) out.push(w); key = mon; w = { ...r, ref: null }; } else { w.h = Math.max(w.h, r.h); w.l = Math.min(w.l, r.l); w.rh = Math.max(w.rh, r.rh); w.rl = Math.min(w.rl, r.rl); w.c = r.c; w.rc = r.rc; w.v += r.v; w.d = r.d; if (r.fa != null) w.fa = r.fa; } }
   if (w) out.push(w); return out; }
 
-export { adjust, adjustSub, extEvents, compute, sma, ema, weekly };
+// 某一天收盤時的週三線（本週只用到那一天為止）：回傳 at(i) → { t, f, m }（rows 第 i 根那天；算不出來是 NaN）。和 compute(weekly(rows.slice(0, i + 1))) 的最後一根相同，只是不用每天重算整段
+function weekAt(rows) {
+  const mon = d => { const t = new Date(String(d).slice(0, 10) + 'T00:00:00Z'); return t - ((t.getUTCDay() + 6) % 7) * 864e5; };
+  const W = weekly(rows), C = W.map(w => w.c), P = W.map(w => (w.h + w.l + w.c) / 3), IDX = new Map(W.map((w, q) => [mon(w.d), q])), k = 2 / 9, sum = (e, n) => { let s = 0; for (let x = e - n + 1; x <= e; x++) s += C[x]; return s; };
+  const U = ema(P.map((v, i) => i ? Math.max(v - P[i - 1], 0) * W[i].v : 0), 8), D = ema(P.map((v, i) => i ? Math.max(P[i - 1] - v, 0) * W[i].v : 0), 8);
+  return i => { const key = mon(rows[i].d), q = IDX.get(key); let h = -Infinity, l = Infinity, v = 0; for (let x = i; x >= 0 && mon(rows[x].d) === key; x--) { h = Math.max(h, rows[x].h); l = Math.min(l, rows[x].l); v += rows[x].v; }
+    const c = rows[i].c, p = (h + l + c) / 3, u = q ? Math.max(p - P[q - 1], 0) * v * k + U[q - 1] * (1 - k) : 0, d = q ? Math.max(P[q - 1] - p, 0) * v * k + D[q - 1] * (1 - k) : 0, f = u / (u + d) - 0.5;
+    return { t: q >= 143 ? c - (sum(q - 1, 71) + c) / 72 - (C[q - 72] - sum(q - 72, 72) / 72) : NaN, f: Number.isFinite(f) ? f : 0, m: q >= 25 ? c / ((sum(q - 1, 25) + c) / 26) - 1 : NaN }; };
+}
+
+export { adjust, adjustSub, extEvents, compute, sma, ema, weekly, weekAt };

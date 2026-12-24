@@ -51,7 +51,7 @@ console.log('三、其他');
 ok((await m.api('brkbatch', 'n=5&codes=' + CS.slice(0, 13).join(','))).status === 400, '超過 12 檔：400');
 ok((await m.api('brkbatch', 'n=5&codes=2330,../x')).status === 400, '代號格式不對：400');
 ok((await m.api('brkbatch', 'n=5&codes=2330', false)).status === 401, '沒登入：401');
-const OLD = P => 'https://lines-cache.stock-lines/v8?' /* v8：2026-12-22 不再混入上市櫃前的興櫃價；v7：2026-12 換成比例還原，舊的快取不再用 */ + [...P.entries()].filter(([k]) => k !== '_').sort().map(([k, v]) => k + '=' + encodeURIComponent(v)).join('&');
+const OLD = P => 'https://lines-cache.stock-lines/v9?' /* v9：2026-12-24 週三線改看本週到現在；v8：2026-12-22 不再混入上市櫃前的興櫃價；v7：2026-12 換成比例還原，舊的快取不再用 */ + [...P.entries()].filter(([k]) => k !== '_').sort().map(([k, v]) => k + '=' + encodeURIComponent(v)).join('&');
 ok(['code=2330&tf=d&n=5&z=1', 'tf=w&code=t00&_=123', 'code=2454&tf=d&until=2025-10-01&n=300&sim=mid&simn=20&z=1'].every(q => linesCacheKey(new URLSearchParams(q)).url === OLD(new URLSearchParams(q))), '快取鍵和 lines.js 原本的算式相同');
 await m.close();
 console.log(fails ? `\n${fails} 項失敗` : '\n全部通過'); process.exit(fails ? 1 : 0);

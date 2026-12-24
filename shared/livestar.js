@@ -36,9 +36,10 @@ function factorOf(yc, ref, c, o, d) { return liveFactor(yc, ref, o > 0 ? o : yc,
 
 // cy：carryOf 的結果；bar：今天的 { h, l, c（原始價）, v（股）, ref（參考價：盤中用 Yahoo 的昨收／平盤價，歷史用資料庫的 ref；沒有就 null）, o（開盤，可省略）, d（日期，可省略） }
 // 回傳 { trend, flow, mom, f（今天的事件因子，1＝沒有）, g（相容：今天有事件時＝昨收 − 參考價，沒有＝0） }
-function liveDay(cy, bar) {
+// f0：直接給事件因子（週線用，因子是日線算好的）
+function liveDay(cy, bar, f0) {
   const [yc, s71, x72, s25, Py, U, D] = cy; const { h, l, c, v } = bar;
-  const f = factorOf(yc, bar.ref, c, bar.o, bar.d), vf = f < VOL_LO || f > VOL_HI ? f : 1, k = f / vf; // k：上漲／下跌量（價差 × 量）的倍數
+  const f = f0 ?? factorOf(yc, bar.ref, c, bar.o, bar.d), vf = f < VOL_LO || f > VOL_HI ? f : 1, k = f / vf; // k：上漲／下跌量（價差 × 量）的倍數
   const trend = s71 != null && x72 != null ? (c - (s71 * f + c) / 72) - x72 * f : NaN;
   const mom = s25 != null ? c / ((s25 * f + c) / 26) - 1 : NaN;
   const P = (h + l + c) / 3, Pp = Py * f;
@@ -55,16 +56,22 @@ function weekBits(LW, q) {
   return (+(LW.trend[q]).toFixed(2) > 0 ? 8 : 0) | (+(LW.flow[q]).toFixed(3) > 0 ? 16 : 0) | (+(LW.mom[q]).toFixed(4) > 0 ? 32 : 0);
 }
 
+// 本週到現在為止的週星（和 K 線圖 brk.wnow 同一套）：同一週→ 週 carry（不含本週）＋本週到昨天的高低量併上今天；新的一週→ 週 carry（含上週）＋今天。舊的 carry 沒有這三欄回 null
+function liveWeek(e, same, bar, f) {
+  if (e.length < 12) return null; const cy = same ? e[9] : e[11]; if (!cy) return 64; let { h, l, c, v } = bar;
+  if (same) { const [ph, pl, pv] = e[10], vf = f < VOL_LO || f > VOL_HI ? f : 1; h = Math.max(h, ph * f); l = Math.min(l, pl * f); v += pv / vf; }
+  const L = liveDay(cy, { h, l, c, v }, f); return weekBits({ trend: [L.trend], flow: [L.flow], mom: [L.mom] }, 0); }
+
 const wkOf = d => { const t = new Date(String(d).slice(0, 10) + 'T00:00:00Z'); return new Date(t - ((t.getUTCDay() + 6) % 7) * 864e5).toISOString().slice(0, 10); };
 // 盤中星星：e＝每日更新存的一檔 [...carryOf, 週星(上一個收完的週), 週星(把最後一週當收完)]；planD＝那份 carry 的日期；today＝報價的日期
-//   週星：今天和 planD 同一週 → 用「上一個收完的週」；今天已經是新的一週 → planD 那一週已經收完，用它
+//   週星：本週到現在為止（liveWeek）；舊 carry 沒有週的欄位時退回上一個收完的週
 //   回傳整數（和 scan 第 27 欄同一套位元）＋ 128＝今天除權息（已照參考價還原）；算不出來回 null
 const weekOfCarry = (e, planD, today) => Array.isArray(e) && e.length >= 9 ? (wkOf(today) === wkOf(planD) ? e[7] : e[8]) : null;
 function liveStar(e, planD, today, bar) {
   if (!Array.isArray(e) || e.length < 9 || !(bar && bar.c > 0 && bar.h > 0 && bar.l > 0) || !(e[0] > 0)) return null;
-  const L = liveDay(e, bar); const w = weekOfCarry(e, planD, today);
+  const L = liveDay(e, bar), w = liveWeek(e, wkOf(today) === wkOf(planD), bar, L.f) ?? weekOfCarry(e, planD, today);
   if (!Number.isInteger(w)) return null;
   return dayBits(L) | w | (L.f !== 1 ? 128 : 0);
 }
 
-export { carryOf, factorOf, liveDay, dayBits, weekBits, liveStar, weekOfCarry, wkOf };
+export { carryOf, factorOf, liveDay, dayBits, weekBits, liveStar, liveWeek, weekOfCarry, wkOf };

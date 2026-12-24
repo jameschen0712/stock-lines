@@ -4,7 +4,7 @@
 //   calcDay   還原 → 三條線、賣點、突破新高買賣點、歷史相似情況（tf=d、w）
 //   cutOut    只留最後 nMax 根，變成 /api/lines 的回應（欄位、四捨五入都在這裡）
 //   **買賣點規則在 shared/brkstate.js、sellsig.js；這裡只是組裝，不要在這裡改規則。改了這裡或它用到的檔案，要重跑 node tools/build_calc.mjs**
-import { adjust, compute, weekly } from './calc.js';
+import { adjust, compute, weekly, weekAt } from './calc.js';
 import { makeCal } from './adjust2.js';
 import { brkMachine, brkPx, brkMaMemo } from './brkstate.js';
 import { fcKey, fcCell, vol20 } from './forecast.js';
@@ -72,14 +72,15 @@ export function brkCalc(rows, L, E, idx) { const brk = { b: {}, s: {}, sw: {}, b
       brk.w = {}; { let hold2 = false, prevW = false; for (let i = 61; i < E; i++) { const d = rows[i].d; if (brk.b[d]) hold2 = true; else if (brk.s[d]) hold2 = false;
         let h = -Infinity; for (let q = i - 20; q < i; q++) h = Math.max(h, C[q]); const w = !hold2 && !brk.b[d] && C[i] > h && C[i] > ma(C, 60, i) && !(ma(C, 20, i) > ma(C, 60, i));
         if (w && !prevW) brk.w[d] = 1; prevW = w || (prevW && !hold2 && C[i] > ma(C, 60, i)); } }
-      // 週線三線：每一天看「上一週已收完」的週 K 三線是否都翻多（2026-12 反推：突破新高＋週三線翻多，變大波段的機率是隨便一天的 1.36 倍）
-      try { const W = weekly(rows.slice(0, E)), LW = compute(W); const w3 = q => q >= 0 && LW.trend[q] > 0 && LW.flow[q] > 0 && LW.mom[q] > 0;
+      // 週線三線：看「本週到那一天為止」的週 K 三線是否都翻多。2026-12-24 起不再等一週收完（使用者要即時）：
+      //   回測（2016–2026 突破買點，rs/check/wk.mjs）即時✓ 勝率 36.1%、上週收完✓ 36.3%，沒有比較差；但盤中會變：週一即時翻成三紅的約 69% 撐到週五收完，週四約 86%
+      try { const W = weekly(rows.slice(0, E)), LW = compute(W); const w3 = q => q >= 0 && LW.trend[q] > 0 && LW.flow[q] > 0 && LW.mom[q] > 0, at = weekAt(rows.slice(0, E)), IR = new Map(rows.slice(0, E).map((r, i) => [r.d, i])), w3d = d => { const z = at(IR.get(d)); return z.t > 0 && z.f > 0 && z.m > 0; };
         const wkOf = d => { const t = new Date(d.slice(0, 10) + 'T00:00:00Z'); return new Date(t - ((t.getUTCDay() + 6) % 7) * 864e5).toISOString().slice(0, 10); };
         const WK = W.map(w => wkOf(w.d)); const idxW = new Map(WK.map((k, q) => [k, q])); brk.wk = {};
-        brk.nw = {}; for (const d of [...Object.keys(brk.b), ...Object.keys(brk.w)]) { const q = idxW.get(wkOf(d)); if (q != null) { brk.wk[d] = w3(q - 1) ? 1 : 0; if (q < 150 && rows[0].d > '2015-02-01') brk.nw[d] = 1; } } // 資料從 2015 年初就有的，是更早上市的老股票 // 上市不到約 3 年（150 週）的突破標「新股」：歷史上大賠超過 20% 的機率約是老股的 1.7 倍（2016–2020 約 2 倍、2021 後約 1.6 倍），飆股也有，平均不輸老股但起伏大很多
+        brk.nw = {}; for (const d of [...Object.keys(brk.b), ...Object.keys(brk.w)]) { const q = idxW.get(wkOf(d)); if (q != null) { brk.wk[d] = w3d(d) ? 1 : 0; if (q < 150 && rows[0].d > '2015-02-01') brk.nw[d] = 1; } } // 資料從 2015 年初就有的，是更早上市的老股票 // 上市不到約 3 年（150 週）的突破標「新股」：歷史上大賠超過 20% 的機率約是老股的 1.7 倍（2016–2020 約 2 倍、2021 後約 1.6 倍），飆股也有，平均不輸老股但起伏大很多
         { const k = E - 1, toRaw = (rows[k].rc ?? C[k]) / C[k]; let s19 = 0, s59 = 0; for (let q = k - 19; q < k; q++) s19 += C[q]; for (let q = k - 59; q < k; q++) s59 += C[q]; // 比例還原：還原價 × toRaw＝原始價（最後一根 toRaw＝1）
           brk.t2060 = +((s59 - 3 * s19) / 2 * toRaw).toFixed(2); brk.tday = rows[k].d; brk.stl = L.state[k] ?? null; } // 今天收盤要高過這個價，月線才會在季線上
-        const L2 = W.length - 1; brk.wnow = { na: !(Number.isFinite(LW.trend[L2 - 1]) && Number.isFinite(LW.mom[L2 - 1])) ? 1 : 0, nw: W.length, done: w3(L2 - 1) ? 1 : 0, cur: w3(L2) ? 1 : 0, t: +(LW.trend[L2 - 1] ?? NaN).toFixed(2), f: +(LW.flow[L2 - 1] ?? NaN).toFixed(3), m: +(LW.mom[L2 - 1] ?? NaN).toFixed(4) }; } catch (e) { }
+        const L2 = W.length - 1; brk.wnow = { na: !(Number.isFinite(LW.trend[L2]) && Number.isFinite(LW.mom[L2])) ? 1 : 0, nw: W.length, done: w3(L2) ? 1 : 0, t: +(LW.trend[L2] ?? NaN).toFixed(2), f: +(LW.flow[L2] ?? NaN).toFixed(3), m: +(LW.mom[L2] ?? NaN).toFixed(4) }; } catch (e) { }
       // 最後一根是盤中的 K 棒：買點要等收盤確認
       { const d = rows[E - 1].d; if (rows[E - 1].live && brk.b[d]) brk.pend = { d, live: true, why: '', buy: true }; }
       // 這檔照規則的歷史成績（和回測同一個基準：訊號隔天開盤買、賣點訊號的隔天開盤賣；最後一天還沒有隔天資料時用收盤；扣手續費和證交稅；實際只同時抱 10 檔，不一定每次都買得到）

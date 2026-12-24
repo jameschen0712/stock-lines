@@ -19,7 +19,14 @@
   //   高檔、波動、新股的差別不穩定，不用
   const WR = { ok: [42, 36, 36], below: [37, 33, 30], stop: [32, 25, 25] };
   const winRate = (val, st) => WR[st && st.stop ? 'stop' : st && !st.up ? 'below' : 'ok'][val >= 1e9 ? 0 : val >= 3e8 ? 1 : 2];
-  const api = { pick, winRate, NEAR, TOP }; if (typeof module !== 'undefined' && module.exports) { module.exports = api; return; }
+  // 買點已過、還沒出現賣點的：用「現在的價位才進場」算（研究檔 wr4.mjs，2021 年以後；之後照規則賣、漲跌從自己的進場價算）。g＝現價比買進價（比例）
+  //   分段：跌 5%～0、0～5%、5～10%、10～20%、20～50%、50% 以上。過關時另外分成交值 10 億以上／以下；沒過關時筆數少，不再分
+  //   過關 6,937／6,479／4,827／4,073／2,893／1,530 筆｜季線下 2,370／1,972／1,345／1,159／911／399 筆｜120 日線 3% 以下 1,330／1,069／668／542／330／106 筆
+  const WG = [0, 0.05, 0.1, 0.2, 0.5], WH = { okBig: [40, 42, 44, 42, 43, 42], ok: [35, 36, 38, 38, 38, 40], below: [34, 35, 38, 42, 41, 43], stop: [29, 27, 29, 32, 26, 28] };
+  const heldRate = (g, val, st) => { if (!Number.isFinite(g) || g < -0.1) return null; let k = 0; while (k < 5 && g >= WG[k]) k++; return WH[st && st.stop ? 'stop' : st && !st.up ? 'below' : val >= 1e9 ? 'okBig' : 'ok'][k]; };
+  // 勝率用哪個大盤狀態：收盤前看計畫日的收盤，13:30 後看今天收盤
+  const winState = (BP, MK, d, ix) => { const t = new Date(Date.now() + 8 * 3600e3).toISOString(); return MK ? BP.mkState(MK, t.slice(0, 10) > d && t.slice(11, 16) >= '13:30' && ix > 0 ? ix : MK.close) : null; };
+  const api = { pick, winRate, heldRate, winState, NEAR, TOP }; if (typeof module !== 'undefined' && module.exports) { module.exports = api; return; }
 
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])), fmt = (v, n) => Number.isFinite(v) ? v.toLocaleString('zh-TW', { minimumFractionDigits: n ?? (Math.abs(v) >= 1000 ? 0 : 2), maximumFractionDigits: n ?? (Math.abs(v) >= 1000 ? 0 : 2) }) : '—';
   const pct = v => (v >= 0 ? '+' : '') + (v * 100).toFixed(1) + '%', cls = v => v > 0 ? 'upc' : v < 0 ? 'dnc' : '', sd = s => `${+s.slice(5, 7)}/${+s.slice(8, 10)}`, vv = v => v >= 1e8 ? fmt(v / 1e8, 1) + ' 億' : Math.round(v / 1e6) + ' 百萬';
@@ -45,7 +52,7 @@
     const t = tnow(), L = pick(BrkPts, PLAN.near, PLAN.d, px, BS, lim), S = L.slice(0, TOP), MK = PLAN.mkt, after = t.date > PLAN.d && fresh(Q.t00) && t.hm >= '13:30', st = MK && BrkPts.mkState(MK, after ? Q.t00.price : MK.close), day = after ? '今天' : sd(PLAN.d);
     const back = MK ? fmt(Math.max(MK.ma60, MK.ma120 * 0.97), 0) : '', bad = st && !st.ok;
     const top = !st ? '' : bad ? `<div class="adv a-yellow"><b>大盤還沒過關，照規則先不要買。</b>加權 ${day}收盤 ${fmt(st.ix, 0)}，要收盤站上約 ${back} 才開始買。下面這幾檔先觀察。</div>` : `<div class="adv a-green"><b>大盤過關，可以買。</b>不知道挑哪檔時，從上面往下看。</div>`;
-    const rows = S.map((x, i) => `<div class="brow tap p3r" data-p3="${esc(x.c)}" role="button" tabindex="0"><span><b class="p3n">${i + 1}</b> <b>${esc(x.name)}</b> <span class="cd">${esc(x.c)}</span>${HELD.has(x.c) ? ' <b class="p3h">已持有</b>' : ''}<span class="sub">${x.kind === 'new' ? `<b class="upc">${sd(x.b)} 新買點</b>` : `買點 ${sd(x.b)}，還沒出現賣點`}｜${BrkPts.hiChip(x.hi, '｜')}${x.nw ? '<span class="dnc">新股，波動大</span>｜' : ''}<span class="nw">買進價 ${fmt(x.bp)}</span>｜<span class="nw">成交值 ${vv(x.val)}</span></span></span><span class="rn">${fmt(x.p)}</span><span class="rn ${cls(x.d)}"><b>${pct(x.d)}</b></span><span class="rn"><b class="nw">${winRate(x.val, st)}%</b></span></div>`).join('');
+    const rows = S.map((x, i) => `<div class="brow tap p3r" data-p3="${esc(x.c)}" role="button" tabindex="0"><span><b class="p3n">${i + 1}</b> <b>${esc(x.name)}</b> <span class="cd">${esc(x.c)}</span>${HELD.has(x.c) ? ' <b class="p3h">已持有</b>' : ''}<span class="sub">${x.kind === 'new' ? `<b class="upc">${sd(x.b)} 新買點</b>` : `買點 ${sd(x.b)}，還沒出現賣點`}｜${BrkPts.hiChip(x.hi, '｜')}${x.nw ? '<span class="dnc">新股，波動大</span>｜' : ''}<span class="nw">買進價 ${fmt(x.bp)}</span>｜<span class="nw">成交值 ${vv(x.val)}</span></span></span><span class="rn">${fmt(x.p)}</span><span class="rn ${cls(x.d)}"><b>${pct(x.d)}</b></span><span class="rn"><b class="nw">${x.kind === 'new' ? winRate(x.val, st) : heldRate(x.d, x.val, st)}%</b></span></div>`).join('');
     return `<h2>🎯 先看這 ${S.length || TOP} 檔 <span class="muted small">離買點不遠、還沒出現賣點、成交值最大</span></h2>${top}
       ${S.length ? `<div class="brow rhead muted small"><span>股票</span><span class="rn">${S.some(x => px(x.c)) ? '現價' : '收盤'}</span><span class="rn">比買進價</span><span class="rn">歷史勝率</span></div>${rows}${bad ? '<p class="muted small">歷史勝率是「大盤像現在這麼弱」時的數字，大盤過關後會自動換成過關時的（約 36～42%）。</p>' : ''}` : '<p class="muted">目前沒有符合的股票，不用硬找。</p>'}
       <p class="muted small">符合條件的共 ${L.length} 檔。${FULL}</p>

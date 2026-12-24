@@ -1,0 +1,22 @@
+name: 自動更新提醒（處置股、內部人賣股）
+# 平日晚上抓證交所、櫃買中心的處置股和公開資訊觀測站的內部人轉讓申報，只存代號、日期、張數（不存姓名）→ web/data/warn.json。不需要金鑰。
+on:
+  schedule:
+    - cron: '23 10 * * 1-5'   # 台北 18:23
+    - cron: '47 12 * * 1-5'   # 20:47（處置公告較晚時補）
+    - cron: '11 23 * * 0-4'   # 隔天 07:11（開盤前最後一次）
+  workflow_dispatch: {}
+permissions: { contents: write }
+concurrency: { group: warn-data, cancel-in-progress: false }
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: main }
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - run: node tools/test_warn.mjs
+      - run: node tools/warn/build.mjs
+      - run: tools/auto/push.sh "提醒資料：處置股、內部人賣股" web/data/warn.json

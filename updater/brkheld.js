@@ -77,14 +77,14 @@ function maybe(win, L_, opt = {}) { const n = win.length; if (n < 62) return tru
 
 // plan：buildPlan 的結果（用它的 scan 當股票範圍：近 20 天每天有成交、日均成交值夠的上市櫃普通股）
 // win：{代號: 最近這段的日線（照日期排序，未還原）}；loadOlder(codes)：補讀資料庫裡比這段更早的日線 → {代號: [...照日期排序]}；histDir：靜態歷史檔的資料夾
-async function build({ plan, win, loadOlder, index = null, revDir, histDir = path.join(__dirname, '..', 'web', 'hist'), adjOpt = require('./adjctx').make([], histDir) }) { const L_ = lib(); const all = [];
+async function build({ plan, win, loadOlder, index = null, revDir, foreign, histDir = path.join(__dirname, '..', 'web', 'hist'), adjOpt = require('./adjctx').make([], histDir) }) { const L_ = lib(); const all = [];
   for (const r of plan.scan || []) { const code = r[0], w = (win[code] || []).map(norm); if (!w.length) continue; let held = false, val20 = 0;
     if (w[w.length - 1].d === plan.d && w.length >= 20) { val20 = w.slice(-20).reduce((a, x) => a + x.c * x.v, 0) / 20; held = val20 >= MIN_VALUE && maybe(w, L_, adjOpt(code, r[2] === 1 ? 'TWSE' : r[2] === 0 ? 'TPEx' : null)); }
     all.push({ code, name: r[1], w, val20, held, mk: r[2] === 1 ? 'TWSE' : r[2] === 0 ? 'TPEx' : null }); } // 雷達範圍內每一檔都補讀完整歷史（多空星星要用）；「買點已過」名單只算 held 的
   const list = [], fresh = [], hold = [], stars = {}, carry = {}, five = {};
   const F5 = require('./fivesig'), REV = index ? F5.loadRev(+plan.d.slice(0, 4), revDir) : {}, YM = index ? F5.revMonth(index.map(r => r.d), plan.d) : '';
   // 符合幾項（只當參考標示，見 updater/fivesig.js）：{代號: [成立的位元, 算不出來的位元]}，只算新買點和「買點已過」名單；算不出來不影響名單
-  const five1 = (code, raw, opt) => { if (!index) return; try { const z = F5.five(L_.adjust(raw, opt), index, REV[code], YM); five[code] = [z.bits, z.na]; } catch (e) { } }; let nFull = 0, nOlderRows = 0;
+  const five1 = (code, raw, opt) => { if (!index) return; try { const z = F5.five(L_.adjust(raw, opt), index, REV[code], YM, foreign ? foreign(code) : null); five[code] = [z.bits, z.na]; } catch (e) { } }; let nFull = 0, nOlderRows = 0;
   for (let i = 0; i < all.length; i += 40) { const part = all.slice(i, i + 40); const older = await loadOlder(part.map(x => x.code));
     for (const x of part) { const od = (older[x.code] || []).filter(r => r.d < x.w[0].d); nOlderRows += od.length; const raw = fullRaw(readHist(x.code, histDir), od.map(norm).concat(x.w));
       const opt = adjOpt(x.code, x.mk);

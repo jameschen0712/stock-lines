@@ -7,5 +7,5 @@ const P = {}, B = {}, L = {}; const run = () => pick(BP, near, D, c => P[c] ?? n
 ok(run() === 'N1,A,B,N2', '照成交值排；比買進價低、漲超過 5%、過期、不在①類、跌破賣點價的都不列：' + run());
 P.A = 99; ok(run() === 'N1,B,N2', '盤中跌到買進價以下就拿掉'); delete P.A; P.N1 = 53; ok(run() === 'A,B,N2', '新買點漲超過 5% 拿掉'); P.N1 = 51; L.N1 = 1; ok(run() === 'A,B,N2', '漲停買不到就拿掉'); delete L.N1;
 B.A = { b: '2026-12-15', s: '2026-12-24', bp: 100 }; ok(run() === 'N1,B,N2', 'K 線圖今天出現賣點就拿掉'); B.A = null; B.N1 = { b: D, s: null, bp: 52 }; P.N1 = 51; ok(run().startsWith('N1,A') && pick(BP, near, D, c => P[c] ?? null, B, () => false)[0].bp === 52, '新買點用今天開盤價當買進價');
-{ const g = { ok: true, up: true, stop: false }; ok(winRate(2e9, g) === '43%' && winRate(5e8, g) === '40%' && winRate(1e8, g) === '37%' && winRate(2e9, { up: false, stop: false }) === '31～35%' && winRate(2e9, { up: false, stop: true }) === '26～37%', '歷史勝率：過關照成交值，沒過關給範圍'); }
+{ const g = { ok: true, up: true, stop: false }; ok(winRate(2e9, g) === 42 && winRate(5e8, g) === 36 && winRate(1e8, g) === 36 && winRate(5e8, { up: false, stop: false }) === 33 && winRate(2e9, { up: false, stop: true }) === 32 && winRate(5e8, { up: false, stop: true }) === 25, '歷史勝率：一檔一個數字，照大盤狀態和成交值'); }
 ok(pick(BP, {}, D, () => null, {}, () => false).length === 0, '沒有資料不會壞'); console.log(bad ? `有 ${bad} 項沒過` : '全部通過'); process.exit(bad ? 1 : 0);

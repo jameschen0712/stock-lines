@@ -41,3 +41,15 @@ jobs:
           git add web/data/replay
           if [ -f web/hist/t/_ver.json ]; then git add web/hist/r web/hist/t web/data/listed.json; fi
           if git diff --cached --quiet; then echo "沒有變更"; else git commit -qm "歷史練習資料、K 線靜態檔：每日更新" && git pull --rebase && git push; fi
+  # 處置股、內部人賣股提醒：GitHub 的定時排程常晚好幾個小時，所以跟著每日更新（由提醒 Worker 準時觸發）一起跑；warn.yml 留著當備援。獨立一個 job，失敗不影響行情更新
+  warn:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: main }
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - run: node tools/warn/build.mjs
+      - run: tools/auto/push.sh "提醒資料：處置股、內部人賣股" web/data/warn.json

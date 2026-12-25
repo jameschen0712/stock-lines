@@ -473,3 +473,6 @@ details.why.muted>summary{color:var(--muted)}
 .bsc{color:#cbd5e1}.bsc b{font-weight:600}.bsc2 b{color:#f87171}.bsc0 b{color:#94a3b8}.bscov{color:#fbbf24}.bscl{grid-column:1/-1;font-size:12px;color:#94a3b8;line-height:1.5;margin-top:2px}.bscu{margin:6px 0 6px 20px;padding:0}.bsct{border-collapse:collapse;margin:6px 0}.bsct th,.bsct td{border:1px solid rgba(148,163,184,.3);padding:4px 12px;text-align:center}
 /* 處置中、內部人賣股（只是提醒） */
 .wnc{color:#fbbf24;white-space:nowrap;cursor:help;border-bottom:1px dotted #fbbf2499}
+
+.bsd{margin:4px 0;font-size:13px}.bsd summary{cursor:pointer;padding:6px 0;line-height:1.6}.bsd .bsdw{color:#94a3b8;margin-left:8px}.bsd ul{list-style:none;margin:2px 0 6px;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:4px 16px}.bsd li{display:flex;gap:8px;line-height:1.6}.bsd li b{flex:none;width:5em;color:#94a3b8;font-weight:500}.bsd li.g span,.bsd b.g{color:#f87171}.bsd li.w span,.bsd b.w{color:#fbbf24}
+.bst summary{cursor:pointer;padding:4px 0}

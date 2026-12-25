@@ -65,6 +65,6 @@ a.brand{text-decoration:none;cursor:pointer}
 body.svopen{overflow:hidden}
 @media (min-width:900px){.sv{inset:3vh 3vw;border:1px solid #2a3a4d;border-radius:14px;box-shadow:0 20px 60px rgba(0,0,0,.6);overflow:hidden}}
 html.embed header,html.embed .mtab,html.embed .msheet{display:none!important}html.embed body.hasmtab{padding-bottom:0}
-html.embed #app:not(.hidden){display:flex;flex-direction:column}html.embed #drawbar,html.embed #brkst{order:5}html.embed #fc,html.embed footer{order:6}
+html.embed #app:not(.hidden){display:flex;flex-direction:column}html.embed #drawbar,html.embed #brkst,html.embed #bscore{order:5}html.embed #fc,html.embed footer{order:6}
 /* K 線圖：前高前低的說明小字（跟在「前高前低」開關後面，手機也要顯示） */
 .markbar{flex-wrap:wrap}.markbar .pvnote,.tfbar .markbar .pvnote{display:block;flex:1 1 100%;margin:2px 0 0;line-height:1.45}

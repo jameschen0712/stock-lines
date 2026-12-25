@@ -118,12 +118,16 @@
   }
   // 突破新高在這檔的歷史成績（照規則每次都做；實際同時只抱 10 檔，不一定每次都買得到）
   const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  // 套牢、分數和每一項的數字（每天收盤後算好；雷達範圍外的股票沒有）。點開看明細
+  function scoreBox(code) { const el = $('#bscore'); if (!el || !window.BuyScore) return; el.innerHTML = ''; if (code) BuyScore.load(sb).then(ok => { if (ok && cur && cur.s && cur.s.code === code) el.innerHTML = BuyScore.detail(code); }); }
   function brkStat(B) { const el = $('#brkst'); if (!el) return; const s = B && B.st;
     // 上方套牢（買點條件之一；伺服器算好的 brk.ov，見 shared/linescore.js）
     const V = B && B.ov, lx = V && cur && cur.rows.length ? V.x[String(cur.rows.at(-1).d).slice(0, 10)] : null, ov = V && Number.isFinite(V.k) ? `<span class="ovline"><b>上方套牢 ${(V.k * 100).toFixed(1)}%</b>：${V.k <= 0.05 ? '5% 以下，符合買點的套牢條件。' : `超過 5%，還有人等著解套${V.p > 0 ? `；收盤要到 ${V.p} 以上才符合買點的套牢條件` : ''}。`}${lx != null ? '<b class="dnc">這天創了 20 日新高，但套牢太多，不算買點。</b>' : ''}</span><br>` : '';
     if (!s) { el.innerHTML = ov; return; }
     const p = v => v == null ? '—' : (v >= 0 ? '+' : '') + (v * 100).toFixed(1) + '%'; const c = v => v > 0 ? 'upc' : v < 0 ? 'dnc' : '';
-    el.innerHTML = `${ov}<b>突破新高在這檔的成績</b>（${esc(s.from.slice(0, 7))} 起，只看這檔的 K 線、不含大盤濾網，每次都做；買點、賣點出現的隔天開盤成交，扣手續費和證交稅）：${s.n} 筆，<span class="upc">${s.w} 賺</span>／<span class="dnc">${s.l} 賠</span>，平均賺 ${p(s.aw)}、平均賠 ${p(s.al)}，累計 <b class="${c(s.tot)}">${p(s.tot)}</b>（同期一直抱著 <span class="${c(s.bh)}">${p(s.bh)}</span>）${s.pk != null ? `。每筆平均：持有期間最高曾賺 ${p(s.pk)}，照規則賣出時 ${p(s.avg)}（停利參考：這套賣法會吐回一段，換抱住大波段）` : ''}${s.hold ? (B.pend && B.pend.d === s.hold.d ? '；今天盤中出現買點，收盤確認後才算（照規則明天開盤買）' : `；目前持有中（${esc(s.hold.d)} 出現買點、隔天開盤買，到現在 ${p(s.hold.r)}）`) : ''}。<span class="muted">整套策略：勝率約 47%、平均賺 30%、平均賠 11%（賺過 30% 後 K 棒連 2 天多頭整理就賣；賺過 50% 後連 2 天收盤低於 20 日線、K 棒不是多頭強也賣）；盤整時會連續小賠，是換到大漲時抱得住的代價。實際只同時抱 10 檔，這檔不一定每次都買得到。</span>`; }
+    // 平常只留一行，不把 K 線圖擠下去；點開看完整說明（換股票時記得上次是開著還是收著）
+    const wasOpen = !!(el.querySelector('details') || {}).open;
+    el.innerHTML = `${ov}<details class="bst"${wasOpen ? ' open' : ''}><summary>照規則買賣這一檔，以前 ${s.n} 筆：<span class="upc">${s.w} 賺</span>／<span class="dnc">${s.l} 賠</span>，累計 <b class="${c(s.tot)}">${p(s.tot)}</b>${s.hold && !(B.pend && B.pend.d === s.hold.d) ? `，目前持有中 ${p(s.hold.r)}` : ''}</summary><b>突破新高在這檔的成績</b>（${esc(s.from.slice(0, 7))} 起，只看這檔的 K 線、不含大盤濾網，每次都做；買點、賣點出現的隔天開盤成交，扣手續費和證交稅）：${s.n} 筆，<span class="upc">${s.w} 賺</span>／<span class="dnc">${s.l} 賠</span>，平均賺 ${p(s.aw)}、平均賠 ${p(s.al)}，累計 <b class="${c(s.tot)}">${p(s.tot)}</b>（同期一直抱著 <span class="${c(s.bh)}">${p(s.bh)}</span>）${s.pk != null ? `。每筆平均：持有期間最高曾賺 ${p(s.pk)}，照規則賣出時 ${p(s.avg)}（停利參考：這套賣法會吐回一段，換抱住大波段）` : ''}${s.hold ? (B.pend && B.pend.d === s.hold.d ? '；今天盤中出現買點，收盤確認後才算（照規則明天開盤買）' : `；目前持有中（${esc(s.hold.d)} 出現買點、隔天開盤買，到現在 ${p(s.hold.r)}）`) : ''}。<span class="muted">整套策略：勝率約 47%、平均賺 30%、平均賠 11%（賺過 30% 後 K 棒連 2 天多頭整理就賣；賺過 50% 後連 2 天收盤低於 20 日線、K 棒不是多頭強也賣）；盤整時會連續小賠，是換到大漲時抱得住的代價。實際只同時抱 10 檔，這檔不一定每次都買得到。</span></details>`; }
   function tfBar() { setTimeout(drawBar, 0); const b = $('#tfbar'); if (!b) return; b.innerHTML = TFS.map(([k, t]) => `<button class="ghost small ${TF === k ? 'on' : ''}" data-tf="${k}">${t}</button>`).join('') + `<span class="muted small">${TF === 'd' ? '日 K' : TF === 'w' ? '週 K（每根是一週）' : '分 K（' + { '1m': '只有今天', '5m': '約最近 8 個交易日', '15m': '約最近 1 個月', '30m': '約最近 2 個月', '60m': '約最近 3 個多月' }[TF] + '）'}；三條線用同樣算法套在這個週期上，買賣點標記只看日 K</span>`;
     b.querySelectorAll('[data-tf]').forEach(x => x.onclick = () => { TF = x.dataset.tf; try { localStorage.setItem('tf', TF); } catch (e) {} if (cur) open(cur.s); }); b.appendChild(Chart.markBar(() => chart.draw(), { pv: TF === 'd' })); }
   // 日 K（已還原）合成週 K
@@ -136,7 +140,7 @@
   // 讀取失敗：清掉圖上原本那一檔（不能留著上一檔的 K 線、價格，會看錯），標題寫讀取失敗＋重試按鈕
   function failView(s, e, my) {
     if (my !== SEQ) return; cur = null; chart.data = null; chart.draw(); $('#cv').style.opacity = '';
-    liveNote(null); asofNote(null); $('#info').innerHTML = ''; brkStat(null); if ($('#fc')) $('#fc').innerHTML = ''; { const w = document.getElementById('warm'); if (w) w.textContent = ''; }
+    liveNote(null); asofNote(null); $('#info').innerHTML = ''; brkStat(null); scoreBox(null); if ($('#fc')) $('#fc').innerHTML = ''; { const w = document.getElementById('warm'); if (w) w.textContent = ''; }
     $('#title').innerHTML = `<span class="nm">${esc(s.name || '')}</span><span class="cd">${esc(s.code)}</span><span class="err">讀取失敗：${esc(e && e.message || e)}</span> <button class="small" id="retryLoad">重試</button>`;
     const b = $('#retryLoad'); if (b) b.onclick = () => open(s);
   }
@@ -179,7 +183,7 @@
       const keep = shown; shown = true; liveNote(J); asofNote(x); $('#cv').style.opacity = ''; $('#loading').classList.add('hidden');
       if (!s.name && x && x.name) s = { ...s, name: x.name, market: x.market || s.market }; // 股票清單還沒讀到：先用行情檔裡的名稱
       const rows = J.rows, L = J.L; const idx = J.idx.map(v => v ?? undefined); if (!keep) tfBar(); const rules = rulesOf(s.code); // 回測過的買點：還沒讀到就先不標，讀到再補（見下面）
-      const swing = {}; for (const [d, r, ret] of ((SIGS && SIGS.w) || {})[s.code] || []) swing[d] = { r, ret }; const sells = J.sells; cur = { s, rows, L, rules, swing, sells }; if (!fcOn) setChart({ rows, L, idx, rules, swing, sells, brk: J.brk, user: USERLINES(s.code) }, keep); drawBar(); brkStat(J.brk);
+      const swing = {}; for (const [d, r, ret] of ((SIGS && SIGS.w) || {})[s.code] || []) swing[d] = { r, ret }; const sells = J.sells; cur = { s, rows, L, rules, swing, sells }; if (!fcOn) setChart({ rows, L, idx, rules, swing, sells, brk: J.brk, user: USERLINES(s.code) }, keep); drawBar(); brkStat(J.brk); if (!keep || !$('#bscore')?.innerHTML) scoreBox(s.code);
       if (x && !x.final) { if ($('#fc') && !keep) $('#fc').innerHTML = ''; } else later(() => { if (my !== SEQ) return; // 歷史範圍、類似例子：圖出來、即時價接上之後再補
       if (window.Forecast && $('#fc')) { if (s.market === 'IDX') $('#fc').innerHTML = ''; else Forecast.mount($('#fc'), J.fc, rows.at(-1).rc ?? rows.at(-1).c, 'fcN', async (on, n, prev, keep) => { fcOn = on;
         if (!on) { chart.set({ rows, L, idx, rules, swing, sells, brk: J.brk, user: USERLINES(s.code) }); drawBar(); brkStat(J.brk); return null; }

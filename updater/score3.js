@@ -27,15 +27,17 @@ function fin(list, d) { const none = { f: null, ag: null }; if (!list) return no
   return { f: (o > 0) + (o / r > o0 / r0) + (g / r > g0 / r0) + (r / x.as > r0 / p.as) + (x.li / x.as < p.li / p.as) + (x.ca / x.cl > p.ca / p.cl), ag }; }
 
 // rows：還原後日線（shared/calc.js adjust；最後一根＝d 那天）；days：交易日（到 d 為止）；rev、fi：這一檔的 loadRev／loadFin；fo：這一檔外資持股比 13 週變化（百分點），null＝沒有資料
-// 回傳 [好位元, 警位元, 資料不足位元, 上方套牢 %（整數，算不出來 null）]
+// 回傳 [好位元, 警位元, 資料不足位元, 上方套牢 %（整數，算不出來 null）, 明細]
+//   明細（K 線圖寫給人看的數字；算不出來 null）：[近 3 個月營收年增 %, 一季前的, 外資 13 週持股變化（百分點）, 財報 6 項過幾項, 總資產年增 %, 今天量是前 20 日均量的幾倍]
 function score(rows, days, { rev, finq, fo = null }) { const n = rows.length, i = n - 1, d = days[days.length - 1]; let g = 0, w = 0, na = 0; if (!n || rows[i].d !== d) return [0, 0, 15, null];
   const C = rows.map(r => r.c), V = rows.map(r => r.v || 0), ov = overAt(C, V, i); if (ov == null) na |= 8; else if (ov <= OV_MAX) g |= 1;
   const a = rev3(rev, revMonth(days, d)), b = days.length > 63 ? rev3(rev, revMonth(days.slice(0, days.length - 63), days[days.length - 64])) : null; if (a == null || b == null) na |= 1; else if (a > b) g |= 2;
   if (fo == null) na |= 2; else if (fo > 0) g |= 4;
   const from = days[Math.max(0, days.length - 60)]; for (let k = i; k > 0 && rows[k].d >= from; k--) { const e = rows[k].ev; if (!e || !(e.f > 0)) continue; if (/權/.test(e.why || '') || (e.f < 1 && 1 - e.f >= 0.06)) { w |= 1; break; } }
   const F = fin(finq, d); if (F.f == null && F.ag == null) na |= 4; if ((F.f != null && F.f <= 2) || (F.ag != null && F.ag >= 0.2)) w |= 2;
-  { let s = 0, k = 0; for (let q = 1; q <= 20 && i - q >= 0; q++) if (V[i - q] > 0) { s += V[i - q]; k++; } if (k > 10 && V[i] >= 5 * s / k) w |= 4; }
-  return [g, w, na, ov == null ? null : Math.round(ov * 100)]; }
+  let vx = null; { let s = 0, k = 0; for (let q = 1; q <= 20 && i - q >= 0; q++) if (V[i - q] > 0) { s += V[i - q]; k++; } if (k > 10 && V[i] >= 5 * s / k) w |= 4; if (k > 10) vx = V[i] * k / s; }
+  const r = (x, m) => x == null || !Number.isFinite(x) ? null : Math.round(x * m[0]) / m[1], P = [100, 1], T = [10, 10];
+  return [g, w, na, ov == null ? null : Math.round(ov * 100), [r(a, P), r(b, P), r(fo, T), F.f, r(F.ag, P), r(vx, T)]]; }
 const bits = x => (x & 1) + (x >> 1 & 1) + (x >> 2 & 1), total = z => bits(z[0]) - bits(z[1]);
 
 // 外資持股比：證交所、櫃買每天公布的「全體外資持股比率」。只抓 4 份：最近一個已經結束的週的最後交易日、再往前 13 週的最後交易日（那天沒資料就往前一週，最多 3 週，和研究相同）

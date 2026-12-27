@@ -12,7 +12,7 @@ const sma = (a, n, k) => { let t = 0; for (let j = k - n + 1; j <= k; j++) t += 
 // K 棒狀態（0 多頭強、1 多頭整理、2 空頭反彈、3 空頭），和網站同一套公式；每檔只算一次
 function stK(s) { if (!s) return null; if (s._st) return s._st; const R = s.R, C = s.C, n = C.length; if (n < 150) return (s._st = null);
   const m = (k, w) => { let t = 0; for (let j = k - w + 1; j <= k; j++) t += C[j]; return t / w; }; const X = C.map((c, k) => k >= 71 ? c - m(k, 72) : NaN);
-  const P = R.map(r => (r.h + r.l + r.c) / 3), V = R.map(r => r.v || 0); // 量用還原量（和 K 線圖相同） let U = 0, D = 0; const a = 2 / 9; const st = new Array(n).fill(null);
+  const P = R.map(r => (r.h + r.l + r.c) / 3), V = R.map(r => r.v || 0); let U = 0, D = 0; const a = 2 / 9; const st = new Array(n).fill(null); // 量用還原量（和 K 線圖相同）
   for (let k = 0; k < n; k++) { const up = k ? Math.max(P[k] - P[k - 1], 0) * V[k] : 0, dn = k ? Math.max(P[k - 1] - P[k], 0) * V[k] : 0; U = k ? U + a * (up - U) : up; D = k ? D + a * (dn - D) : dn;
     if (k < 143) continue; const tr = X[k] - X[k - 72], mo = C[k] / m(k, 26) - 1, q = U / (U + D) - 0.5, fl = Number.isFinite(q) ? q : 0; const u = mo > 0 || (tr > 0 && fl > 0); st[k] = tr > 0 ? (u ? 0 : 1) : (u ? 2 : 3); }
   return (s._st = st); }
@@ -84,22 +84,27 @@ function step(prevPlan, plan, rowsByCode, index, adjOpt = () => ({})) { // adjOp
     st.eq.push([d, Math.round(eq)]); if (st.eq.length > 400) st.eq.splice(0, st.eq.length - 400);
     out[key] = plan_(key, st);
   }
+  try { out.tri = require('./tri').step(prevPlan && prevPlan.d < d ? prevPort.tri : null, plan, { d, days, ix, S, exitOf: brkExit, fee, FEE, TAX }); } catch (e) { out.tri = prevPort.tri || null; console.log('分三套模擬計算失敗：', e.message); } // 測試用的並排模擬，壞了不影響別的
   return out;
 
   function sell(st, h, px, why) { const amt = px * h.sh, net = amt - fee(amt) - Math.round(amt * TAX); st.cash += net; const pnl = net + (h.div || 0) - h.inv - fee(h.inv);
     st.done.unshift({ code: h.code, name: h.name, d0: h.d, d1: d, ep: h.ep, xp: r2(px), sh: h.sh, pnl: Math.round(pnl), r: +(pnl / (h.inv + fee(h.inv))).toFixed(4), why }); if (st.done.length > 60) st.done.length = 60;
     st.hold.splice(st.hold.indexOf(h), 1); st.ev.push(['sell', h.code, h.sh, r2(px), why]); }
 
-  // 收盤後：標出明天開盤要賣的、明天要買的、盤中要盯的價位
-  function plan_(key, st) {
-    for (const h of st.hold) { const s = S(h.code); h.exit = null; h.px = s ? s.R[s.k].raw.c : h.ep; if (!s) continue; const { C, k, tr } = s; h.name = h.name || names[h.code] || h.code;
-      if (key === 'safe') { const i0 = days.indexOf(h.d); h.left = i0 >= 0 ? 40 - (n - 1 - i0) : null; continue; }
-      if (key === 'brk') { const m20 = sma(C, 20, k), m60 = sma(C, 60, k); const i0 = s.R.findIndex(r => r.d >= h.d); let pk = -Infinity; if (i0 >= 0) for (let q = i0; q <= k; q++) pk = Math.max(pk, C[q]); const e0 = i0 >= 0 ? s.R[i0] : null, eo = e0 && e0.raw.o > 0 && Number.isFinite(e0.o); // 買進後最高曾賺（和回測、K 線圖同一個定義）：買進日起最高還原收盤 ÷ 買進價（買進日開盤價）− 1；沒有開盤價才用當天收盤
+  // 個股賣點（突破新高的規則；分三套的三套也用同一份）：寫進 h.exit、h.pk、h.thr
+  function brkExit(s, h) { const { C, k, tr } = s; h.exit = null; const m20 = sma(C, 20, k), m60 = sma(C, 60, k); const i0 = s.R.findIndex(r => r.d >= h.d); let pk = -Infinity; if (i0 >= 0) for (let q = i0; q <= k; q++) pk = Math.max(pk, C[q]); const e0 = i0 >= 0 ? s.R[i0] : null, eo = e0 && e0.raw.o > 0 && Number.isFinite(e0.o); // 買進後最高曾賺（和回測、K 線圖同一個定義）：買進日起最高還原收盤 ÷ 買進價（買進日開盤價）− 1；沒有開盤價才用當天收盤
         const g = e0 ? pk / (eo ? e0.o : C[i0]) - 1 : 0; h.pk = +g.toFixed(4); // 比例還原：還原價相除（含息）
         const S3 = stK(s); if (m20 < m60) h.exit = 'm2060'; else if (g >= 0.3 && S3 && S3[k] === 1 && S3[k - 1] === 1) h.exit = 'weak2'; // (乙) 賺過 30% 後 K 棒連 2 天多頭整理（舊紀錄裡的 weak3 是連 3 天的舊版）
         else if (g >= 0.5 && S3 && C[k] < m20 && S3[k] !== 0 && C[k - 1] < sma(C, 20, k - 1) && S3[k - 1] !== 0) h.exit = 'weakma'; // (丙) 賺過 50% 後連 2 天「收盤低於 20 日線、K 棒不是多頭強」
         else if (stop120) h.exit = 'mk120';
-        const s59 = C.slice(k - 58, k + 1).reduce((a, b) => a + b, 0), s19 = C.slice(k - 18, k + 1).reduce((a, b) => a + b, 0); h.thr = r2((s59 - 3 * s19) / 2 * tr); h.thrWhy = '月線跌破季線'; }
+        const s59 = C.slice(k - 58, k + 1).reduce((a, b) => a + b, 0), s19 = C.slice(k - 18, k + 1).reduce((a, b) => a + b, 0); h.thr = r2((s59 - 3 * s19) / 2 * tr); h.thrWhy = '月線跌破季線';
+    return h.exit; }
+
+  // 收盤後：標出明天開盤要賣的、明天要買的、盤中要盯的價位
+  function plan_(key, st) {
+    for (const h of st.hold) { const s = S(h.code); h.exit = null; h.px = s ? s.R[s.k].raw.c : h.ep; if (!s) continue; const { C, k, tr } = s; h.name = h.name || names[h.code] || h.code;
+      if (key === 'safe') { const i0 = days.indexOf(h.d); h.left = i0 >= 0 ? 40 - (n - 1 - i0) : null; continue; }
+      if (key === 'brk') brkExit(s, h);
       else { if (C[k] < sma(C, 60, k)) h.exit = 'ma60'; else if (ix < tx60 * 0.97) h.exit = 'mk';
         const s59 = C.slice(k - 58, k + 1).reduce((a, b) => a + b, 0); h.thr = r2(s59 / 59 * tr); h.thrWhy = '跌破季線'; } }
     const L = key === 'safe' ? [] : ((plan.strat || {})[key] || []);

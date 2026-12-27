@@ -191,6 +191,9 @@ function buildPlan(stocks, rowsByCode, index, chips = {}, adjOpt = () => ({})) {
         return { r120: C[k] / C[k - 120] - 1, r60: C[k] / C[k - 60] - 1, bull: mo > 0 || (tr > 0 && fl > 0), pull: tr > 0 && (mo > 0 || (tr > 0 && fl > 0)) && C[k] < m10[k] && C[k] > m60[k] && m20[k] > m60[k], hi: C[k] > Math.max(...C.slice(k - 20, k)) && C[k] > m60[k] && m20[k] > m60[k] && !(tr <= 0 && mo > 0) && overOk(C, V, k) }; }; // 突破新高（K 棒還在空頭反彈的不算：2026-12 正式資料回測全期差不多，2021 後較好、2016–2020 略差）：買的時候月線也要在季線上（和賣點一致，避免買了隔天就賣）
       SU.push({ u, t: at(n - 1), y: at(n - 2), hi: m60[n - 1] > 0 ? Math.round((C[n - 1] / m60[n - 1] - 1) * 1e4) / 1e4 : null }); } // hi：今天收盤離季線多少（高檔買點提醒用，≥ 0.3 才顯示，見 shared/highbuy.js）
     const rank = key => { const a = SU.slice().sort((p, q) => q[key].r120 - p[key].r120); a.forEach((x, i) => x[key].rk = i / a.length); };
+    // 分三套（測試，updater/tri.js）的兩份名單：只給系統模擬帳戶並排比較用，不影響買賣點。算不出來就沒有這一份
+    try { const Tri = require('./tri'); const pool = SU.map(({ u }) => { const C = u.C, n = u.n, m26 = sma(C, 26)[n - 1], m72 = sma(C, 72), X = k => C[k] - m72[k]; return { code: u.code, name: u.name, close: u.R[n - 1].raw.c, C, V: u.R.map(r => r.v), weak: X(n - 1) - X(n - 73) <= 0 && C[n - 1] / m26 - 1 > 0 }; });
+      strat.tri = Tri.rankAll(pool, days, Tri.loadRev(+d.slice(0, 4))); } catch (e) { console.log('分三套名單計算失敗：', e.message); }
     rank('t'); rank('y');
     const rank60 = key => { const a = SU.slice().sort((p, q) => q[key].r60 - p[key].r60); a.forEach((x, i) => x[key].rk60 = i / a.length); }; rank60('t'); rank60('y');
     const mk = IX[N - 1] > TX60[N - 1], mkY = IX[N - 2] > TX60[N - 2];

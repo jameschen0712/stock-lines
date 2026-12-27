@@ -41,7 +41,8 @@ async function makePlan() {
     console.log('買點已過、還沒賣（離買進價 12% 內）', H.list.length, '檔｜補讀完整歷史', H.full, '檔（更早日線', H.olderRows, '列；買點狀態機', H.checked, '檔）｜多空星星', nStar, '檔｜今天的新買點', fresh.length, '檔｜還在持有期間（全部）', HOLD ? HOLD.list.length : 0, '檔'); } catch (e) { console.log('買點已過名單計算失敗：', e.message); }
   // 策略模擬持股：接續前一個交易日的計畫
   try { const prev = (await db.select(`daily_plan?select=d,data->port&d=lt.${plan.d}&order=d.desc&limit=1`))[0];
-    plan.port = require('./portfolio').step(prev ? { d: prev.d, port: prev.port } : null, plan, rows, index, code => adjOpt(code, MK[code])); } catch (e) { console.log('模擬持股計算失敗：', e.message); }
+    plan.port = require('./portfolio').step(prev ? { d: prev.d, port: prev.port } : null, plan, rows, index, code => adjOpt(code, MK[code]));
+    if (plan.strat && plan.strat.tri) delete plan.strat.tri.rk; /* 全部股票的名次只有算賣點用得到，不存進資料庫 */ } catch (e) { console.log('模擬持股計算失敗：', e.message); }
   return { plan, rows };
 }
 async function run() {

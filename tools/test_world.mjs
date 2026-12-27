@@ -1,0 +1,18 @@
+// /api/world（世界股市）：假的 Yahoo，不連外。node tools/test_world.mjs [輸出畫面測試用的 json]
+import fs from 'node:fs'; let bad = 0; const ok = (c, t) => { console.log((c ? '  ✓ ' : '  ✗ ') + t); if (!c) bad++; };
+const NOW = Date.parse('2026-12-28T14:40:00Z'); Date.now = () => NOW; // 台北 22:40，美股剛開盤
+const P = { 'TSM': [348.11, 349.85], '2330.TW': [2210, 2250], '2303.TW': [81, 82], '3711.TW': [505, 510], 'UMC': [12.52, 12.84], 'ASX': [30.89, 31.45], 'USDTWD=X': [32.983, 32.984], 'USDJPY=X': [161.8, 161.954], '^SOX': [9743.25, 9831.26], '^IXIC': [25187.15, 25028.96], '^GSPC': [7430.93, 7378.44], '^DJI': [50539.15, 50106.5], '^VIX': [14.82, 14.5], '^N225': [60245.04, 60615.4], '^KS11': [5246.43, 5223.44], '^HSI': [22697.41, 22593.5], '000001.SS': [3557.74, 3583.72], '^TNX': [5.03, 5.06], '000660.KS': [1178000, 1177000] };
+const US = /^(\^(SOX|IXIC|GSPC|DJI|VIX|TNX)|[A-Z]{2,5})$/; let calls = [], down = false;
+globalThis.fetch = async (u, o) => { u = decodeURIComponent(String(u)); if (/supabase/.test(u)) return new Response(JSON.stringify({ id: 'x' }), { status: 200 }); calls.push(u); if (down) return new Response('x', { status: 999 });
+  if (/ApacLibraCharts/.test(u)) { const s = JSON.parse(u.match(/symbols=(\[.*\])/)[1])[0], ts = [], cl = []; for (let i = 500; i > 0; i--) { ts.push(NOW / 1e3 - i * 86400); cl.push(i === 3 ? null : 9000 + 600 * Math.sin(i / 40) + (500 - i) * 2); } return new Response(JSON.stringify([{ symbol: s, chart: { timestamp: ts, indicators: { quote: [{ open: cl, high: cl, low: cl, close: cl, volume: cl }] } } }])); }
+  const L = u.match(/symbols=(.*)$/)[1].split(','); return new Response(JSON.stringify(L.map(s => { const [p, v] = P[s] || [300, 295]; return { symbol: s, price: { raw: String(p) }, regularMarketPreviousClose: { raw: String(v) }, regularMarketTime: US.test(s) ? '2026-12-28T14:38:00Z' : '2026-12-28T06:30:00Z' }; }))); };
+globalThis.caches = { default: { match: async () => null, put: async () => { } } }; const { onRequestGet, G } = await import('../functions/api/world.js');
+const tok = 'a.' + Buffer.from(JSON.stringify({ exp: NOW / 1e3 + 9999, sub: 'x' })).toString('base64url') + '.c';
+const go = (q = '', h = { Authorization: 'Bearer ' + tok }) => onRequestGet({ request: new Request('https://x/api/world' + q, { headers: h }), env: {}, waitUntil: () => { } });
+{ const r = await go('', {}); ok(r.status === 401, '沒登入不給看'); }
+const r = await go(), j = await r.json(); ok(r.status === 200 && j.groups.length === G.length, `六組都有（${r.status} ${j.error || ''}）`); const A = j.groups.flatMap(g => g.items), f = s => A.find(x => x.s === s);
+ok(A.length === new Set(A.map(x => x.s)).size && A.every(x => x.p > 0 && x.n), `${A.length} 個代號都有價格、沒有重複`); ok(f('^SOX').c === -0.00895 && f('^SOX').live && !f('^N225').live, '漲跌幅、交易中判斷正確');
+ok(f('TSM').tw === 2296 && Math.abs(f('TSM').pr - (348.11 * 32.983 / 5 / 2210 - 1)) < 1e-4, '台積電 ADR 換算台股價與溢價'); ok(f('^TNX').dv === -0.03 && f('^TNX').c === undefined, '利率寫百分點'); ok(calls.filter(u => /stockList/.test(u)).length === 2 && calls.some(u => /symbols=USD/.test(u) && !/SOX/.test(u)), '匯率分開查，一共只查兩次');
+{ const c = await (await go('?s=' + encodeURIComponent('^SOX'))).json(); ok(c.rows.length === 499 && c.rows[0].length === 2, '走勢：缺價的日子跳過'); fs.writeFileSync(process.argv[2] || '/dev/null', JSON.stringify({ j, rows: c.rows })); const x = await go('?s=2330'); ok(x.status === 400, '清單以外的代號不給查'); }
+Date.now = () => NOW + 60e3; down = true; { const x = await (await go()).json(); ok(x.stale === true && x.groups.length === G.length, 'Yahoo 限流時用上一份並標示'); }
+console.log(bad ? `\n${bad} 項沒過` : '\n全部通過'); process.exit(bad ? 1 : 0);

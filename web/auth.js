@@ -1,7 +1,7 @@
 // 帶登入憑證呼叫網站自己的 /api：憑證失效（例如在別的裝置改了密碼）就先換新一次，還是不行就登出回登入畫面
 //   伺服器忙碌保護：收到 Cloudflare 自己擋下來的錯誤（5xx 卻沒有我們程式加的 X-Fn 標頭：超過 CPU 上限 Error 1102、今天的免費請求次數用完 Error 1027 等；或 429），
 //   背景輪詢（wlive、quotes、livescan、live、premarket）先停一下：10 秒起、連續再錯就加倍，最多 2 分鐘；成功一次就恢復。使用者自己按的（K 線、下單…）照常送
-const POLL = /\/api\/(wlive|quotes|livescan|live|premarket)\b/;
+const POLL = /\/api\/(wlive|quotes|livescan|live|premarket|world)\b/;
 window.apiBusy = window.apiBusy || { until: 0, n: 0 };
 // 錯誤的說明文字：r＝fetch 的回應；what＝哪一個功能（例如「即時行情」）
 window.apiErrText = function (r, what) {

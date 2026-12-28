@@ -194,6 +194,8 @@ function buildPlan(stocks, rowsByCode, index, chips = {}, adjOpt = () => ({})) {
     // 分三套（測試，updater/tri.js）的兩份名單：只給系統模擬帳戶並排比較用，不影響買賣點。算不出來就沒有這一份
     try { const Tri = require('./tri'); const pool = SU.map(({ u }) => { const C = u.C, n = u.n, m26 = sma(C, 26)[n - 1], m72 = sma(C, 72), X = k => C[k] - m72[k]; return { code: u.code, name: u.name, close: u.R[n - 1].raw.c, C, V: u.R.map(r => r.v), weak: X(n - 1) - X(n - 73) <= 0 && C[n - 1] / m26 - 1 > 0 }; });
       strat.tri = Tri.rankAll(pool, days, Tri.loadRev(+d.slice(0, 4))); } catch (e) { console.log('分三套名單計算失敗：', e.message); }
+    // 一半大一半小（測試，updater/half.js）的小型股名單：同樣只給系統模擬帳戶並排比較用
+    try { strat.small = require('./half').list(stocks, rowsByCode, index, adjOpt, adjust).slice(0, 60); } catch (e) { console.log('小型股名單計算失敗：', e.message); }
     rank('t'); rank('y');
     const rank60 = key => { const a = SU.slice().sort((p, q) => q[key].r60 - p[key].r60); a.forEach((x, i) => x[key].rk60 = i / a.length); }; rank60('t'); rank60('y');
     const mk = IX[N - 1] > TX60[N - 1], mkY = IX[N - 2] > TX60[N - 2];

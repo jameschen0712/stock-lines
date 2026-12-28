@@ -85,6 +85,7 @@ function step(prevPlan, plan, rowsByCode, index, adjOpt = () => ({})) { // adjOp
     out[key] = plan_(key, st);
   }
   try { out.tri = require('./tri').step(prevPlan && prevPlan.d < d ? prevPort.tri : null, plan, { d, days, ix, S, exitOf: brkExit, fee, FEE, TAX }); } catch (e) { out.tri = prevPort.tri || null; console.log('分三套模擬計算失敗：', e.message); } // 測試用的並排模擬，壞了不影響別的
+  try { out.half = require('./half').step(prevPlan && prevPlan.d < d ? prevPort.half : null, plan, { d, days, ix, S, exitOf: brkExit, fee, FEE, TAX }); } catch (e) { out.half = prevPort.half || null; console.log('一半大一半小模擬計算失敗：', e.message); }
   return out;
 
   function sell(st, h, px, why) { const amt = px * h.sh, net = amt - fee(amt) - Math.round(amt * TAX); st.cash += net; const pnl = net + (h.div || 0) - h.inv - fee(h.inv);

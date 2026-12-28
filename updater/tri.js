@@ -25,27 +25,30 @@ function rankAll(pool, days, rev) { const d = days[days.length - 1], ym = revMon
 
 const r2 = v => Math.round(v * 100) / 100, pct = v => (v >= 0 ? '+' : '') + (v * 100).toFixed(0) + '%';
 const whyOf = (k, c) => k === 'now' ? '創 20 日新高、站上季線、上方套牢少' : `套牢 ${c.ov == null ? '—' : (c.ov * 100).toFixed(0) + '%'}${c.m3 == null ? '' : `、近 3 個月營收 ${pct(c.m3)}`}${c.ac == null ? '' : `、比前一季${c.ac >= 0 ? '加快' : '放慢'}`}${k === 'calm' ? '、股價波動小' : ''}`;
+// 分幾份、各用什麼名單的設定；預設＝分三套。updater/half.js（一半大一半小）用同一份模擬、另一份設定
+//   ks 每一份的代號；slots 每一份最多幾檔；src(k) 今天的候選名單；rk(k) 名次表的第幾欄（沒有就不看名次賣）；lot(k) 只買整張；top(k) 大盤沒過關時也列前 5 名
+const TRI = { ks: KS, slots: SLOTS, src: (strat, k) => k === 'now' ? (strat.brk || []) : (strat.tri ? strat.tri[k] : []), rk: k => k === 'now' ? -1 : k === 'rev' ? 0 : 1, lot: () => false, top: k => k !== 'now', why: whyOf };
 // prev：前一天的 port.tri（沒有就從今天開始）；io：updater/portfolio.js 提供的工具（S 個股資料、exitOf 個股賣點、fee、FEE、TAX）
-function step(prev, plan, io) { const { d, days, S, exitOf, fee, FEE, TAX, ix } = io; const strat = plan.strat || {}, T = strat.tri || null; let st = prev ? JSON.parse(JSON.stringify(prev)) : null;
-  if (!st) st = { start: d, ix0: ix, sub: KS.map((k, i) => ({ k, cash: Math.floor(CAP / 3) + (i ? 0 : 1), hold: [], act: null })), eq: [[d, CAP]], done: [] };
+function step(prev, plan, io, cfg = TRI) { const SL = cfg.slots, NK = cfg.ks.length; const { d, days, S, exitOf, fee, FEE, TAX, ix } = io; const strat = plan.strat || {}, T = strat.tri || null; let st = prev ? JSON.parse(JSON.stringify(prev)) : null;
+  if (!st) st = { start: d, ix0: ix, sub: cfg.ks.map((k, i) => ({ k, cash: Math.floor(CAP / NK) + (i ? 0 : CAP - NK * Math.floor(CAP / NK)), hold: [], act: null })), eq: [[d, CAP]], done: [] };
   else { st.ev = [];
     for (const a of st.sub) { const act = a.act || { sell: [], buy: [] }; const eq0 = a.v != null ? a.v : a.cash;
       for (const h of a.hold) { const s = S(h.code); if (!s || !s.today || Math.abs(s.x - 1) < 1e-6) continue; const pc = s.prev.raw.c; // 除權息、分割（和 portfolio.js 相同）
         if (s.x < 0.85 || s.x > 1.18) { const f = 1 / s.x; h.sh = Math.round(h.sh * f); h.ep = r2(h.ep / f); } else if (s.x < 1) { const c = Math.round(pc * (1 - s.x) * h.sh); if (c > 0) { a.cash += c; h.div = (h.div || 0) + c; } } }
       for (const h of [...a.hold]) { if (!h.exit) continue; const s = S(h.code); if (!s || !s.today || !(s.today.raw.o > 0)) continue; const t = s.today.raw; if (t.h === t.l && t.o <= s.prev.raw.c * 0.905) continue; // 一字跌停賣不掉，隔天再賣
         const amt = t.o * h.sh, net = amt - fee(amt) - Math.round(amt * TAX), c0 = h.inv + fee(h.inv), pnl = net + (h.div || 0) - c0; a.cash += net; a.hold.splice(a.hold.indexOf(h), 1); st.done.unshift({ s: a.k, code: h.code, name: h.name, d0: h.d, d1: d, ep: h.ep, xp: r2(t.o), pnl: Math.round(pnl), r: +(pnl / c0).toFixed(4), why: h.exit }); st.ev.push(['sell', a.k, h.code]); }
-      const per = eq0 / SLOTS; let slots = SLOTS - a.hold.length;
+      const per = eq0 / SL; let slots = SL - a.hold.length;
       for (const c of act.buy) { if (slots <= 0) break; if (a.hold.some(h => h.code === c.code)) continue; const s = S(c.code); if (!s || !s.today || !(s.today.raw.o > 0)) continue; const t = s.today.raw, pc = s.prev.raw.c; if (t.o === t.h && t.o === t.l && t.o >= pc * 1.095) { slots--; st.ev.push(['skip', a.k, c.code]); continue; } // 一字漲停買不到，那一格今天空著（和研究相同）
-        const amt = Math.min(per, a.cash); if (amt < per * 0.4) break; const sh = Math.floor(amt / (t.o * (1 + FEE))); if (sh < 1) continue; const inv = sh * t.o; a.cash -= inv + fee(inv); a.hold.push({ code: c.code, name: c.name, d, ep: t.o, sh, inv, div: 0, why: c.why }); slots--; st.ev.push(['buy', a.k, c.code]); } }
+        const amt = Math.min(per, a.cash); if (amt < per * 0.4) break; let sh = Math.floor(amt / (t.o * (1 + FEE))); if (cfg.lot(a.k)) { const one = t.o * 1000 * (1 + FEE) + 1; let c1 = Math.round(per / one); while (c1 > 0 && c1 * one > a.cash) c1--; sh = c1 * 1000; } /* 只買整張：四捨五入到最接近的張數，錢不夠就少買一張 */ if (sh < 1) continue; const inv = sh * t.o; a.cash -= inv + fee(inv); a.hold.push({ code: c.code, name: c.name, d, ep: t.o, sh, inv, div: 0, why: c.why }); slots--; st.ev.push(['buy', a.k, c.code]); } }
     if (st.done.length > 60) st.done.length = 60; }
   const val = a => a.cash + a.hold.reduce((x, h) => { const s = S(h.code); return x + h.sh * (s ? s.R[s.k].raw.c : h.ep); }, 0);
-  if (prev && prev.d && prev.d.slice(0, 4) !== d.slice(0, 4)) { const V = st.sub.map(val), g = V.reduce((x, y) => x + y, 0) / 3; const give = st.sub.map((a, i) => Math.max(0, Math.min(a.cash, V[i] - g))), need = V.map(v => Math.max(0, g - v)), G = give.reduce((x, y) => x + y, 0), N = need.reduce((x, y) => x + y, 0), m = Math.min(G, N); if (m > 0) st.sub.forEach((a, i) => { a.cash += m * need[i] / N - m * give[i] / G; }); }
+  if (prev && prev.d && prev.d.slice(0, 4) !== d.slice(0, 4)) { const V = st.sub.map(val), g = V.reduce((x, y) => x + y, 0) / NK; const give = st.sub.map((a, i) => Math.max(0, Math.min(a.cash, V[i] - g))), need = V.map(v => Math.max(0, g - v)), G = give.reduce((x, y) => x + y, 0), N = need.reduce((x, y) => x + y, 0), m = Math.min(G, N); if (m > 0) st.sub.forEach((a, i) => { a.cash += m * need[i] / N - m * give[i] / G; }); }
   st.d = d; st.ix = ix; for (const a of st.sub) { a.cash = Math.round(a.cash); a.v = Math.round(val(a)); } const eq = st.sub.reduce((x, a) => x + a.v, 0); if (prev) { st.eq.push([d, eq]); if (st.eq.length > 400) st.eq.splice(0, st.eq.length - 400); }
   // 收盤後：明天開盤要賣、要買的
-  const mk = strat.mkt || {}, open = !!(mk.above60 && !mk.stop120); st.open = open; st.ym = T ? T.ym : null; const nm = {}; if (T) for (const k of ['rev', 'calm']) for (const x of T[k]) nm[x.code] = x.name;
-  st.sub.forEach((a, q) => { for (const h of a.hold) { const s = S(h.code); h.px = s ? s.R[s.k].raw.c : h.ep; h.exit = s ? exitOf(s, h) : null; if (!h.exit && q > 0 && T && T.rk[h.code] && T.rk[h.code][q - 1] < OUT) h.exit = 'rank'; }
-    const keep = a.hold.filter(h => !h.exit).length, src = !open ? [] : a.k === 'now' ? (strat.brk || []) : (T ? T[a.k] : []); const n = Math.max(0, SLOTS - keep);
-    a.act = { sell: a.hold.filter(h => h.exit).map(h => ({ code: h.code, name: h.name, sh: h.sh, why: h.exit })), slots: n, buy: n ? src.filter(x => !a.hold.some(h => h.code === x.code)).slice(0, n + 5).map(x => ({ code: x.code, name: x.name, close: x.close, why: whyOf(a.k, x) })) : [] };
-    a.top = a.k === 'now' || !T ? undefined : T[a.k].slice(0, 5).map(x => ({ code: x.code, name: x.name, close: x.close, why: whyOf(a.k, x) })); }); // top：大盤沒過關時也看得到前 5 名（只供參考）
+  const mk = strat.mkt || {}, open = !!(mk.above60 && !mk.stop120); st.open = open; if (cfg === TRI) st.ym = T ? T.ym : null; 
+  st.sub.forEach(a => { const q = cfg.rk(a.k); for (const h of a.hold) { const s = S(h.code); h.px = s ? s.R[s.k].raw.c : h.ep; h.exit = s ? exitOf(s, h) : null; if (!h.exit && q >= 0 && T && T.rk[h.code] && T.rk[h.code][q] < OUT) h.exit = 'rank'; }
+    const keep = a.hold.filter(h => !h.exit).length, L = cfg.src(strat, a.k) || [], src = open ? L : []; const n = Math.max(0, SL - keep);
+    a.act = { sell: a.hold.filter(h => h.exit).map(h => ({ code: h.code, name: h.name, sh: h.sh, why: h.exit })), slots: n, buy: n ? src.filter(x => !a.hold.some(h => h.code === x.code)).slice(0, n + 5).map(x => ({ code: x.code, name: x.name, close: x.close, why: cfg.why(a.k, x) })) : [] };
+    a.top = !cfg.top(a.k) || !L.length ? undefined : L.slice(0, 5).map(x => ({ code: x.code, name: x.name, close: x.close, why: cfg.why(a.k, x) })); }); // top：大盤沒過關時也看得到前 5 名（只供參考）
   return st; }
 module.exports = { rankAll, rank, revMonth, avgYoy, vol60, step, loadRev: S3.loadRev };

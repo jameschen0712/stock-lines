@@ -16,7 +16,7 @@ concurrency:
 jobs:
   update:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60   # 平常 12～18 分；證交所、櫃買很慢時留多一點
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

@@ -7,7 +7,7 @@ const keep = code => /^[1-9]\d{3}$/.test(code) || /^00\d{2,4}[A-Z]?$/.test(code)
 
 async function getJSON(url, tries = 3) {
   for (let k = 0; k < tries; k++) {
-    try { const r = await fetch(url, UA); const t = await r.text(); return JSON.parse(t); }
+    try { const r = await fetch(url, { ...UA, signal: AbortSignal.timeout(90000) }); const t = await r.text(); /* 90 秒沒抓完就重來，免得卡住整個更新 */ return JSON.parse(t); }
     catch (e) { if (k === tries - 1) throw new Error(`${url}: ${e.message}`); await new Promise(r => setTimeout(r, 5000 * (k + 1))); }
   }
 }
@@ -58,7 +58,9 @@ function tpexCols(F) {
 }
 // 所有有「代號」欄的表（一般的「上櫃股票行情」和「管理股票」）
 const tpexTables = j => (j && j.tables || []).filter(t => t && Array.isArray(t.fields) && Array.isArray(t.data) && t.fields.some(f => normF(f) === '代號'));
-async function tpexRaw(ymd) { return getJSON(`https://www.tpex.org.tw/www/zh-tw/afterTrading/dailyQuotes?date=${ymd.replace(/-/g, '/')}&response=json`); }
+// 同一次執行裡抓過的日子留著（查「次日參考價」要看前一天，不必再抓一次）
+const rawMemo = new Map();
+async function tpexRaw(ymd) { if (rawMemo.has(ymd)) return rawMemo.get(ymd); const j = await getJSON(`https://www.tpex.org.tw/www/zh-tw/afterTrading/dailyQuotes?date=${ymd.replace(/-/g, '/')}&response=json`); rawMemo.set(ymd, j); return j; }
 // 一天的「次日參考價」：{ 代號: 價格 }（沒有資料回 null）
 function tpexNextRef(j) {
   const m = {}; let any = false;

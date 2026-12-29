@@ -8,7 +8,7 @@
 <meta name="claude:search" content="股脈個股走勢：台股 K 線圖，疊加加權指數，下方有趨勢、資金、動能三條指標線與買賣點標記。深色看盤風格，可搜尋代號、拖曳縮放。">
 <script>if (/[?&]embed=1/.test(location.search)) document.documentElement.classList.add("embed");</script>
 <link rel="stylesheet" href="style.css?v=20261225d">
-<link rel="stylesheet" href="today.css?v=20261225d">
+<link rel="stylesheet" href="today.css?v=20261229a">
 </head>
 <body>
 <div id="login" class="screen hidden">
@@ -40,6 +40,7 @@
   <p id="brkst" class="small brkst"></p>
   <div id="chartWrap"><canvas id="cv"></canvas><div id="loading" class="hidden">讀取中…</div></div>
   <section id="fc" class="fcbox"></section>
+  <section id="sinfo"></section>
   <footer>
     <div class="legend">
       <span class="muted">K 棒顏色：</span><span><i style="background:#ef4444"></i>多頭強</span><span><i style="background:#22d3ee"></i>多頭整理</span>
@@ -71,7 +72,8 @@
 <script src="watchadd.js?v=20261222bc"></script>
 <script src="brkpts.js?v=20261225ov"></script>
 <script src="grouppanel.js?v=20261222cg"></script>
-<script src="app.js?v=20261225d"></script>
+<script src="stockinfo.js?v=20261229a"></script>
+<script src="app.js?v=20261229a"></script>
 <script src="mnav.js?v=20261221ia"></script>
 </body>
 </html>

@@ -153,13 +153,13 @@
   //   「是不是買點」的狀態：loadStars 讀 /api/lines（盤中每 5 分鐘重讀目前這一組）；盤中即時判斷：每 3 秒用現價重算
   const BS = {}, BSAT = {}, LV = {}; // 代號 → WatchBS.prep 的結果、讀到的時間、wlive 今天這根 { d, state, g }
   const bsCtx = code => { const t = now(), q = Q[code] || {}, lv = LV[code] || {}, r = REF[code] || {}, today = lv.d === t.date;
-    return { today: t.date, hm: t.hm, dow: t.dow, qDate: dnorm(q.date), price: q.price, st: today ? lv.state : undefined, h20: r.h20, f: today && lv.f > 0 ? lv.f : 1 }; };
+    return { today: t.date, hm: t.hm, dow: t.dow, qDate: dnorm(q.date), price: q.price, st: today ? lv.state : undefined, h20: r.h20, f: today && lv.f > 0 ? lv.f : 1, mk: PLANS[0] && PLANS[0].mkt ? { ...PLANS[0].mkt, d: PLANS[0].d } : null }; };
   const bsOf = code => { try { return window.WatchBS ? WatchBS.tag(BS[code], bsCtx(code)) : null; } catch (e) { return null; } };
   const bsRank = code => { const x = bsOf(code); return x ? x.r : 9; };
   const BSK = { sellOpen: 'b1', sellClose: 'b1', buyOpen: 'b2', buyClose: 'b2', sellLive: 'b3', buyLive: 'b4', hold: 'b5' };
   const EXPL = new Set(); // 點開說明的代號
   const scHtml = code => window.BuyScore ? BuyScore.chip(code) : ''; // 套牢 幾 %、分數（每天收盤後算好；web/buyscore.js）
-  const bsHtml = (code, x) => !x ? scHtml(code) : `<span class="bsp ${BSK[x.k]}">${esc(x.t)}</span>${x.sub ? `<span class="bss">${esc(x.sub)}</span>` : ''}${x.hi && window.HighBuy ? ' ' + HighBuy.chip(x.hi) : ''}<i class="bsi" title="說明">${EXPL.has(code) ? '▴' : 'ⓘ'}</i>`
+  const bsHtml = (code, x) => !x ? scHtml(code) : `<span class="bsp ${x.weak ? 'b5' : BSK[x.k]}">${esc(x.t)}</span>${x.sub ? `<span class="bss">${esc(x.sub)}</span>` : ''}${x.hi && window.HighBuy ? ' ' + HighBuy.chip(x.hi) : ''}<i class="bsi" title="說明">${EXPL.has(code) ? '▴' : 'ⓘ'}</i>`
     + (EXPL.has(code) ? `<span class="bsx">${esc(x.tip)}</span>` : '') + (scHtml(code) ? ' ' + scHtml(code) : '');
   function bsPaint(el, code) { if (!el) return; const x = bsOf(code), h = bsHtml(code, x); if (el._h !== h) { el._h = h; el.innerHTML = h; el.hidden = !h; if (x) el.title = x.tip; else el.removeAttribute('title'); } }
   function bsPaintK() { if (MODE !== 'k') return; document.querySelectorAll('.buyc [data-bs]').forEach(el => bsPaint(el, el.dataset.bs)); }
@@ -440,10 +440,10 @@
       // 股票清單（搜尋用）、最近的計畫（標籤用）不擋清單：讀到了再補
       cachedStocks(() => all(() => sb.from('stocks').select('code,name,market').order('code'))).then(st => { STOCKS = st; }, () => { });
       if (window.BuyScore) BuyScore.load(sb).then(ok => { if (ok) document.querySelectorAll('[data-bs]').forEach(el => bsPaint(el, el.dataset.bs)); });
-      const plP = sb.from('daily_plan_public').select('d,swing:data->swing,buys:data->buys').order('d', { ascending: false }).limit(10).then(pl => { PLANS = pl.data || []; }, () => { });
+      const plP = sb.from('daily_plan_public').select('d,swing:data->swing,buys:data->buys,mkt:data->strat->mkt').order('d', { ascending: false }).limit(10).then(pl => { PLANS = pl.data || []; }, () => { });
       const q0 = had ? quotes() : null; // 上次的清單多半沒變：報價和清單一起問
       await reload(); if (!had) render(); else if (STALE) { render(); staleUI(); }
-      if (q0) await q0; const miss = W.map(w => w.code).filter(c => !Q[c] || STALE); if (miss.length) await quotes(miss); render(); staleUI(); plP.then(() => { if (PLANS.some(p => (p.swing || []).length || (p.buys || []).length)) render(); });
+      if (q0) await q0; const miss = W.map(w => w.code).filter(c => !Q[c] || STALE); if (miss.length) await quotes(miss); render(); staleUI(); plP.then(() => { patchList(); bsPaintK(); if (PLANS.some(p => (p.swing || []).length || (p.buys || []).length)) render(); });
       BSBUSY = true; loadStars().finally(() => { BSBUSY = false; snapSave(true); });
       // 停在這頁就持續更新：盤中每 3 秒向伺服器要一次「價格＋三顆星＋今天這根 K 棒」，三樣同時更新
       //   （伺服器那邊的報價 2 秒才更新一次；以前每秒問，一個分頁一天就用掉約 1.6 萬次免費請求額度）；讀不到就隔久一點再試（6、12、24…最多 60 秒）

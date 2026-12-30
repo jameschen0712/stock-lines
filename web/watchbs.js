@@ -58,7 +58,11 @@
   //   ctx：{ today, hm, dow, qDate, price 現價, st 今天 K 棒狀態（wlive；沒有就用伺服器的）, h20（wlive 的前 20 日最高收盤，備用）, f（今天除權息、減資的還原因子，1＝沒有）}
   // 高檔買點（只是提醒，見 web/highbuy.js）：買點那天收盤離季線 30% 以上的，標籤多一個 hi（離季線多少），說明後面加上回測的話；買賣判斷完全不變
   const HB = () => G.HighBuy || null;
-  function tag(info, ctx) { const x = tag0(info, ctx); if (!x || !/^(buy|hold)/.test(x.k) || !HB()) return x;
+  // 大盤沒過關（ctx.mk：每日計畫的大盤收盤、季線、半年線）：買點照樣標出來，但寫明照規則先不買，和今日頁、雷達說法一致
+  const mkBad = m => !!(m && m.close > 0 && m.ma60 > 0 && m.ma120 > 0 && !(m.close > m.ma60 && m.close >= m.ma120 * 0.97));
+  function mkGate(x, ctx) { if (!x || !/^buy(Open|Close)$/.test(x.k) || !mkBad(ctx.mk)) return x; const m = ctx.mk, cur = m.d === x.d;
+    return { ...x, weak: true, t: `${x.d === ctx.today ? '今天' : md(x.d)} 收盤出現買點`.replace('今天 ', '今天'), sub: cur ? '大盤沒過關，照規則先不買' : `大盤到 ${md(m.d)} 還沒過關，先不買`, tip: `${md(x.d)} 收盤符合買點條件（創 20 日新高、站上季線、月線在季線上、上方套牢 5% 以下），但加權 ${md(m.d)} 收盤還沒過關，照規則先不買突破買點，只供觀察。` }; }
+  function tag(info, ctx) { const x = mkGate(tag0(info, ctx), ctx); if (!x || !/^(buy|hold)/.test(x.k) || !HB()) return x;
     const X = x.k === 'buyLive' ? base(info, ctx) : null, hi = x.k === 'buyLive' ? (X && X.thr && Number.isFinite(X.thr.ma60) ? HB().live(ctx.price, X.thr.ma60) : null) : info.hi && Number.isFinite(info.hi[x.d]) ? info.hi[x.d] : null;
     return HB().is(hi) ? { ...x, hi, tip: `${x.tip} ${HB().text(hi)}${x.live ? '（盤中用現價算，收盤才確認）' : ''}` } : x; }
   function tag0(info, ctx) {
@@ -107,6 +111,6 @@
     }
     return null;
   }
-  G.WatchBS = { prep, phase, base, tag, SW, md };
+  G.WatchBS = { mkBad, prep, phase, base, tag, SW, md };
   if (typeof module !== 'undefined') module.exports = G.WatchBS;
 })(typeof window !== 'undefined' ? window : globalThis);

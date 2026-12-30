@@ -481,3 +481,4 @@ details.why.muted>summary{color:var(--muted)}
 .sinfo{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px;margin:14px 0}
 .sinfo section{border:1px solid var(--line);border-radius:10px;padding:10px 14px;min-width:0}.sinfo h3{margin:0 0 6px;font-size:14.5px}.sinfo p{margin:6px 0;line-height:1.6}
 .sinfo .up{color:#ef4444}.sinfo .down{color:#22c55e}.sinfo .num{text-align:right}.sinfo tr.sum td{font-weight:700}.sinfo .warnt{color:#f59e0b}
+.bsp{max-width:100%}@media(max-width:480px){.bsp{white-space:normal}}

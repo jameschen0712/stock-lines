@@ -51,7 +51,7 @@
     const done = (st.done || []).slice(0, 10).map(t => `<tr><td>${esc(t.name)} ${esc(t.code)}</td><td class="small">${(SUB[t.s] || [''])[0]}</td><td>${esc(t.d0.slice(5))}→${esc(t.d1.slice(5))}</td><td class="${cls(t.r)}">${pct(t.r)}</td><td class="small">${esc(WHY[t.why] || t.why)}</td></tr>`).join('');
     return `<p class="small"><b>這是測試，不是叫你買。</b>${X.intro}你的「開盤的單」和買賣點都不受影響。</p>
       <div class="vtsum">${sum}</div><p class="muted small">都從 ${esc(st.start)} 收盤算起，更新到 ${esc(P.d)}。</p>
-      ${st.open ? '' : '<p class="small"><b class="dnc">大盤還沒過關，${X.all}。</b></p>'}
+      ${st.open ? '' : `<p class="small"><b class="dnc">大盤還沒過關，${X.all}。</b></p>`}
       ${st.sub.map(part).join('')}
       ${done ? `<details><summary class="small">最近賣出的</summary><div class="scroll"><table class="tbl mct"><tr><th>股票</th><th>${SK === 'half' ? '哪一半' : '哪一套'}</th><th>期間</th><th>報酬</th><th>原因</th></tr>${done}</table></div></details>` : ''}
       <details><summary class="small">為什麼要測這個</summary><p class="small">${X.why}</p></details>`;

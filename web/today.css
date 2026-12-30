@@ -476,3 +476,8 @@ details.why.muted>summary{color:var(--muted)}
 
 .bsd{margin:4px 0;font-size:13px}.bsd summary{cursor:pointer;padding:6px 0;line-height:1.6}.bsd .bsdw{color:#94a3b8;margin-left:8px}.bsd ul{list-style:none;margin:2px 0 6px;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:4px 16px}.bsd li{display:flex;gap:8px;line-height:1.6}.bsd li b{flex:none;width:5em;color:#94a3b8;font-weight:500}.bsd li.g span,.bsd b.g{color:#f87171}.bsd li.w span,.bsd b.w{color:#fbbf24}
 .bst summary{cursor:pointer;padding:4px 0}
+
+/* 個股走勢頁：今天強弱、法人買賣超、離處置多遠（web/stockinfo.js） */
+.sinfo{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px;margin:14px 0}
+.sinfo section{border:1px solid var(--line);border-radius:10px;padding:10px 14px;min-width:0}.sinfo h3{margin:0 0 6px;font-size:14.5px}.sinfo p{margin:6px 0;line-height:1.6}
+.sinfo .up{color:#ef4444}.sinfo .down{color:#22c55e}.sinfo .num{text-align:right}.sinfo tr.sum td{font-weight:700}.sinfo .warnt{color:#f59e0b}

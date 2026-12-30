@@ -119,7 +119,7 @@
   // 突破新高在這檔的歷史成績（照規則每次都做；實際同時只抱 10 檔，不一定每次都買得到）
   const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   // 套牢、分數和每一項的數字（每天收盤後算好；雷達範圍外的股票沒有）。點開看明細
-  function scoreBox(code) { const el = $('#bscore'); if (!el || !window.BuyScore) return; el.innerHTML = ''; if (code) BuyScore.load(sb).then(ok => { if (ok && cur && cur.s && cur.s.code === code) el.innerHTML = BuyScore.detail(code); }); }
+  function scoreBox(code) { if (window.StockInfo && !document.documentElement.classList.contains('embed')) StockInfo.show(sb, code, $('#sinfo')); /* 今天強弱、法人買賣超、離處置多遠 */ const el = $('#bscore'); if (!el || !window.BuyScore) return; el.innerHTML = ''; if (code) BuyScore.load(sb).then(ok => { if (ok && cur && cur.s && cur.s.code === code) el.innerHTML = BuyScore.detail(code); }); }
   function brkStat(B) { const el = $('#brkst'); if (!el) return; const s = B && B.st;
     // 上方套牢（買點條件之一；伺服器算好的 brk.ov，見 shared/linescore.js）
     const V = B && B.ov, lx = V && cur && cur.rows.length ? V.x[String(cur.rows.at(-1).d).slice(0, 10)] : null, ov = V && Number.isFinite(V.k) ? `<span class="ovline"><b>上方套牢 ${(V.k * 100).toFixed(1)}%</b>：${V.k <= 0.05 ? '5% 以下，符合買點的套牢條件。' : `超過 5%，還有人等著解套${V.p > 0 ? `；收盤要到 ${V.p} 以上才符合買點的套牢條件` : ''}。`}${lx != null ? '<b class="dnc">這天創了 20 日新高，但套牢太多，不算買點。</b>' : ''}</span><br>` : '';
